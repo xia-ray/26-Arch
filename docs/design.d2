@@ -1,0 +1,67 @@
+direction: down
+
+classes {
+  Register {
+    style {
+      border-radius : 100
+    }
+  }
+  Step {
+    shape : parallelogram
+  }
+}
+
+Interface {
+  clk
+  rst
+  ibus
+  dbus
+}
+
+Pipeline {
+  IFU Result.class : Register
+  IDU Result.class : Register
+  EXU Result.class : Register
+  LSU Result.class : Register
+  Register Files.class : Register
+  Register Files.style.multiple : true
+  PC.class : Register
+  IFU: Instruction Fetch Unit
+  IDU: Instruction Decode Unit
+  EXU: Execution Unit
+  LSU: Load/Store Unit
+  WBU: Write Back Unit
+  IFU.class : Step
+  IDU.class : Step
+  EXU.class : Step
+  LSU.class : Step
+  WBU.class : Step
+  DHU {
+    label: Data Hazard Unit
+    icon: https://icons.terrastruct.com/essentials%2F039-fast%20forward.svg
+    shape: square
+  }
+  LHU: Logic Hazard Unit
+
+  IFU -> IFU Result
+  IFU Result -> IDU
+  IDU -> IDU Result
+  IDU Result -> EXU
+  EXU -> EXU Result
+  EXU Result -> LSU
+  LSU -> LSU RESULT
+  LSU Result -> WBU
+  IFU <-> PC
+  IDU -- Register Files : Read
+  Register Files -- WBU : Write
+  DHU -> EXU: {
+    label: Forward
+    direction: right
+  }
+  DHU -> WBU
+}
+
+Interface.ibus -> Pipeline.IFU
+Interface.dbus -> Pipeline.LSU
+Interface.rst -> Pipeline.IFU
+Interface.clk -> Pipeline

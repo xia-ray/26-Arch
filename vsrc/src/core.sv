@@ -3,259 +3,203 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
+`include "include/impl_common.sv"
+`include "pc.sv"
+`include "instr_fetch_unit.sv"
+`include "pipeline_reg.sv"
+`include "instr_decode_unit.sv"
+`include "reg_file.sv"
+`include "execution_unit.sv"
+`include "forward_unit.sv"
+`include "load_store_unit.sv"
+`include "write_back_unit.sv"
 `endif
 
 module core import common::*;(
-	/* Clock & Rest Pin */ input  logic       clk, reset,
-	/* Instruction Request */ output ibus_req_t  ireq,
-	/* Instruction Result */ input  ibus_resp_t iresp,
-	/* Data Request */ output dbus_req_t  dreq,
-	/* Data Result */ input  dbus_resp_t dresp,
-	/* Logical Pins */ input  logic       trint, swint, exint
+  /* Clock & Rest Pin */
+	input logic clk, reset,
+	/* IBus */
+  output ibus_req_t ireq,
+  input ibus_resp_t iresp,
+	/* DBus */
+  output dbus_req_t dreq,
+  input dbus_resp_t dresp,
+  input logic trint, swint, exint
 );
 
 /* CPU Core Implementation Begin **********************************************/
-
-/* Type Definitions */
-typedef u1 bool;
-typedef u32 instr_t;
-
-/* PC */
-static addr_t pc;
-/**
- * Update program counter.
- */
-always_ff @(posedge clk ) begin
-	if (reset) pc <= PCINIT;
-	else if (iresp.data_ok) pc <= pc + 4;
-end
-/* Link pc to pins for fetching instructions. */
-assign ireq.addr = pc;
-assign ireq.valid = ~reset;
-
-/* ALU */
-/* Type Definitions */
-/**
- * The arithmetic operation type.
- *
- * The codes are designed in a way that they are directly conparible to
- * `{instr[30], funct3}`.
- */
-typedef enum u4 {
-	ADD = 4'b0000,
-	SUB = 4'b1000,
-	SLL = 4'b0001,
-	SLT = 4'b0010,
-	SLTU= 4'b0011,
-	XOR = 4'b0100,
-	SRL = 4'b0101,
-	SRA = 4'b1101,
-	OR  = 4'b0110,
-	AND = 4'b0111
-} arithmetic_op_t;
-/* Inputs */
-arithmetic_op_t arithmetic_op;
-bool is_word;
-word_t in1, in2;
-/* Outputs */
-word_t out;
-/* Combination Logic */
-always_comb begin
-	arith_t op1, op2, res;
-	op1 = {1'b0, in1};
-	op2 = {1'b0, in2};
-	case(arithmetic_op)
-		ADD: res = op1 + op2;
-		SUB: res = op1 - op2;
-		OR : res = op1 | op2;
-		AND: res = op1 & op2;
-		XOR: res = op1 ^ op2;
-		default: res = 65'b0;
-	endcase
-	if (is_word) out = {{32{res[31]}}, res[31:0]};
-	else out = res[63:0];
-end
-
-/* Register File */
-word_t regs[31:0];
-u5 reg_addr;
-word_t reg_data;
-bool reg_w;
-always_ff @(posedge clk) begin
-    // Use <= for sequential logic. We don't touch reg_w here!
-	if (reg_w && (reg_addr != 5'b0)) regs[reg_addr] <= reg_data; 
-end
-
-/* Decoder */
-/* Inputs */
-bool instr_valid;
-instr_t instr;
-always_comb begin
-	instr_valid = iresp.addr_ok & iresp.data_ok;
-	if (instr_valid) instr = iresp.data;
-	else instr = 0;
-end
-/* Outputs */
-u5 rs1, rs2;
-u3 funct3;
-u7 funct7;
-u5 rd;
-u7 opcode;
-u12 s_imm;
-u11 b_imm;
-u12 i_imm;
-u20 u_imm;
-u20 j_imm;
-bool is_trap;
-/* Logic */
-assign rs1 = instr[19:15];
-assign rs2 = instr[24:20];
-assign funct3 = instr[14:12];
-assign funct7 = instr[31:25];
-assign rd = instr[11:7];
-assign opcode = instr[6:0];
-assign s_imm = {instr[31:25], instr[11:7]};
-assign b_imm = {instr[30:25], instr[11:8], 1'b0};
-assign i_imm = instr[31:20];
-assign u_imm = instr[31:12];
-assign j_imm = {instr[19:12], 1'b0, instr[30:21], 1'b0};
-
-assign reg_data = out;
-always_comb begin
-    // 1. MANDATORY DEFAULTS: Prevents latches!
-    reg_w = 1'b0;
-    is_word = 1'b0;
-    reg_addr = rd; // Destination is rd!
-    arithmetic_op = ADD;
-		is_trap = 1'b0;
-    
-    // Read registers, forcing x0 to be 0
-    in1 = (rs1 == 5'b0) ? 64'b0 : regs[rs1];
-    in2 = (rs2 == 5'b0) ? 64'b0 : regs[rs2];
-
-    // 2. Decode logic
-	case (opcode)
-		/* R Type */
-		7'b0110011: begin
-			arithmetic_op = arithmetic_op_t'({instr[30], funct3});
-			reg_w = 1'b1;
-		end
-		/* I Type */
-		7'b0010011,
-		7'b0000011,
-		7'b1100111: begin
-			in2 = {{52{i_imm[11]}}, i_imm}; // Sign extend
-			arithmetic_op = arithmetic_op_t'({1'b0, funct3}); // Force modifier to 0
-			reg_w = 1'b1;
-		end
-		/* I (Word) */
-		7'b0011011: begin
-			is_word = 1'b1;
-			in2 = {{52{i_imm[11]}}, i_imm}; // Must sign-extend here too!
-			arithmetic_op = arithmetic_op_t'({1'b0, funct3}); // Force modifier to 0
-			reg_w = 1'b1;
-		end
-		/* R (Word) */
-		7'b0111011: begin
-			is_word = 1'b1;
-			arithmetic_op = arithmetic_op_t'({instr[30], funct3});
-			reg_w = 1'b1;
-		end
-		7'b1101011: begin
-        is_trap = 1'b1;
-    end
-    default: ; 
-	endcase
-end
+	/* Register Modules */
+  /* PC */
+	addr_t curr_pc, next_pc;
+  pc pc_inst (
+    .clk     (clk),
+    .rst     (reset),
+    .curr_pc (curr_pc),
+    .next_pc (next_pc)
+  );
+  /* Register File */
+	rrbus_req_t rf_rbus_req;
+	rrbus_resp_t rf_rbus_res;
+	rwbus_req_t rf_wbus_req;
+  reg_file rf_inst (
+    .clk      (clk),
+    .rbus_req (rf_rbus_req),
+    .rbus_res (rf_rbus_res),
+    .wbus_req (rf_wbus_req)
+  );
+  /* Pipeline Registers */
+	if_res_t if_id_din;
+	id_req_t if_id_dout;
+  pipeline_register #(if_res_t, IF_BUBBLE) if_id_reg (
+    .clk   (clk),
+    .rst   (reset),
+    .flush (take_branch),
+    .stall (1'b0), // no stall for now
+    .din   (if_id_din),
+    .dout  (if_id_dout)
+  );
+  logic id_ex_flush;
+  id_res_t id_ex_din;
+  ex_req_t id_ex_dout;
+  pipeline_register #(id_res_t, ID_BUBBLE) id_ex_reg (
+    .clk   (clk),
+    .rst   (reset),
+    .flush (take_branch),
+    .stall (1'b0),
+    .din   (id_ex_din),
+    .dout  (id_ex_dout)
+  );
+  ex_res_t ex_ls_din;
+  ls_req_t ex_ls_dout;
+  pipeline_register #(ex_res_t, EX_BUBBLE) ex_ls_reg (
+    .clk   (clk),
+    .rst   (reset),
+    .flush (1'b0),
+    .stall (1'b0),
+    .din   (ex_ls_din),
+    .dout  (ex_ls_dout)
+  );
+  ls_res_t ls_wb_din;
+  wb_req_t ls_wb_dout;
+  pipeline_register #(ls_res_t, LS_BUBBLE) ls_wb_reg (
+    .clk   (clk),
+    .rst   (reset),
+    .flush (1'b0),
+    .stall (1'b0),
+    .din   (ls_wb_din),
+    .dout  (ls_wb_dout)
+  );
+	 
+  /* Logic Modules */
+  logic take_branch;
+  addr_t branch_dst;
+  forward_flag_t forward_1, forward_2;
+  instr_fetch_unit ifu_inst (
+    .curr_pc     (curr_pc),
+    .next_pc     (next_pc),
+    .ibus_req    (ireq),
+    .ibus_res    (iresp),
+    .take_branch (take_branch),
+    .branch_pc   (branch_dst),
+    .res         (if_id_din)
+  );
+  instr_decode_unit idu_inst (
+    .req      (if_id_dout),
+    .rbus_req (rf_rbus_req),
+    .rbus_res (rf_rbus_res),
+    .res      (id_ex_din)
+  );
+  execution_unit exu_inst (
+    .req          (id_ex_dout),
+    .forward_1    (forward_1),
+    .forward_2    (forward_2),
+    .ls_fwd_data (ex_ls_dout.data),
+    .wb_fwd_data  (ls_wb_dout.data),
+    .take_branch  (take_branch),
+    .branch_addr  (branch_dst),
+    .res          (ex_ls_din)
+  );
+  load_store_unit lsu_inst (
+    .req   (ex_ls_dout),
+    .dreq  (dreq),
+    .dresp (dresp),
+    .res   (ls_wb_din),
+    .idle  () // not connected for now
+  );
+  write_back_unit wbu_inst (
+    .req       (ls_wb_dout),
+    .rwbus_req (rf_wbus_req)
+  );
+  /* Hazard Modules */
+  forwarding_unit fwd_inst (
+    .ex_req    (id_ex_dout), // The instruction currently in EX
+    .ls_req    (ex_ls_dout), // The instruction currently in MEM
+    .wb_req    (ls_wb_dout), // The instruction currently in WB
+    .forward_1 (forward_1),
+    .forward_2 (forward_2)
+  );
 
 /* CPU Core Implementation End ************************************************/
-
-/* Difftest Commit Register (Delays the commit by 1 cycle) */
-bool cmt_valid;
-addr_t cmt_pc;
-instr_t cmt_instr;
-bool cmt_wen;
-u5 cmt_wdest;
-word_t cmt_wdata;
-bool cmt_trap;
-u3   cmt_trap_code;
-
-always_ff @(posedge clk) begin
-	if (reset) begin
-        cmt_valid <= 1'b0;
-        cmt_trap  <= 1'b0;
-    end else begin
-        cmt_valid <= instr_valid;
-        cmt_pc    <= pc;
-        cmt_instr <= instr;
-        cmt_wen   <= reg_w;
-        cmt_wdest <= reg_addr;
-        cmt_wdata <= reg_data;
-				cmt_trap <= is_trap;
-        // In RISC-V testing, the trap code (0 for success) is conventionally stored in register a0 (regs[10])
-        cmt_trap_code <= regs[10][2:0];
-    end
-end
 
 `ifdef VERILATOR
 		DifftestInstrCommit DifftestInstrCommit(
 		.clock              (clk),
 		.coreid             (0),
 		.index              (0),
-		.valid              (cmt_valid),   // Delayed!
-		.pc                 (cmt_pc),      // Delayed!
-		.instr              (cmt_instr),   // Delayed!
+		.valid              (ls_wb_dout.pc != 64'b0),
+		.pc                 (ls_wb_dout.pc),
+		.instr              (ls_wb_dout.instr),
 		.skip               (0),
 		.isRVC              (0),
 		.scFailed           (0),
-		.wen                (cmt_wen),     // Delayed!
-		.wdest              ({3'b0, cmt_wdest}), // Delayed!
-		.wdata              (cmt_wdata)    // Delayed!
+		.wen                (rf_wbus_req.en),
+		.wdest              (rf_wbus_req.addr),
+		.wdata              (rf_wbus_req.data)
 	);
 
 	DifftestArchIntRegState DifftestArchIntRegState (
 		.clock              (clk),
 		.coreid             (0),
 		.gpr_0              (0),
-		.gpr_1              (regs[1 ]),
-		.gpr_2              (regs[2 ]),
-		.gpr_3              (regs[3 ]),
-		.gpr_4              (regs[4 ]),
-		.gpr_5              (regs[5 ]),
-		.gpr_6              (regs[6 ]),
-		.gpr_7              (regs[7 ]),
-		.gpr_8              (regs[8 ]),
-		.gpr_9              (regs[9 ]),
-		.gpr_10             (regs[10]),
-		.gpr_11             (regs[11]),
-		.gpr_12             (regs[12]),
-		.gpr_13             (regs[13]),
-		.gpr_14             (regs[14]),
-		.gpr_15             (regs[15]),
-		.gpr_16             (regs[16]),
-		.gpr_17             (regs[17]),
-		.gpr_18             (regs[18]),
-		.gpr_19             (regs[19]),
-		.gpr_20             (regs[20]),
-		.gpr_21             (regs[21]),
-		.gpr_22             (regs[22]),
-		.gpr_23             (regs[23]),
-		.gpr_24             (regs[24]),
-		.gpr_25             (regs[25]),
-		.gpr_26             (regs[26]),
-		.gpr_27             (regs[27]),
-		.gpr_28             (regs[28]),
-		.gpr_29             (regs[29]),
-		.gpr_30             (regs[30]),
-		.gpr_31             (regs[31])
+		.gpr_1              (rf_inst.reg_data[1 ]),
+		.gpr_2              (rf_inst.reg_data[2 ]),
+		.gpr_3              (rf_inst.reg_data[3 ]),
+		.gpr_4              (rf_inst.reg_data[4 ]),
+		.gpr_5              (rf_inst.reg_data[5 ]),
+		.gpr_6              (rf_inst.reg_data[6 ]),
+		.gpr_7              (rf_inst.reg_data[7 ]),
+		.gpr_8              (rf_inst.reg_data[8 ]),
+		.gpr_9              (rf_inst.reg_data[9 ]),
+		.gpr_10             (rf_inst.reg_data[10]),
+		.gpr_11             (rf_inst.reg_data[11]),
+		.gpr_12             (rf_inst.reg_data[12]),
+		.gpr_13             (rf_inst.reg_data[13]),
+		.gpr_14             (rf_inst.reg_data[14]),
+		.gpr_15             (rf_inst.reg_data[15]),
+		.gpr_16             (rf_inst.reg_data[16]),
+		.gpr_17             (rf_inst.reg_data[17]),
+		.gpr_18             (rf_inst.reg_data[18]),
+		.gpr_19             (rf_inst.reg_data[19]),
+		.gpr_20             (rf_inst.reg_data[20]),
+		.gpr_21             (rf_inst.reg_data[21]),
+		.gpr_22             (rf_inst.reg_data[22]),
+		.gpr_23             (rf_inst.reg_data[23]),
+		.gpr_24             (rf_inst.reg_data[24]),
+		.gpr_25             (rf_inst.reg_data[25]),
+		.gpr_26             (rf_inst.reg_data[26]),
+		.gpr_27             (rf_inst.reg_data[27]),
+		.gpr_28             (rf_inst.reg_data[28]),
+		.gpr_29             (rf_inst.reg_data[29]),
+		.gpr_30             (rf_inst.reg_data[30]),
+		.gpr_31             (rf_inst.reg_data[31])
 	);
 
 	DifftestTrapEvent DifftestTrapEvent(
 		.clock              (clk),
 		.coreid             (0),
-		.valid              (cmt_trap),       // Connect your new delayed signal
-		.code               (cmt_trap_code),  // Connect the code
-		.pc                 (cmt_pc),         // Send the PC where the trap occurred
+		.valid              (0),       // Connect your new delayed signal
+		.code               (0),  // Connect the code
+		.pc                 (0),         // Send the PC where the trap occurred
 		.cycleCnt           (0),
 		.instrCnt           (0)
 	);
