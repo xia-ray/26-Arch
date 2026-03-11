@@ -1,6 +1,18 @@
 `ifdef VERILATOR
 `include "include/common.sv"
+
+`include "include/impl_common.sv"
 `include "src/core.sv"
+`include "src/pc.sv"
+`include "src/instr_fetch_unit.sv"
+`include "src/pipeline_reg.sv"
+`include "src/instr_decode_unit.sv"
+`include "src/reg_file.sv"
+`include "src/execution_unit.sv"
+`include "src/forward_unit.sv"
+`include "src/load_store_unit.sv"
+`include "src/write_back_unit.sv"
+
 `include "util/IBusToCBus.sv"
 `include "util/DBusToCBus.sv"
 `include "util/CBusArbiter.sv"
