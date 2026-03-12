@@ -9,9 +9,9 @@
 import common::*;
 
 module execution_unit (
-  /* From IDU */
+  /* Input */
   input ex_req_t req,
-  /* HZU */
+  /* Forwarding */
   input forward_flag_t forward_1,
   input forward_flag_t forward_2,
   input word_t ls_fwd_data,
@@ -20,14 +20,15 @@ module execution_unit (
   output logic take_branch,
   output word_t branch_addr,
   /* Outputs */
-  output ex_res_t res
+  output ex_res_t res,
+  output logic except
 );
 
 word_t rs1, rs2;
 word_t op1, op2;
 word_t alu_res;
 always_comb begin : execute
-  /* Forwarding. */
+  /* Forwarding */
   case(forward_1)
     FORWARD_MEM: rs1 = ls_fwd_data;
     FORWARD_WB: rs1 = wb_fwd_data;
@@ -58,7 +59,8 @@ always_comb begin : execute
     ALU_AND: alu_res = op1 & op2;
     ALU_MUL: alu_res = 64'b0;
     ALU_DIV: alu_res = 64'b0;
-    default: begin
+    ALU_NONE: alu_res = 64'b0;
+    ALU_ERROR, default: begin
       $fatal(1, "Unrecongnized alu operation: %d", req.alu_op);
       alu_res = 64'b0;
     end
@@ -72,6 +74,7 @@ always_comb begin : execute
   res.data = alu_res[63:0];
   res.pc = req.pc;
   res.instr = req.instr;
+  res.instr_fmt = req.instr_fmt;
   case(req.instr_fmt)
     INSTR_S: begin
       $fatal(1, "Store instruction not supported.");
@@ -88,6 +91,8 @@ always_comb begin : execute
     end
     INSTR_J: begin
       $fatal(1, "Jump immediate instruction not supported.");
+    end
+    INSTR_TRAP: begin
     end
     default:
       $fatal(1, "Invalid instruction format: %d", req.instr_fmt);

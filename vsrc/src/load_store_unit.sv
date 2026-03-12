@@ -38,6 +38,7 @@ always_comb begin : res_driver
   /* MetaData */
   res.pc = req.pc;
   res.instr = req.instr;
+  res.instr_fmt = req.instr_fmt;
 end
 
 endmodule

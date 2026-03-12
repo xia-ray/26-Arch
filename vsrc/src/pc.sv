@@ -14,7 +14,7 @@ module pc (
   input addr_t next_pc
 );
 
-addr_t pc;
+addr_t pc = PCINIT;
 assign curr_pc = pc;
 always_ff @(posedge clk) begin
   if (rst) pc <= PCINIT;

@@ -8,21 +8,25 @@
 
 import common::*;
 
-module instr_decode_unit(
-  /* Input from IFU */
-  input id_req_t req,
-  /* Register File Read Bus */
-  output rrbus_req_t rbus_req,
-  input rrbus_resp_t rbus_res,
-  /* Output to EXU */
-  output id_res_t res
+module instr_decode_unit (
+    /* Input */
+    input id_req_t req,
+    /* Register File Read Bus */
+    output rrbus_req_t rbus_req,
+    input rrbus_resp_t rbus_res,
+    /* Output */
+    output id_res_t res,
+    logic except
 );
+
+  always_comb begin: rbus_driver
+    assign rbus_req.addr1 = req.instr[19:15];
+    assign rbus_req.addr2 = req.instr[24:20];
+  end
 
   u7 opcode;
   always_comb begin : decode_logic
-    /* 0 initialize outputs. */
-    res = '0; 
-    rbus_req = '0;
+    res = ID_BUBBLE;
     /* Slicing for output. */
     opcode       = req.instr[6:0];
     res.rd_addr  = req.instr[11:7];
@@ -34,12 +38,9 @@ module instr_decode_unit(
     res.pc       = req.pc;
     res.instr    = req.instr;
     /* Drive register read bus. */
-    rbus_req.addr1 = res.rs1_addr;
-    rbus_req.addr2 = res.rs2_addr;
-    res.rs1 = rbus_res.data1;
-    res.rs2 = rbus_res.data2;
+    res.rs1      = rbus_res.data1;
+    res.rs2      = rbus_res.data2;
     /* Instruction decoding. */
-    res.word = 1'b0;
     case (opcode)
       /* R */
       7'b0110011: res.instr_fmt = INSTR_R;
@@ -63,79 +64,67 @@ module instr_decode_unit(
       7'b0110111, 7'b0010111: res.instr_fmt = INSTR_U;
       /* J */
       7'b1101111: res.instr_fmt = INSTR_J;
+      /* Trap */
+      7'b1101011: res.instr_fmt = INSTR_TRAP;
       /* Unrecongnized */
       default: begin
-        res.instr_fmt = INSTR_NONE;
-        $fatal(1,
-               "IDU Error: Unrecognized opcode %b at PC %x",
-               opcode,
-               req.pc
-        );
+        except = 1'b1;
+        $error("IDU Error: Unrecognized opcode %b at PC %x", opcode, req.pc);
       end
     endcase
     /* Immediate */
     case (res.instr_fmt)
-      INSTR_I: res.imm = { {52{req.instr[31]}}, req.instr[31:20] };
-      INSTR_S: res.imm = { {52{req.instr[31]}},
-                           req.instr[31:25],
-                           req.instr[11:7] };
-      INSTR_B: res.imm = { {52{req.instr[31]}},
-                           req.instr[7],
-                           req.instr[30:25],
-                           req.instr[11:8],
-                           1'b0 };
-      INSTR_U: res.imm = { {32{req.instr[31]}}, req.instr[31:12], 12'b0 };
-      INSTR_J: res.imm = { {44{req.instr[31]}},
-                           req.instr[19:12],
-                           req.instr[20],
-                           req.instr[30:21],
-                           1'b0 };
+      INSTR_I: res.imm = {{52{req.instr[31]}}, req.instr[31:20]};
+      INSTR_S: res.imm = {{52{req.instr[31]}}, req.instr[31:25], req.instr[11:7]};
+      INSTR_B:
+      res.imm = {{52{req.instr[31]}}, req.instr[7], req.instr[30:25], req.instr[11:8], 1'b0};
+      INSTR_U: res.imm = {{32{req.instr[31]}}, req.instr[31:12], 12'b0};
+      INSTR_J:
+      res.imm = {{44{req.instr[31]}}, req.instr[19:12], req.instr[20], req.instr[30:21], 1'b0};
       default: res.imm = 64'b0;
     endcase
     /* Arithmetic operation. */
-    res.op1_pc  = 1'b0;
-    res.op2_imm = 1'b0;
-    res.alu_op  = ALU_NONE;
-    case (opcode)
-      /* R */
-      7'b0110011, 7'b0111011: begin 
+    case (res.instr_fmt)
+      INSTR_R: begin
         case (res.funct3)
-          3'b000: res.alu_op = (res.funct7[5]) ? ALU_SUB : ALU_ADD;
-          3'b100: res.alu_op = ALU_XOR;
-          3'b110: res.alu_op = ALU_OR;
-          3'b111: res.alu_op = ALU_AND;
+          3'b000:  res.alu_op = (res.funct7[5]) ? ALU_SUB : ALU_ADD;
+          3'b100:  res.alu_op = ALU_XOR;
+          3'b110:  res.alu_op = ALU_OR;
+          3'b111:  res.alu_op = ALU_AND;
           /* Add MUL/DIV here later by checking funct7 == 7'b0000001. */
-          default: res.alu_op = ALU_NONE;
+          default: res.alu_op = ALU_ADD;
         endcase
       end
-      /* I */
-      7'b0010011, 7'b0011011: begin
+      INSTR_I: begin
         res.op2_imm = 1'b1;
         case (res.funct3)
-          3'b000: res.alu_op = ALU_ADD;
-          3'b100: res.alu_op = ALU_XOR;
-          3'b110: res.alu_op = ALU_OR;
-          3'b111: res.alu_op = ALU_AND;
-          default: res.alu_op = ALU_NONE;
+          3'b000:  res.alu_op = ALU_ADD;
+          3'b100:  res.alu_op = ALU_XOR;
+          3'b110:  res.alu_op = ALU_OR;
+          3'b111:  res.alu_op = ALU_AND;
+          default: res.alu_op = ALU_ADD;
         endcase
       end
-      /* L & S */
-      7'b0000011, 7'b0100011: begin 
-        res.op2_imm = 1'b1; // Address = rs1 + imm
-        res.alu_op  = ALU_ADD;
+      INSTR_S: begin
+        $error("IDU Error: Store instructions are not supported.");
+        except = 1'b1;
       end
-      /* AUIPC (PC + Immediate) */
-      7'b0010111: begin
-        res.op1_pc  = 1'b1; 
-        res.op2_imm = 1'b1;
-        res.alu_op  = ALU_ADD;
+      INSTR_B: begin
+        $error("IDU Error: Branch instructions are not supported.");
+        except = 1'b1;
       end
-      /* LUI (0 + Immediate) */
-      7'b0110111: begin
-        res.op2_imm = 1'b1;
-        res.alu_op  = ALU_ADD;
+      INSTR_U: begin
+        $error("IDU Error: Upper immediate instructions are not supported.");
+        except = 1'b1;
       end
-      default: begin end
+      INSTR_J: begin
+        $error("IDU Error: Jump instructions are not supported.");
+        except = 1'b1;
+      end
+      default: begin
+        $error("IDU Error: Unrecongnized instruction format: %b", opcode);
+        except = 1'b1;
+      end
     endcase
   end
 

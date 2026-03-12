@@ -19,29 +19,33 @@ module instr_fetch_unit (
   input logic take_branch,
   input addr_t branch_pc,
   /* Output */
-  output if_res_t res
+  output if_res_t res,
+  logic except
 );
 
-always_comb begin : fetch_logic
-    /* Drive instruction request bus. */
-    ibus_req.valid = 1'b1;
-    ibus_req.addr  = curr_pc;
-    /* Next pc. */
-    if (take_branch)
-      next_pc = branch_pc; // branch
-    else if (!ibus_res.addr_ok || !ibus_res.data_ok)
-      next_pc = curr_pc; // stall
-    else next_pc = curr_pc + 4; // sequential execution
-    /* Instruction output. */
-    if (take_branch)
-      res.instr = NOP;  // ignore instruction currently from ibus
-    else if (!ibus_res.addr_ok || !ibus_res.data_ok)
-      res.instr = NOP; // stall
-    else
-      res.instr = ibus_res.data; // normal
-    /* Metadata. */
+always_comb begin: ibus_driver
+  ibus_req.valid = 1'b1;
+  ibus_req.addr  = curr_pc;
+end
+
+always_comb begin: pc_driver
+  if (take_branch)
+    next_pc = branch_pc; // branch
+  else if (!ibus_res.addr_ok || !ibus_res.data_ok)
+    next_pc = curr_pc; // stall
+  else
+    next_pc = curr_pc + 4; // sequential execution
+end
+
+always_comb begin : output_driver
+  res = IF_BUBBLE;
+  except = 1'b0; // ibus stall is not considered a exception
+  /* Instruction output. */
+  if (!take_branch && ibus_res.addr_ok && ibus_res.data_ok) begin
+    res.instr = ibus_res.data; // normal
     res.pc = curr_pc;
   end
+end
 
 endmodule
 
