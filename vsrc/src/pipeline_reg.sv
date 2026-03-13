@@ -1,19 +1,16 @@
 `ifndef __PIPELINE_REG_SV
 `define __PIPELINE_REG_SV
 
-`ifdef VERILATOR
-`include "include/common.sv"
-`include "include/impl_common.sv"
-`endif
-
-import common::*;
-
-module pipeline_reg (
+module pipeline_register #(
+  /* Data Type */
+  parameter type T = logic,
+  /* Default Value */
+  parameter T DEFAULT = '0 
+)(
   input logic clk,
   input logic rst,
-  /* HZU Control Signals */
-  input logic flush,   // 1 = Inject a bubble (NOP)
-  input logic stall,   // 1 = Freeze the register
+  input logic flush,
+  input logic freeze,
   /* Data IO */
   input T din,
   input logic ein,
@@ -21,22 +18,21 @@ module pipeline_reg (
   output logic eout
 );
   /* Physical Registers */
-  T reg_data = FLUSH_VAL;
-  logic except = 1'b0;
-
-  assign dout = reg_data;
+  T data;
+  logic except;
+  assign dout = data;
   assign eout = except;
   always_ff @(posedge clk) begin
     if (rst) begin
-      reg_data <= FLUSH_VAL;
+      data <= DEFAULT;
       except <= 1'b0;
     end else if (flush) begin
-      reg_data <= FLUSH_VAL;
+      data <= DEFAULT;
       except <= 1'b0;
-    end else if (stall) begin
+    end else if (freeze) begin
       /* Do nothing. */
     end else begin
-      reg_data <= din;
+      data <= din;
       except <= ein;
     end
   end
@@ -44,4 +40,3 @@ module pipeline_reg (
 endmodule
 
 `endif
-

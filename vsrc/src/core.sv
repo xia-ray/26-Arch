@@ -35,114 +35,124 @@ module core
   );
   /* Register File */
   rrbus_req_t  rf_rbus_req;
-  rrbus_resp_t rf_rbus_res;
+  rrbus_resp_t rf_rbus_resp;
   rwbus_req_t  rf_wbus_req;
   reg_file rf_inst (
       .clk     (clk),
       .rbus_req(rf_rbus_req),
-      .rbus_res(rf_rbus_res),
+      .rbus_resp(rf_rbus_resp),
       .wbus_req(rf_wbus_req)
   );
-  /* Pipeline Registers */
-  if_res_t if_id_din;
-  id_req_t if_id_dout;
-  pipeline_register #(if_res_t, IF_BUBBLE) if_id_reg (
-      .clk   (clk),
-      .rst   (reset),
-      .flush (take_branch),
-      .stall (1'b0), // no stall for now
-      .din   (if_id_din),
-      .dout  (if_id_dout)
-  );
-  logic id_ex_flush;
-  id_res_t id_ex_din;
-  ex_req_t id_ex_dout;
-  pipeline_register #(id_res_t, ID_BUBBLE) id_ex_reg (
-      .clk  (clk),
-      .rst  (reset),
-      .flush(take_branch),
-      .stall(1'b0),
-      .din  (id_ex_din),
-      .dout (id_ex_dout)
-  );
-  ex_res_t ex_ls_din;
-  ls_req_t ex_ls_dout;
-  pipeline_register #(ex_res_t, EX_BUBBLE) ex_ls_reg (
-      .clk  (clk),
-      .rst  (reset),
-      .flush(1'b0),
-      .stall(1'b0),
-      .din  (ex_ls_din),
-      .dout (ex_ls_dout)
-  );
-  ls_res_t ls_wb_din;
-  wb_req_t ls_wb_dout;
-  pipeline_register #(ls_res_t, LS_BUBBLE) ls_wb_reg (
-      .clk  (clk),
-      .rst  (reset),
-      .flush(1'b0),
-      .stall(1'b0),
-      .din  (ls_wb_din),
-      .dout (ls_wb_dout)
-  );
-  wb_resp_t wb_cmt_din;
-  cmt_req_t wb_cmt_dout;
-  pipeline_register #(wb_resp_t, WB_BUBBLE) wb_cmt_reg (
-      .clk  (clk),
-      .rst  (reset),
-      .flush(1'b0),
-      .stall(1'b0),
-      .din  (wb_cmt_din),
-      .dout (wb_cmt_dout)
-  );
-  /* Logic Modules */
-  logic  take_branch;
-  addr_t branch_dst;
-  forward_flag_t forward_1, forward_2;
+  /* IFU */
   instr_fetch_unit ifu_inst (
+      /* PC */
       .curr_pc    (curr_pc),
       .next_pc    (next_pc),
+      /* IBus */
       .ibus_req   (ireq),
-      .ibus_res   (iresp),
-      .take_branch(take_branch),
-      .branch_pc  (branch_dst),
-      .res        (if_id_din)
+      .ibus_resp  (iresp),
+      /* Branch */
+      .take_branch(1'b0),
+      .branch_pc  ('0),
+      .out        (),
+      .except     ()
   );
+  /* IF-ID Register */
+  pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
+      .clk   (clk),
+      .rst   (reset),
+      .flush (1'b0),
+      .freeze(1'b0),
+      .din   (ifu_inst.out),
+      .ein   (ifu_inst.except),
+      .dout  (),
+      .eout  ()
+  );
+  /* IDU */
   instr_decode_unit idu_inst (
-      .req     (if_id_dout),
-      .rbus_req(rf_rbus_req),
-      .rbus_res(rf_rbus_res),
-      .res     (id_ex_din)
+      .in       (if_id_reg.dout),
+      .rbus_req (rf_rbus_req),
+      .rbus_resp(rf_rbus_resp),
+      .out      (),
+      .except   ()
   );
+  /* ID-EX Register */
+  pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
+      .clk  (clk),
+      .rst  (reset),
+      .flush(1'b0),
+      .freeze(1'b0),
+      .din  (idu_inst.out),
+      .ein  (if_id_reg.eout | idu_inst.except),
+      .dout (),
+      .eout ()
+  );
+  /* EXU */
+  fwd_t fwd1, fwd2;
   execution_unit exu_inst (
-      .req        (id_ex_dout),
-      .forward_1  (forward_1),
-      .forward_2  (forward_2),
-      .ls_fwd_data(ex_ls_dout.data),
-      .wb_fwd_data(ls_wb_dout.data),
-      .take_branch(take_branch),
-      .branch_addr(branch_dst),
-      .res        (ex_ls_din)
+      .in         (id_ex_reg.dout),
+      .fwd1       (fwd1),
+      .fwd2       (fwd2),
+      .branch     (),
+      .branch_dst (),
+      .out        (),
+      .except     ()
   );
+  pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
+      .clk  (clk),
+      .rst  (reset),
+      .flush(1'b0),
+      .freeze(1'b0),
+      .din  (exu_inst.out),
+      .ein  (id_ex_reg.eout | exu_inst.except),
+      .dout (),
+      .eout ()
+  );
+  /* LSU */
   load_store_unit lsu_inst (
-      .req   (ex_ls_dout),
-      .dreq  (dreq),
-      .dresp (dresp),
-      .res   (ls_wb_din),
-      .idle  () // not connected for now
+      .in     (ex_ls_reg.dout),
+      .dreq   (dreq),
+      .dresp  (dresp),
+      .out    (),
+      .except ()
   );
+  /* LS-WB Register */
+  pipeline_register #(ls_out_t, LSDEFAULT) ls_wb_reg (
+      .clk  (clk),
+      .rst  (reset),
+      .flush(1'b0),
+      .freeze(1'b0),
+      .din  (lsu_inst.out),
+      .ein  (ex_ls_reg.eout | lsu_inst.except),
+      .dout (),
+      .eout ()
+  );
+  /* WBU */
   write_back_unit wbu_inst (
-      .req      (ls_wb_dout),
-      .rwbus_req(rf_wbus_req),
-      .res      (wb_cmt_din)
+    .in       (ls_wb_reg.dout),
+    .rwbus_req(rf_wbus_req),
+    .out      (),
+    .except   ()
   );
-  /* Hazard Modules */
-  forwarding_unit fwd_inst (
-      .ex_req   (id_ex_dout),  // The instruction currently in EX
-      .ls_req   (ex_ls_dout),  // The instruction currently in MEM
-      .wb_req   (ls_wb_dout),  // The instruction currently in WB
-      .forward_1(forward_1),
-      .forward_2(forward_2)
+  /* WB-CMT Register */
+  pipeline_register #(wb_out_t, WBDEFAULT) wb_cmt_reg (
+      .clk  (clk),
+      .rst  (reset),
+      .flush(1'b0),
+      .freeze(1'b0),
+      .din  (wbu_inst.out),
+      .ein  (ls_wb_reg.eout | wbu_inst.except),
+      .dout (),
+      .eout ()
+  );
+
+  /* FU */
+  forward_unit fu_inst (
+    .ex_in(exu_inst.in),
+    .ls_in(lsu_inst.in),
+    .wb_in(wbu_inst.in),
+    .fwd1(fwd1),
+    .fwd2(fwd2)
   );
 
   /* CPU Core Implementation End ************************************************/
@@ -152,15 +162,15 @@ module core
       .clock   (clk),
       .coreid  (0),
       .index   (0),
-      .valid   (wb_cmt_dout.valid),
-      .pc      (wb_cmt_dout.pc),
-      .instr   (wb_cmt_dout.instr),
+      .valid   (wb_cmt_reg.dout.pc != '0),
+      .pc      (wb_cmt_reg.dout.pc),
+      .instr   (wb_cmt_reg.dout.instr),
       .skip    (0),
       .isRVC   (0),
       .scFailed(0),
-      .wen     (wb_cmt_dout.wen),
-      .wdest   ({3'b0, wb_cmt_dout.wdest}),
-      .wdata   (wb_cmt_dout.wdata)
+      .wen     (wb_cmt_reg.dout.wen),
+      .wdest   (wb_cmt_reg.dout.wdest),
+      .wdata   (wb_cmt_reg.dout.wdata)
   );
 
   DifftestArchIntRegState DifftestArchIntRegState (
@@ -203,9 +213,9 @@ module core
   DifftestTrapEvent DifftestTrapEvent (
       .clock   (clk),
       .coreid  (0),
-      .valid   (wb_cmt_dout.instr_fmt == INSTR_TRAP),
+      .valid   (wb_cmt_reg.dout.trap),
       .code    (rf_inst.reg_data[10][2:0]),
-      .pc      (wb_cmt_dout.pc),
+      .pc      (wb_cmt_reg.dout.pc),
       .cycleCnt(0),
       .instrCnt(0)
   );

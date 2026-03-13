@@ -8,122 +8,145 @@
 
 import common::*;
 
+/**
+ * Instruction format: S, B, R, I, U, J.
+ *
+ * The word instructions are indicated by a seperate flag.
+ */
+typedef enum common::u3 {
+  INSTR_S,
+  INSTR_B,
+  INSTR_R,
+  INSTR_I,
+  INSTR_U,
+  INSTR_J,
+  INSTR_TRAP,
+  INSTR_ERR
+} itype_t;
+
 module instr_decode_unit (
     /* Input */
-    input id_req_t req,
+    input id_in_t in,
     /* Register File Read Bus */
     output rrbus_req_t rbus_req,
-    input rrbus_resp_t rbus_res,
+    input rrbus_resp_t rbus_resp,
     /* Output */
-    output id_res_t res,
+    output id_out_t out,
     logic except
 );
 
-  always_comb begin: rbus_driver
-    assign rbus_req.addr1 = req.instr[19:15];
-    assign rbus_req.addr2 = req.instr[24:20];
+  itype_t itype;
+  u7 opcode;
+  u3 funct3;
+  u7 funct7;
+  word_t imm;
+  creg_addr_t rs1, rs2, rd;
+  always_comb begin: helper_info
+    opcode = in.instr[6:0];
+    rd     = in.instr[11:7];
+    funct3 = in.instr[14:12];
+    rs1    = in.instr[19:15];
+    rs2    = in.instr[24:20];
+    funct7 = in.instr[31:25];
+    imm = '0;
+    case (opcode)
+      /* I Type */
+      7'b0000011,
+      7'b0010011,
+      7'b0011011,
+      7'b1100111: begin
+        itype = INSTR_I;
+        imm = {{52{in.instr[31]}}, in.instr[31:20]};
+      end
+      /* R Type */
+      7'b0110011,
+      7'b0111011: begin
+        itype = INSTR_R;
+      end
+      /* Trap */
+      7'b1101011: begin
+        itype = INSTR_TRAP;
+        $info("Trap instruction decoded.");
+      end
+      default: begin
+        itype = INSTR_ERR;
+        $warning("Unrecongnized opcode: %b at pc: %x", opcode, in.pc);
+      end
+    endcase
   end
 
-  u7 opcode;
-  always_comb begin : decode_logic
-    res = ID_BUBBLE;
-    /* Slicing for output. */
-    opcode       = req.instr[6:0];
-    res.rd_addr  = req.instr[11:7];
-    res.funct3   = req.instr[14:12];
-    res.rs1_addr = req.instr[19:15];
-    res.rs2_addr = req.instr[24:20];
-    res.funct7   = req.instr[31:25];
-    /* MetaData */
-    res.pc       = req.pc;
-    res.instr    = req.instr;
-    /* Drive register read bus. */
-    res.rs1      = rbus_res.data1;
-    res.rs2      = rbus_res.data2;
-    /* Instruction decoding. */
-    case (opcode)
-      /* R */
-      7'b0110011: res.instr_fmt = INSTR_R;
-      /* R (Word) */
-      7'b0111011: begin
-        res.instr_fmt = INSTR_R;
-        res.word = 1'b1;
-      end
-      /* I */
-      7'b0010011, 7'b0000011, 7'b1100111: res.instr_fmt = INSTR_I;
-      /* I (Word) */
-      7'b0011011: begin
-        res.instr_fmt = INSTR_I;
-        res.word = 1'b1;
-      end
-      /* S */
-      7'b0100011: res.instr_fmt = INSTR_S;
-      /* B */
-      7'b1100011: res.instr_fmt = INSTR_B;
-      /* U */
-      7'b0110111, 7'b0010111: res.instr_fmt = INSTR_U;
-      /* J */
-      7'b1101111: res.instr_fmt = INSTR_J;
-      /* Trap */
-      7'b1101011: res.instr_fmt = INSTR_TRAP;
-      /* Unrecongnized */
-      default: begin
-        except = 1'b1;
-        $error("IDU Error: Unrecognized opcode %b at PC %x", opcode, req.pc);
-      end
-    endcase
-    /* Immediate */
-    case (res.instr_fmt)
-      INSTR_I: res.imm = {{52{req.instr[31]}}, req.instr[31:20]};
-      INSTR_S: res.imm = {{52{req.instr[31]}}, req.instr[31:25], req.instr[11:7]};
-      INSTR_B:
-      res.imm = {{52{req.instr[31]}}, req.instr[7], req.instr[30:25], req.instr[11:8], 1'b0};
-      INSTR_U: res.imm = {{32{req.instr[31]}}, req.instr[31:12], 12'b0};
-      INSTR_J:
-      res.imm = {{44{req.instr[31]}}, req.instr[19:12], req.instr[20], req.instr[30:21], 1'b0};
-      default: res.imm = 64'b0;
-    endcase
-    /* Arithmetic operation. */
-    case (res.instr_fmt)
-      INSTR_R: begin
-        case (res.funct3)
-          3'b000:  res.alu_op = (res.funct7[5]) ? ALU_SUB : ALU_ADD;
-          3'b100:  res.alu_op = ALU_XOR;
-          3'b110:  res.alu_op = ALU_OR;
-          3'b111:  res.alu_op = ALU_AND;
-          /* Add MUL/DIV here later by checking funct7 == 7'b0000001. */
-          default: res.alu_op = ALU_ADD;
-        endcase
-      end
+  word_t rdata1, rdata2;
+  always_comb begin: rbus_driver
+    rbus_req.addr1 = rs1;
+    rbus_req.addr2 = rs2;
+    rdata1 = rbus_resp.data1;
+    rdata2 = rbus_resp.data2;
+  end
+
+  always_comb begin : output_driver
+    out = IDDEFAULT;
+    out.pc = in.pc;
+    out.instr = in.instr;
+    out.rd = rd;
+    out.trap = itype == INSTR_TRAP;
+    case (itype)
       INSTR_I: begin
-        res.op2_imm = 1'b1;
-        case (res.funct3)
-          3'b000:  res.alu_op = ALU_ADD;
-          3'b100:  res.alu_op = ALU_XOR;
-          3'b110:  res.alu_op = ALU_OR;
-          3'b111:  res.alu_op = ALU_AND;
-          default: res.alu_op = ALU_ADD;
+        out.data1 = rdata1;
+        out.data2 = imm;
+        out.rs1 = rs1;
+        case (opcode)
+          7'b0010011,
+          7'b0011011: begin
+            out.wreg = 1'b1; 
+            out.wen = 1'b1;
+            out.word_op = (opcode == 7'b0011011) || (opcode == 7'b0111011);
+            case (funct3)
+              3'b000: out.alu_op = ALU_ADD;
+              3'b100: out.alu_op = ALU_XOR;
+              3'b110: out.alu_op = ALU_OR;
+              3'b111: out.alu_op = ALU_AND;
+              default: begin
+                out = IDDEFAULT;
+                except = 1'b1;
+                $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
+              end
+            endcase
+          end
+          default: begin
+            out = IDDEFAULT;
+            except = 1'b1;
+            $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
+          end
         endcase
       end
-      INSTR_S: begin
-        $error("IDU Error: Store instructions are not supported.");
-        except = 1'b1;
+      INSTR_R: begin
+        out.data1 = rdata1;
+        out.data2 = rdata2;
+        out.word_op = (opcode == 7'b0011011) || (opcode == 7'b0111011);
+        out.rs1 = rs1;
+        out.rs2 = rs2;
+        out.wreg = 1'b1; 
+        out.wen = 1'b1;
+        case (funct3)
+          3'b000: out.alu_op = (funct7[5]) ? ALU_SUB : ALU_ADD;
+          3'b100: out.alu_op = ALU_XOR;
+          3'b110: out.alu_op = ALU_OR;
+          3'b111: out.alu_op = ALU_AND;
+          default: begin
+            out = IDDEFAULT;
+            except = 1'b1;
+            $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
+          end
+        endcase
       end
-      INSTR_B: begin
-        $error("IDU Error: Branch instructions are not supported.");
-        except = 1'b1;
-      end
-      INSTR_U: begin
-        $error("IDU Error: Upper immediate instructions are not supported.");
-        except = 1'b1;
-      end
-      INSTR_J: begin
-        $error("IDU Error: Jump instructions are not supported.");
-        except = 1'b1;
+      INSTR_TRAP: begin
+        out = IDDEFAULT;
+        out.trap = 1'b1;
       end
       default: begin
-        $error("IDU Error: Unrecongnized instruction format: %b", opcode);
+        out = IDDEFAULT;
         except = 1'b1;
+        $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
       end
     endcase
   end
