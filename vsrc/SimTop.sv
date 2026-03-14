@@ -9,6 +9,7 @@
 `include "src/instr_decode_unit.sv"
 `include "src/reg_file.sv"
 `include "src/execution_unit.sv"
+`include "src/multiplication_unit.sv"
 `include "src/forward_unit.sv"
 `include "src/load_store_unit.sv"
 `include "src/write_back_unit.sv"

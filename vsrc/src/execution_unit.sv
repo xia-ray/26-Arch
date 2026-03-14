@@ -16,6 +16,12 @@ module execution_unit (
   /* Branch */
   output logic branch,
   output word_t branch_dst,
+  /* Complex Calculations */
+  output logic mul_en,
+  input logic mul_idle,
+  input word_t mul_res,
+  /* Freeze */
+  output logic freeze,
   /* Outputs */
   output ex_out_t out,
   output logic except

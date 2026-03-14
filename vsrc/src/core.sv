@@ -100,14 +100,26 @@ module core
 	ex_out_t ex_out;
 	logic ex_except;
   execution_unit exu_inst (
+      /* Input */
       .in         (id_ex_out),
+      /* Receive Forwarding */
       .fwd1       (fwd1),
       .fwd2       (fwd2),
+      /* Multiplication Unit */
+      .mul_en     (),
+      .mul_idle   (),
+      .mul_res    (),
+      /* Signal Branch */
       .branch     (),
       .branch_dst (),
+      /* Signal Freeze */
+      .freeze     (),
+      /* Output */
       .out        (ex_out),
       .except     (ex_except)
   );
+  /* Multiplication Unit */
+  multiplication_unit mu_inst ();
 	ex_out_t ex_ls_out;
 	logic ex_ls_e;
   pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
