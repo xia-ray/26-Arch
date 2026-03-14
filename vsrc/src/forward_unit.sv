@@ -3,10 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/impl_common.sv"
+`include "include/core_common.sv"
 `endif
 
 import common::*;
+import core_common::*;
 
 module forward_unit (
   /* Whatever the EXU is operating on. */

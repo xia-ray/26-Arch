@@ -3,11 +3,12 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/impl_common.sv"
+`include "include/core_common.sv"
 `endif
 
 module core
   import common::*;
+  import core_common::*;
 (
     /* Clock & Rest Pin */
     input logic clk,

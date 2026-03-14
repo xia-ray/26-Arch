@@ -5,6 +5,8 @@
 `include "include/common.sv"
 `endif
 
+package core_common;
+
 typedef common::u32 instr_t;
 parameter instr_t NOP = 32'h00000013;
 
@@ -197,6 +199,8 @@ localparam wb_out_t WBDEFAULT = '{
   wdest:  '0,
   wdata:  '0
 };
+
+endpackage
 
 `endif
 

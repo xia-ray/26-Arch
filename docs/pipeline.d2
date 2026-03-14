@@ -28,10 +28,10 @@ External: {
   dbus.class: extern
 }
 
-Pipeline: {
+Core: {
   Register File.class: regs
   PC.class: reg
-  Core: {
+  Pipeline: {
     Intermediate 0.class: reg
     Intermediate 1.class: reg
     Intermediate 2.class: reg
@@ -54,13 +54,13 @@ Pipeline: {
   FWD.class: special unit
   BU.class: special unit
 
-  pc <-> Core.IFU
-  Core.IDU <- Register File: Read
-  Register File <- Core.WBU: Write
-  Core.Intermediate 2 -> FWD
-  Core.Intermediate 3 -> FWD
-  FWD -> Core.EXU
-  Core.Intermediate 2 -> BU -> Core.IFU
+  pc <-> Pipeline.IFU
+  Pipeline.IDU <- Register File: Read
+  Register File <- Pipeline.WBU: Write
+  Pipeline.Intermediate 2 -> FWD
+  Pipeline.Intermediate 3 -> FWD
+  FWD -> Pipeline.EXU
+  Pipeline.Intermediate 2 -> BU -> Pipeline.IFU
 }
 
 Test Suite: {
@@ -69,11 +69,11 @@ Test Suite: {
   Trap
 }
 
-External.rst -> Pipeline.pc
-External.ibus -> Pipeline.Core.IFU
-External.dbus -> Pipeline.Core.LSU
-External.clk -> Pipeline.Core
-External.clk -> Pipeline
-Pipeline.Core.Intermediate 4 -> Test Suite.Commit
-Pipeline.Register File -> Test Suite.Registers
-Pipeline.Core.Intermediate 4 -> Test Suite.Trap
+External.rst -> Core.pc
+External.ibus -> Core.Pipeline.IFU
+External.dbus -> Core.Pipeline.LSU
+External.clk -> Core.Pipeline
+External.clk -> Core
+Core.Pipeline.Intermediate 4 -> Test Suite.Commit
+Core.Register File -> Test Suite.Registers
+Core.Pipeline.Intermediate 4 -> Test Suite.Trap
