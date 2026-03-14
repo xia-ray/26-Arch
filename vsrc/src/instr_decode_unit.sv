@@ -89,6 +89,7 @@ module instr_decode_unit (
     out.instr = in.instr;
     out.rd = rd;
     out.trap = itype == INSTR_TRAP;
+    except = 1'b0;
     case (itype)
       INSTR_I: begin
         out.data1 = rdata1;
