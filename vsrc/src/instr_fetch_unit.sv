@@ -16,6 +16,8 @@ module instr_fetch_unit (
   /* IBus */
   output ibus_req_t ibus_req,
   input  ibus_resp_t ibus_resp,
+  /* Freeze */
+  input logic freeze,
   /* Branch */
   input logic take_branch,
   input addr_t branch_pc,
@@ -32,7 +34,7 @@ end
 always_comb begin: pc_driver
   if (take_branch)
     next_pc = branch_pc; // branch
-  else if (!ibus_resp.addr_ok || !ibus_resp.data_ok)
+  else if (freeze || !ibus_resp.addr_ok || !ibus_resp.data_ok)
     next_pc = curr_pc; // stall
   else
     next_pc = curr_pc + 4; // sequential execution

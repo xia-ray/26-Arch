@@ -9,6 +9,8 @@
 * Multiplication & Division
 
 ## Optimizations
+* Zero Multiplication
+* Division Optimization
 * Instruction Fusion (Macro Instruction)
 * Out of Order Execution
 * Register Mapping

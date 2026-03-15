@@ -54,6 +54,8 @@ module core
       /* IBus */
       .ibus_req   (ireq),
       .ibus_resp  (iresp),
+      /* Freeze */
+      .freeze     (ex_freeze),
       /* Branch */
       .take_branch(1'b0),
       .branch_pc  ('0),
@@ -67,7 +69,7 @@ module core
       .clk   (clk),
       .rst   (reset),
       .flush (1'b0),
-      .freeze(1'b0),
+      .freeze(ex_freeze),
       .din   (if_out),
       .ein   (if_except),
       .dout  (if_id_out),
@@ -90,22 +92,31 @@ module core
       .clk  (clk),
       .rst  (reset),
       .flush(1'b0),
-      .freeze(1'b0),
+      .freeze(ex_freeze),
       .din  (id_out),
       .ein  (if_id_e | id_except),
       .dout (id_ex_out),
       .eout (id_ex_e)
   );
   /* EXU */
-  fwd_t fwd1, fwd2;
+  logic ex_freeze;
 	ex_out_t ex_out;
 	logic ex_except;
   execution_unit exu_inst (
+      /* Clock */
+      .clk        (clk),
+      .rst        (reset),
+      /* Input */
       .in         (id_ex_out),
-      .fwd1       (fwd1),
-      .fwd2       (fwd2),
+      /* Receive Forwarding */
+      .fwd_ls     (fwd_ls),
+      .fwd_wb     (fwd_wb),
+      /* Signal Branch */
       .branch     (),
       .branch_dst (),
+      /* Signal Freeze */
+      .freeze     (ex_freeze),
+      /* Output */
       .out        (ex_out),
       .except     (ex_except)
   );
@@ -168,12 +179,13 @@ module core
   );
 
   /* FU */
+  fwd_t fwd_ls, fwd_wb;
   forward_unit fu_inst (
     .ex_in(id_ex_out),
     .ls_in(ex_ls_out),
     .wb_in(ls_wb_out),
-    .fwd1(fwd1),
-    .fwd2(fwd2)
+    .fwd_ls(fwd_ls),
+    .fwd_wb(fwd_wb)
   );
 
 always_comb begin: catch

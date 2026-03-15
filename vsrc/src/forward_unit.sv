@@ -17,32 +17,26 @@ module forward_unit (
   /* Whatever the WBU is operating on. */
   input wb_in_t wb_in, 
   /* Forwards to the EXU. */
-  output fwd_t fwd1, fwd2
+  output fwd_t fwd_ls, fwd_wb
 );
 
-  always_comb begin : fwd1_logic
-    fwd1.flag = 1'b0;
-    if (ex_in.rs1 != 5'b0) begin
-      if (ls_in.wreg && (ls_in.rd == ex_in.rs1)) begin
-        fwd1.flag = 1'b1;
-        fwd1.data = ls_in.data;
-      end else if (wb_in.wreg && (wb_in.rd == ex_in.rs1)) begin
-        fwd1.flag = 1'b1;
-        fwd1.data = wb_in.data;
-      end
+  always_comb begin : ls
+    if (ls_in.wreg) begin
+      fwd_ls.rs = ls_in.rd;
+      fwd_ls.data = ls_in.data;
+    end else begin
+      fwd_ls.rs = '0;
+      fwd_ls.data = '0;
     end
   end
 
-  always_comb begin : fwd2_logic
-    fwd2.flag = 1'b0;
-    if (ex_in.rs2 != 5'b0) begin
-      if (ls_in.wreg && (ls_in.rd == ex_in.rs2)) begin
-        fwd2.flag = 1'b1;
-        fwd2.data = ls_in.data;
-      end else if (wb_in.wreg && (wb_in.rd == ex_in.rs2)) begin
-        fwd2.flag = 1'b1;
-        fwd2.data = wb_in.data;
-      end
+  always_comb begin : wb
+    if (wb_in.wreg) begin
+      fwd_wb.rs = wb_in.rd;
+      fwd_wb.data = wb_in.data;
+    end else begin
+      fwd_wb.rs = '0;
+      fwd_wb.data = '0;
     end
   end
 

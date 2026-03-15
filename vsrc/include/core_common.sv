@@ -15,15 +15,23 @@ parameter instr_t NOP = 32'h00000013;
  */
 `define SGNEXT(bits, old_size, new_size) \
   { {(new_size - old_size){bits[old_size - 1]}}, bits[old_size - 1 : 0] }
+/**
+ * Get the absolute value of the input bits.
+ */
+`define ABS(bits) \
+  ($signed(bits) < 0 ? -bits : bits)
 
-typedef enum common::u3 {
+typedef enum common::u4 {
   ALU_ADD,
   ALU_SUB,
   ALU_XOR,
   ALU_OR,
   ALU_AND,
   ALU_MUL,
-  ALU_DIV
+  ALU_DIV,
+  ALU_REM,
+  ALU_DIVU, // usigned version
+  ALU_REMU // unsigned version
 } alu_op_t;
 /**
  * Forward indication flag.
@@ -134,9 +142,9 @@ typedef struct packed {
   common::word_t data;
   common::creg_addr_t addr;
 } rwbus_req_t;
-/* Forwarding Bus */
+/* Forwarding Info */
 typedef struct packed {
-  logic flag;
+  common::creg_addr_t rs;
   common::word_t data;
 } fwd_t;
 
