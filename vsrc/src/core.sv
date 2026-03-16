@@ -254,14 +254,20 @@ end
       .gpr_31(rf_inst.reg_data[31])
   );
 
+  u64 cycleCnt = 0;
+  u64 instrCnt = 0;
+  always_ff @(posedge clk) begin
+    cycleCnt <= cycleCnt + 1;
+    if (wb_cmt_out.pc != '0) instrCnt <= instrCnt + 1;
+  end
   DifftestTrapEvent DifftestTrapEvent (
       .clock   (clk),
       .coreid  (0),
       .valid   (wb_cmt_out.trap),
       .code    (rf_inst.reg_data[10][2:0]),
       .pc      (wb_cmt_out.pc),
-      .cycleCnt(0),
-      .instrCnt(0)
+      .cycleCnt(cycleCnt),
+      .instrCnt(instrCnt)
   );
 
   DifftestCSRState DifftestCSRState (
