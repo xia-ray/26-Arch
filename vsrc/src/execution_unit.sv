@@ -14,6 +14,9 @@ module execution_unit (
   input logic clk, rst,
   /* Input */
   input ex_in_t in,
+  /* Register File Read */
+  output rrbus_req_t rbus_req,
+  input rrbus_resp_t rbus_resp,
   /* Forwarding */
   input fwd_t fwd_ls, fwd_wb,
   /* Branch */
@@ -26,20 +29,24 @@ module execution_unit (
   output logic except
 );
 
-word_t op1, op2;
-operand_resolve_unit opu_inst(
+word_t data1, data2;
+data_resolve_unit dru_inst(
   .rs1(in.rs1),
   .rs2(in.rs2),
-  .rdata1(in.data1),
-  .rdata2(in.data2),
+  .imm(in.imm),
+  .rbus_req(rbus_req),
+  .rbus_resp(rbus_resp),
   .fwd_ls(fwd_ls),
   .fwd_wb(fwd_wb),
-  .op1(op1),
-  .op2(op2)
+  .data1(data1),
+  .data2(data2)
 );
 
+word_t op1, op2;
 word_t alu_res;
 alu alu_inst(
+  .data1 (data1),
+  .data2(data2),
   .op1 (op1),
   .op2 (op2),
   .alu_op(in.alu_op),
@@ -51,7 +58,7 @@ alu alu_inst(
   .mul_res(mul_res),
   .div_en(div_en),
   .div_ack(div_ack),
-  .div_sgn(div_sgn),
+  .div_signed_op(div_signed_op),
   .div_idle(div_idle),
   .div_done(div_done),
   .div_quo(div_quo),
@@ -77,14 +84,14 @@ multiplication_unit mul_inst(
   .res(mul_res)
 );
 
-logic div_en, div_ack, div_sgn, div_idle, div_done;
+logic div_en, div_ack, div_signed_op, div_idle, div_done;
 word_t div_quo, div_rem;
 division_unit div_inst(
   .clk(clk),
   .rst(rst),
   .en(div_en),
   .ack(div_ack),
-  .sgn(div_sgn),
+  .signed_op(div_signed_op),
   .op1(op1),
   .op2(op2),
   .idle(div_idle),

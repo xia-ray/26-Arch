@@ -57,7 +57,8 @@ typedef if_out_t id_in_t;
  */
 typedef struct packed {
   /* For EXU */
-  common::word_t data1, data2;
+  common::creg_addr_t rs1, rs2;
+  common::word_t imm;
   alu_op_t alu_op;
   logic word_op;
   /* For LSU */
@@ -65,8 +66,6 @@ typedef struct packed {
   /* For WBU */
   logic wreg;
   common::creg_addr_t rd;
-  /* For FU */
-  common::creg_addr_t rs1, rs2;
   /* For Test Suite */
   instr_t instr;
   common::addr_t pc;
@@ -154,8 +153,6 @@ localparam if_out_t IFDEFAULT = '{
   instr: NOP
 };
 localparam id_out_t IDDEFAULT = '{
-  data1:     '0,
-  data2:     '0,
   alu_op:    ALU_ADD,
   word_op:   '0,
   wmem:      '0,
@@ -164,6 +161,7 @@ localparam id_out_t IDDEFAULT = '{
   rd:        '0,
   rs1:       '0,
   rs2:       '0,
+  imm:       '0,
   instr:     NOP,
   pc:        '0,
   trap:      '0,

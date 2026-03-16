@@ -62,23 +62,29 @@ Core: {
     IDU.class: unit
     EXU: {
       class: unit
-      ORU: {
-        label: Operand Resolve Unit
+      DRU: {
+        label: Data Resolve Unit
       }
       ALU: {
-        MU: {
-          label: Multiplication Unit
-          shape: step
-        }
       }
-      ORU -> ALU: "op1 & op2"
+      MU: {
+        label: Multiplication Unit
+        shape: step
+      }
+      DU: {
+        label: Division Unit
+        shape: step
+      }
+      DRU -> ALU: "data1 & data2"
+      ALU <-> MU
+      ALU <-> DU
     }
     LSU.class: unit
     WBU.class: unit
     IFU -> IF_ID
     IF_ID -> IDU -> ID_EX
-    ID_EX -> EXU.ORU
-    EXU.ALU -> EX_LS
+    ID_EX -> EXU
+    EXU -> EX_LS
     ID_EX -> EX_LS
     EX_LS -> LSU -> LS_WB
     LS_WB -> WBU -> WB_CMT
@@ -86,11 +92,11 @@ Core: {
   FWD.class: special unit
 
   pc <-> Pipeline.IFU
-  Pipeline.IDU <- RF: Read
+  Pipeline.EXU.DRU <- RF: Read
   RF <- Pipeline.WBU: Write
   Pipeline.EX_LS -> FWD
   Pipeline.LS_WB -> FWD
-  FWD -> Pipeline.EXU.ORU
+  FWD -> Pipeline.EXU.DRU
 }
 
 Test Suite: {
@@ -100,7 +106,7 @@ Test Suite: {
 }
 
 External.rst -> Core.pc
-External.ibus -> Core.Pipeline.IFU
+External.ibus -> Core.Pipeline.EXU.DRU
 External.dbus -> Core.Pipeline.LSU
 External.clk -> Core.PC
 External.clk -> Core.RF
@@ -109,7 +115,8 @@ External.clk -> Core.Pipeline.ID_EX
 External.clk -> Core.Pipeline.EX_LS
 External.clk -> Core.Pipeline.LS_WB
 External.clk -> Core.Pipeline.WB_CMT
-External.clk -> Core.Pipeline.EXU.ALU.MU
+External.clk -> Core.Pipeline.EXU.MU
+External.clk -> Core.Pipeline.EXU.DU
 Core.Pipeline.WB_CMT -> Test Suite.Commit
 Core.RF -> Test Suite.Registers
 Core.Pipeline.WB_CMT -> Test Suite.Trap

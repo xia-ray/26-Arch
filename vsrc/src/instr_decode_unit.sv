@@ -28,9 +28,6 @@ typedef enum common::u3 {
 module instr_decode_unit (
     /* Input */
     input id_in_t in,
-    /* Register File Read Bus */
-    output rrbus_req_t rbus_req,
-    input rrbus_resp_t rbus_resp,
     /* Output */
     output id_out_t out,
     logic except
@@ -71,21 +68,17 @@ module instr_decode_unit (
       end
       default: begin
         itype = INSTR_ERR;
-        $warning("Unrecongnized opcode: %b at pc: %x", opcode, in.pc);
+        $warning("Unrecongnized opcode: %b at pc: %x, instr: %x",
+                 opcode,
+                 in.pc,
+                 in.instr);
       end
     endcase
   end
 
-  word_t rdata1, rdata2;
-  always_comb begin: rbus_driver
-    rbus_req.addr1 = rs1;
-    rbus_req.addr2 = rs2;
-    rdata1 = rbus_resp.data1;
-    rdata2 = rbus_resp.data2;
-  end
-
   always_comb begin : output_driver
     out = IDDEFAULT;
+    out.imm = imm;
     out.pc = in.pc;
     out.instr = in.instr;
     out.rd = rd;
@@ -93,9 +86,8 @@ module instr_decode_unit (
     except = 1'b0;
     case (itype)
       INSTR_I: begin
-        out.data1 = rdata1;
-        out.data2 = imm;
         out.rs1 = rs1;
+        out.rs2 = '0;
         case (opcode)
           7'b0010011,
           7'b0011011: begin
@@ -110,36 +102,59 @@ module instr_decode_unit (
               default: begin
                 out = IDDEFAULT;
                 except = 1'b1;
-                $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
+                $warning("Unrecongnized funct3: %b at pc: %x, instr: %x",
+                         funct3,
+                         in.pc,
+                         in.instr);
               end
             endcase
           end
           default: begin
             out = IDDEFAULT;
             except = 1'b1;
-            $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
+            $warning("Unrecongnized funct3: %b at pc: %x, instr: %x",
+                     funct3,
+                     in.pc,
+                     in.instr);
           end
         endcase
       end
       INSTR_R: begin
-        out.data1 = rdata1;
-        out.data2 = rdata2;
-        out.word_op = (opcode == 7'b0011011) || (opcode == 7'b0111011);
+        out.word_op = (opcode == 7'b0111011); 
         out.rs1 = rs1;
         out.rs2 = rs2;
         out.wreg = 1'b1; 
         out.wen = 1'b1;
-        case (funct3)
-          3'b000: out.alu_op = (funct7[5]) ? ALU_SUB : ALU_ADD;
-          3'b100: out.alu_op = ALU_XOR;
-          3'b110: out.alu_op = ALU_OR;
-          3'b111: out.alu_op = ALU_AND;
-          default: begin
-            out = IDDEFAULT;
-            except = 1'b1;
-            $warning("Unrecongnized funct3: %b at pc: %x", funct3, in.pc);
-          end
-        endcase
+        
+        if (funct7 == 7'b0000001) begin
+          case (funct3)
+            3'b000: out.alu_op = ALU_MUL;
+            3'b100: out.alu_op = ALU_DIV;
+            3'b101: out.alu_op = ALU_DIVU;
+            3'b110: out.alu_op = ALU_REM;
+            3'b111: out.alu_op = ALU_REMU;
+            default: begin
+              out = IDDEFAULT;
+              except = 1'b1;
+              $warning("Unrecognized M-extension funct3: %b at pc: %x",
+                       funct3,
+                       in.pc);
+            end
+          endcase
+        end else begin
+          /* Standard Base Integer Instructions */
+          case (funct3)
+            3'b000: out.alu_op = (funct7[5]) ? ALU_SUB : ALU_ADD;
+            3'b100: out.alu_op = ALU_XOR;
+            3'b110: out.alu_op = ALU_OR;
+            3'b111: out.alu_op = ALU_AND;
+            default: begin
+              out = IDDEFAULT;
+              except = 1'b1;
+              $warning("Unrecognized Base funct3: %b at pc: %x", funct3, in.pc);
+            end
+          endcase
+        end
       end
       INSTR_TRAP: begin
         out = IDDEFAULT;

@@ -80,8 +80,6 @@ module core
   logic id_except;
   instr_decode_unit idu_inst (
       .in       (if_id_out),
-      .rbus_req (rf_rbus_req),
-      .rbus_resp(rf_rbus_resp),
       .out      (id_out),
       .except   (id_except)
   );
@@ -108,6 +106,9 @@ module core
       .rst        (reset),
       /* Input */
       .in         (id_ex_out),
+      /* Read Register File */
+      .rbus_req   (rf_rbus_req),
+      .rbus_resp  (rf_rbus_resp),
       /* Receive Forwarding */
       .fwd_ls     (fwd_ls),
       .fwd_wb     (fwd_wb),

@@ -14,7 +14,7 @@ module division_unit (
   input logic clk, rst,
   /* Input */
   input logic en, ack,
-  input logic sgn,
+  input logic signed_op,
   input word_t op1, op2,
   /* Output */
   output logic idle, done,
@@ -27,19 +27,20 @@ word_t accumulator;
 assign done = (counter == '0) && !idle;
 
 /* Process signed-ness. */
-logic op1_is_neg, op2_is_neg;
+logic op1_neg, op2_neg;
 word_t abs_op1, abs_op2;
+logic quo_neg_reg;
+logic rem_neg_reg;
 always_comb begin
-  op1_is_neg = sgn && op1[63];
-  op2_is_neg = sgn && op2[63];
-  abs_op1 = op1_is_neg ? (~op1 + 1'b1) : op1;
-  abs_op2 = op2_is_neg ? (~op2 + 1'b1) : op2;
+  op1_neg = signed_op && op1[63];
+  op2_neg = signed_op && op2[63];
+  abs_op1 = op1_neg ? (~op1 + 1'b1) : op1;
+  abs_op2 = op2_neg ? (~op2 + 1'b1) : op2;
 end
 word_t raw_rem;
 assign raw_rem = dividend[63:0];
-assign rem = op1_is_neg ? (~raw_rem + 1'b1) : raw_rem;
-assign quo = (op2 == '0) ? '1 : 
-             (op1_is_neg ^ op2_is_neg) ? (~accumulator + 1'b1) : accumulator;
+assign quo = quo_neg_reg ? (~accumulator + 1'b1) : accumulator;
+assign rem = rem_neg_reg ? (~raw_rem + 1'b1) : raw_rem;
 
 always_ff @(posedge clk) begin: calculation
   if (rst) begin
@@ -60,11 +61,13 @@ always_ff @(posedge clk) begin: calculation
     divisor <= divisor >> 1;
     counter <= counter - 1;
   end else if (en) begin
-    dividend    <= {63'b0, abs_op1, 1'b0};
+    dividend    <= {64'b0, abs_op1};
     divisor     <= {1'b0, abs_op2, 63'b0}; 
     accumulator <= '0;
     counter     <= 7'd64;
     idle        <= 1'b0;
+    quo_neg_reg <= (op2 != 0) && (op1_neg ^ op2_neg);
+    rem_neg_reg <= op1_neg;
   end  
 end
 
