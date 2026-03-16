@@ -52,12 +52,12 @@ always_ff @(posedge clk) begin: calculation
     idle <= 1'b1;
     accumulator <= '0;
   end else if (counter != '0) begin
-  if (dividend >= divisor) begin
-    dividend <= dividend - divisor;
-    accumulator <= (accumulator << 1) | 64'b1;
-  end else begin
-    accumulator <= accumulator << 1;
-  end
+    if (dividend >= divisor) begin
+      dividend <= dividend - divisor;
+      accumulator <= (accumulator << 1) | 64'b1;
+    end else begin
+      accumulator <= accumulator << 1;
+    end
     divisor <= divisor >> 1;
     counter <= counter - 1;
   end else if (en) begin
