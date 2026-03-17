@@ -9,3 +9,4 @@ difftest/*
 .DS_Store
 
 benchmark
+docs/*.zip
