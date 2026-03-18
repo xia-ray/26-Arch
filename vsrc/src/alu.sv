@@ -9,7 +9,6 @@
 import common::*;
 import core_common::*;
 
-
 module alu (
   input word_t data1, data2,
   input alu_op_t op,
@@ -68,13 +67,13 @@ always_comb begin: alu_logic
     end
     ARITH_DIV: begin
       if (div_done) begin
-        div_ack = 1'b1;
         res = div_quo;
+        div_ack = 1'b1;
         done = 1'b1;
       end else begin
         res = '0;
         div_en = div_idle;
-        div_signed_op = 1'b1;
+        div_signed_op = op.sgn;
         div_ack = 1'b0;
         done = 1'b0;
       end
@@ -87,7 +86,7 @@ always_comb begin: alu_logic
       end else begin
         res = '0;
         div_en = div_idle;
-        div_signed_op = 1'b0;
+        div_signed_op = op.sgn;
         div_ack = 1'b0;
         done = 1'b0;
       end

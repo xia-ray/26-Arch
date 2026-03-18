@@ -28,13 +28,12 @@ module core
 /* Register Modules */
 /* PC */
 addr_t curr_pc, next_pc;
-logic stall_pc = ex_stall | ls_stall | fwd_stall;
 pc pc_inst (
     .clk    (clk),
     .rst    (reset),
     .curr_pc(curr_pc),
     .next_pc(next_pc),
-    .stall  (stall_pc)
+    .stall  (ex_stall | ls_stall | fwd_stall)
 );
 /* Register File */
 rrbus_req_t  rf_rbus_req;
@@ -63,12 +62,11 @@ instr_fetch_unit ifu_inst (
 /* IF-ID Register */
 id_in_t if_id_out;
 logic if_id_e;
-logic stall_if_id_reg = ex_stall | ls_stall | fwd_stall;
 pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
     .flush (1'b0),
-    .stall (stall_if_id_reg),
+    .stall (ex_stall | ls_stall | fwd_stall),
     .din   (if_out),
     .ein   (if_except),
     .dout  (if_id_out),
@@ -85,12 +83,11 @@ instr_decode_unit idu_inst (
 /* ID-EX Register */
 id_out_t id_ex_out;
 logic id_ex_e;
-logic stall_id_ex_reg = ex_stall | ls_stall | fwd_stall;
 pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(1'b0),
-    .stall(stall_id_ex_reg),
+    .stall(ex_stall | ls_stall | fwd_stall),
     .din  (id_out),
     .ein  (if_id_e | id_except),
     .dout (id_ex_out),
@@ -205,6 +202,26 @@ end
 /************************************************ CPU Core Implementation End */
 
 `ifdef VERILATOR
+
+u64 cycleCnt = 0;
+u64 instrCnt = 0;
+always_ff @(posedge clk) begin
+  cycleCnt <= cycleCnt + 1;
+  if (wb_cmt_out.pc != '0) begin
+    instrCnt <= instrCnt + 1;
+    //if (wb_cmt_e) begin
+    //  $info("Instruction: %x at pc: %x finised with error.",
+    //        wb_cmt_out.instr,
+    //        wb_cmt_out.pc
+    //  );
+    //end else begin
+    //  $info("Instruction: %x at pc: %x finised.",
+    //        wb_cmt_out.instr,
+    //        wb_cmt_out.pc
+    //  );
+    //end
+  end
+end
 DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
     .coreid  (0),
@@ -257,12 +274,6 @@ DifftestArchIntRegState DifftestArchIntRegState (
     .gpr_31(rf_inst.reg_data[31])
 );
 
-u64 cycleCnt = 0;
-u64 instrCnt = 0;
-always_ff @(posedge clk) begin
-  cycleCnt <= cycleCnt + 1;
-  if (wb_cmt_out.pc != '0) instrCnt <= instrCnt + 1;
-end
 DifftestTrapEvent DifftestTrapEvent (
     .clock   (clk),
     .coreid  (0),
