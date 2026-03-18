@@ -2,44 +2,80 @@ classes: {
   extern: {
     shape: rectangle
   }
-  wire: {
-    style: {
-      border-radius: 100
-    }
-  }
   reg: {
     style: {
+      fill: gray
       double-border: true
     }
   }
   regs: {
     style: {
+      fill: gray
       double-border: true
       multiple: true
     }
   }
   unit: {
     shape: parallelogram
-  }
-  unit_new: {
-    shape: parallelogram
     style: {
       fill: cornflowerblue
-      stroke: darkblue
+    }
+  }
+  data: {
+    style.border-radius: 100
+  }
+  unit new: {
+    shape: parallelogram
+    style: {
+      fill: plum
+      stroke: purple
       stroke-width: 6
       animated: true
     }
   }
-  edge_new: {
-    shape: parallelogram
+  special unit new: {
+    shape: hexagon
     style: {
-      stroke: darkblue
+      fill: plum
+      stroke: purple
+      stroke-width: 6
+      animated: true
+    }
+  }
+  stall edge: {
+    style: {
+      stroke: red
+    }
+  }
+  edge new: {
+    style: {
+      stroke: purple
       stroke-width: 6
       animated: true
     }
   }
   special unit: {
     shape: hexagon
+    style: {
+      fill: palegreen
+    }
+  }
+}
+
+vars: {
+  d2-legend: {
+    Register: {
+      class: reg
+    }
+    Unit: {
+      class: unit
+    }
+    Changed Unit: {
+      class: unit new
+    }
+    Changed Unit -> Register: Changed Edge {
+      class: edge new
+    }
   }
 }
 
@@ -56,35 +92,46 @@ Core: {
     class: regs
   }
   PC: {
+    class: reg
   }
   Pipeline: {
+    IF_ID: {
+      label: IF ID Register
+      class: reg
+      Instr
+    }
     ID_EX: {
       label: ID EX Register
       class: reg
+      EX Data.class: Data
+      EX Operation
+      LS Operation
+      WB Operation
+      Commit Info
     }
     EX_LS: {
       label: EX LS Register
       class: reg
+      LS Data.class: Data
+      LS OPeration
+      WB Data.class: Data
+      WB Operation
+      Commit Info
     }
     LS_WB: {
       label: LS WB Register
       class: reg
+      WB Data.class: Data
+      WB Operation
+      Commit Info
     }
     WB_CMT: {
       label: WB CMT Register
       class: reg
+      Commit Info
     }
     IFU: {
       class: unit
-      PC Logic
-      IBus Driver
-      Instruction Resolve unit
-    }
-    IF_ID: {
-      label: IF ID Register
-      class: reg
-      PC
-      Instr
     }
     IDU.class: unit
     EXU: {
@@ -107,7 +154,7 @@ Core: {
       ALU <-> DU
     }
     LSU: {
-      class: unit_new
+      class: unit new
     }
     WBU.class: unit
     IFU -> IF_ID
@@ -117,15 +164,36 @@ Core: {
     ID_EX -> EX_LS
     EX_LS -> LSU -> LS_WB
     LS_WB -> WBU -> WB_CMT
+
   }
-  FWD.class: special unit
+  Pipeline.EXU -> Pipeline.ID_EX: {class: stall edge}
+  Pipeline.EXU -> Pipeline.IF_ID: {class: stall edge}
+  Pipeline.EXU -> PC: {class: stall edge}
+  Pipeline.LSU -> Pipeline.ID_EX: {class: edge new}
+  Pipeline.LSU -> Pipeline.IF_ID: {class: edge new}
+  Pipeline.LSU -> Pipeline.EX_LS: {class: edge new}
+  Pipeline.LSU -> PC: {class: edge new}
+  FWD.class: special unit new
 
   pc <-> Pipeline.IFU
   Pipeline.EXU.DRU <- RF: Read
   RF <- Pipeline.WBU: Write
+  Pipeline.ID_EX -> FWD
   Pipeline.EX_LS -> FWD
   Pipeline.LS_WB -> FWD
   FWD -> Pipeline.EXU.DRU
+  FWD -> PC: {
+    label: stall
+    class: edge new
+  }
+  FWD -> Pipeline.IF_ID: {
+    label: stall
+    class: edge new
+  }
+  FWD -> Pipeline.ID_EX: {
+    label: stall
+    class: edge new
+  }
 }
 
 Test Suite: {
@@ -137,7 +205,7 @@ Test Suite: {
 External.rst -> Core.pc
 External.ibus -> Core.Pipeline.EXU.DRU
 External.dbus -> Core.Pipeline.LSU: {
-  class: edge_new
+  class: edge new
 }
 External.clk -> Core.PC
 External.clk -> Core.RF

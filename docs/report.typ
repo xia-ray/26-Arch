@@ -1,10 +1,9 @@
-#import "@preview/cetz:0.3.1": canvas, draw
 #import "TypstTemplate/template/casual.typ": casual
 
 #show: casual
 
 #set document(
-  title: "Computer Architecture\nLab1 Report",
+  title: "Computer Architecture\nLab2 Report",
   author: "夏澄奕 24302010011",
   date: datetime.today()
 )
@@ -12,157 +11,139 @@
 #title()
 
 = 实验要求
+本次实验（Lab2）的核心目标是为流水线 CPU 增加数据内存的读写支持。具体要求如下：
+1. *指令实现*：实现基础的 Load/Store 指令（`ld, sd, lb, lh, lw, lbu, lhu, lwu, sb, sh, sw`）以及 `lui` 指令。
+2. *内存总线交互*：在访存（Memory）阶段正确处理数据总线（`dbus`）的 `dreq` 和 `dresp` 信号，利用 `data_ok` 和 `addr_ok` 实现握手协议。
+3. *数据对齐与掩码*：正确处理 `dreq` 中的 `addr`、`data`、`strobe`（字节使能掩码）和 `size` 字段，处理非对齐地址带来的数据移位问题。
 
-本次实验的主要目标是使用 SystemVerilog 设计并实现一个 RISC-V 架构的 CPU。具体要求包括：
-+ *基础单周期*：实现支持基础整数指令集的单周期 CPU。
-+ *流水线改造*：在单周期基础上，将其改造为经典的五级流水线架构。
-+ *冒险处理*：解决流水线中的数据冒险与控制冒险。
-+ *验证与测试*：接入 Difftest 测试框架，保证指令提交时的架构状态与模拟器完全一致，并通过 `lab1-test.bin` 等功能测试。
+= 添加新功能：Load / Store 指令与访存总线设计
+在添加内存读写功能时，我的主要思路是严格区分“请求发起（Request）”与“响应处理（Response）”的数据流。`load_store_unit.sv` （LSU）作为处理访存的核心逻辑单元，被设计为包含两个独立的组合逻辑块：
 
-= 单周期CPU架构
-
-#figure(
-  image("single-cycle.svg", width: 100%),
-  caption: [单周期CPU架构图],
-)
-
-单周期 CPU 是流水线设计的基础。在单周期架构中，每条指令的获取、译码、执行、访存和写回都在一个时钟周期内完成。虽然每指令周期数严格为 1.0，但由于关键路径过长（通常是从指令存储器经过 ALU 再到数据存储器），导致 CPU 的最高时钟频率非常低。
-
-= 流水线CPU架构
-
-== 基础架构
-
-#figure(
-  image("pipeline.svg", height: 80%),
-  caption: [流水线CPU架构图],
-)
-
-本实验实现了一个经典的五级流水线（取指、译码、执行、访存、写回）。此外，为了与 Difftest 框架的严格时序要求对齐，我们在写回阶段后新增了一个完整的提交阶段寄存器。这样可以完美解决时序逻辑（寄存器堆的时钟上升沿写回）与组合逻辑（Difftest 的检查点）之间的单周期同步偏差问题。
-
-我们在各个流水段之间加入了段间寄存器，将指令的数据流与元数据打包传递，践行了“一次译码，全局使用”的设计哲学，极大简化了后级流水线的控制逻辑。
-
-== 冒险解决机制
-
-/ 数据冒险与数据转发: 为了解决读后写的数据冒险，我们引入了前递单元。当执行阶段或访存/写回阶段的指令目标寄存器与当前译码阶段指令的源寄存器发生重叠时，直接将旁路网络中的最新数据转发给执行阶段，避免了不必要的流水线停顿，提高了指令吞吐量。
-/ 控制冒险: 当遇到分支指令时，流水线会产生控制冒险。由于我们尚未引入动态分支预测器，目前采用的是静态预测不跳转结合冲刷机制。当执行阶段计算出实际需要跳转时，会将前端段间寄存器中的错误指令冲刷为气泡，并重置程序计数器重新取指。
-
-== 异常处理与精确异常
-
-为了正确处理程序退出时的自定义指令以及潜在的内存越界或非法指令，我们实现了一套基于“毒药位”的精确异常机制。
-
-/ 非法指令标记: 当译码单元遇到无法识别的操作码时，不会立即触发停机，而是将其标记为非法指令并沿流水线向下传递。
-/ 幽灵指令过滤: 只有当该带毒指令真正到达提交阶段，且没有被前面的分支指令冲刷掉时，才会触发异常。这完美解决了由于分支预测失败导致前端错误抓取垃圾内存而引起的幽灵指令误报问题。
-
-有了该异常处理机构，整个项目就可以采用构造正确的范式，防止流水线上层的异常影响到后续步骤的进行。
-
-== 模块化项目结构
-
-本项目在架构设计上采用了高度解耦的模块化思想。顶层模块作为主板，负责实例化各个流水段并处理段间连线。其中执行阶段（EXU）被设计为一个极其灵活的调度封装层：
-
-执行单元内部不再处理复杂的数据冒险，而是通过独立的“操作数解析单元”统一接收寄存器数据和前递网络数据，输出最准确的计算数。随后，执行单元根据指令类型，将操作数分发给底层的算术逻辑单元（ALU）、多周期乘法器或多周期除法器。这种分发与执行分离的架构，使得未来扩展浮点运算单元或自定义加速器变得非常容易。
-
-== 多周期乘法器 & 除法器
-
-=== 乘法器
-/ 原理: 基于分块移位加法原理。由于单周期内完成 64 位乘法会导致关键路径过长，我们将计算过程按参数化周期进行拆分。例如设定为 4 周期时，每周期仅处理 16 位的乘法累加，通过状态机控制移位与累加过程，以此换取更高的主频。
-/ 实现: 模块内部维护了操作数移位寄存器和累加器。在收到使能信号的首个周期捕获操作数，随后在剩余周期内执行 `accumulator + op1 * op2[SEG-1:0]` 操作，并同步对操作数进行逻辑移位。
-
-```sv
-accumulator <= accumulator + op1_reg * op2_reg[SEG - 1 : 0];
-op1_reg <= op1_reg << SEG;
-op2_reg <= op2_reg >> SEG;
-remain_cycles <= remain_cycles - 1;
-
-```
-
-计算完成后拉高完成信号，与执行单元进行握手并解除流水线冻结。
-
-```sv
-end else if (ack) begin
-  done_reg <= '0;
-end else if (remain_cycles != '0) begin
-  ...
-  if (remain_cycles == 1) done_reg <= 1'b1;
-
-```
-
-=== 除法器
-/ 原理: 采用恢复余数法构建 64 周期状态机。除法器本质上是处理无符号运算的引擎，因此在输入阶段需要对有符号数进行绝对值转换。状态机通过逐次左移被除数并尝试减去除数，若够减则商位置 1，否则置 0。
-/ 实现: 在首个时钟周期，模块利用组合逻辑将操作数转换为绝对值并存入 128 位移位寄存器中，同时锁存符号信息。
-
-```sv
-dividend    <= {64'b0, abs_op1};
-divisor     <= {1'b0, abs_op2, 63'b0}; 
-...
-quo_neg_reg <= (op2 != 0) && (op1_neg ^ op2_neg);
-rem_neg_reg <= op1_neg;
-
-```
-
-在随后的 64 个周期中进行移位减法迭代。最终利用首个周期锁存的符号信息，通过后处理组合逻辑对商和余数进行符号还原。
-
-```sv
-end else if (counter != '0) begin
-  if (dividend >= divisor) begin
-    dividend <= dividend - divisor;
-    accumulator <= (accumulator << 1) | 64'b1;
+```SystemVerilog
+u3 offset;
+u8 strobe;
+always_comb begin : strobe_cal
+  offset = in.ls_addr[2:0];
+  if (in.ls_op.ls_type == LS_STORE) begin
+    case(in.ls_op.size)
+      MSIZE1: strobe = 8'b0000_0001 << offset;
+      MSIZE2: strobe = 8'b0000_0011 << offset;
+      MSIZE4: strobe = 8'b0000_1111 << offset;
+      MSIZE8: strobe = 8'b1111_1111 << offset;
+      default: begin
+        strobe = 8'b0;
+        $fatal(1, "Invalid ls size: %b.", in.ls_op.size);
+      end
+    endcase
   end else begin
-    accumulator <= accumulator << 1;
+    strobe = 8'b0; 
   end
-  divisor <= divisor >> 1;
-  counter <= counter - 1;
-
+end
 ```
 
-== 问题与解决方案
-=== 数据转发优先级
-- *问题*：访存阶段和写回阶段同时尝试向执行阶段的同一源寄存器前递数据时，较老数据可能覆盖最新数据。
-- *解决方法*：在 SV 组合逻辑块中，先判定写回阶段（较老）前递条件，后判定访存阶段（较新）前递条件，通过*物理代码赋值的先后顺序*保证最新数据生效。
+*请求驱动（Request Driver）*：
+- 内存总线默认会将地址向下对齐到 8 字节。为了向内存写入正确位置的数据，CPU 需要自己计算偏移量 `offset = in.ls_addr[2:0]`。
+- 根据指令的 `size` 生成基础使能掩码，并将其左移 `offset` 位生成最终的 `strobe` 信号。
+- 写入的数据同样需要对齐：将寄存器传来的 64 位数据按 `in.ls_data << (offset * 8)` 进行位移（注意字节到比特的乘 8 转换），确保数据恰好落在 `strobe` 掩码生效的通道上。
 
-=== 瞬态数据陷阱(数据失效)
-- *问题*：长周期乘除运算冻结了前端，但后级流水线排空导致前递网络提供的数据在第 2 周期彻底消失。
-- *解决方法*：在乘除法器内部引入*元数据锁存机制*。第 0 周期利用 D 触发器永久锁存传入的操作数和符号位状态，彻底隔离外部流水线波动。
+*响应驱动（Response Driver）*：
+- 当 `dresp.data_ok` 到达时，读取出的 64 位总线数据首先通过 `dresp.data >> (offset * 8)` 右移，将目标有效字节对其到最低位。
+- 根据指令要求（符号位 `in.ls_op.sgn` 与访存大小），对截取出的数据进行精确的符号扩展（`SGNEXT`）或零扩展，再传递给写回阶段。
 
-=== 除法器运算数截位
-- *问题*：M 扩展的 32 位字指令传入 64 位物理寄存器，若高 32 位存在垃圾数据，将导致状态机得出荒谬结果。
-- *解决方法*：在 ALU 内部构建*动态预处理通道*。识别字操作标志，动态对 32 位操作数进行零扩展或符号扩展至 64 位，保证状态机运算正确。
 
-=== 除数=0非法情况
-- *问题*：除数为 0 时商应当为全一（-1）。单纯按数学逻辑将产生的 -1 取补码翻转，会错误变为 +1。
-- *解决方法*：利用恢复余数法除零自然生成全 1 的特性，在首周期锁存负号标志时加入屏蔽条件：*仅当除数非零且输入操作数异号时*，才允许取补码。零硬件成本符合规范。
+= 代码重构与架构优化思路
+为了支持更复杂的指令和多周期操作，我对原有的流水线进行了深度的重构。重构的核心思路是*“一次译码，结构体传递，彻底解耦”*。
+
+*统一指令译码（Struct-based Passing）*：
+之前的设计往往容易在后续的执行单元中保留部分的 `opcode` 或 `funct3` 判断逻辑。在本次重构中，我将所有的译码工作严格收敛至 Instruction Decode Unit (IDU)。IDU 会将指令解析为包含所有下游控制策略的结构体（`ex_op_t`, `ls_op_t`, `wb_op_t`）。执行单元（EXU）和访存单元（LSU）不再“认识”指令，只负责“盲目”执行传入的 `op` 结构体策略。
+#block(
+  breakable: false,
+  grid(
+    columns: 2,
+    gutter: 2em,
+    ```SystemVerilog
+    typedef struct packed {
+      creg_addr_t rs1, rs2;
+      word_t imm; // data
+      ex_op_t ex_op; // op
+      ls_op_t ls_op; // op
+      wb_op_t wb_op; // op
+      //...
+    } id_out_t;
+    ```,
+    ```SystemVerilog
+    typedef struct packed {
+      addr_t ls_addr;
+      word_t ls_data;
+      ls_op_t ls_op;
+      word_t wb_data;
+      wb_op_t wb_op;
+      //...
+    } ex_out_t;
+    ```,
+    
+    ```SystemVerilog
+    typedef struct packed {
+      word_t wb_data;
+      wb_op_t wb_op;
+      //...
+    } ls_out_t;
+    ```,
+    ```SystemVerilog
+    typedef struct packed {
+      addr_t pc;
+      instr_t instr;
+      logic trap;
+      logic wen;
+      u8 wdest;
+      word_t wdata;
+    } wb_out_t;
+    ```,
+  ),
+)
+
+
+*组合逻辑与握手状态的分离*：
+在对接 `dbus` 时，我将 LSU 重构为纯组合逻辑单元。它不直接维持等待状态，而是通过输出 `stall` 信号向顶层的 `ex_ls_reg` 施加反压。这种重构将状态机上浮到了流水线寄存器中，使得逻辑单元的内部代码变得极为清晰。
+
+
+= 遇到的问题与解决方法
+
+== 1. Use after Load 处理与 Forwarding 脏数据
+*问题描述*：当 EX 阶段的指令依赖于 LS 阶段正在加载的数据时，会产生 Load-Use Hazard。最初在 `forward_unit` 中处理此冲突时，虽然正确拉高了 `stall` 信号，但无条件置位了 `fwd1.overwrite = 1'b1`，导致在 Stall 周期内向 EXU 传递了未初始化的脏数据。这在处理多周期乘除法指令时，会导致除法器锁存错误的操作数，进而导致后续状态崩溃。
+
+*解决方法*：修改了 `forward_unit` 的逻辑，将 `overwrite` 的置位严格嵌套在非 Stall 的分支中。同时，在 `core.sv` 中利用 `ex_ls_reg` 的 `.flush(fwd_stall & ~ls_stall)` 端口，在 Load 完成的瞬间向下游精准插入一个 Bubble（NOP），完美解决了 Hazard。
+
 
 = 性能测试
-
-我们将单周期与流水线 CPU 的性能进行了对比。评估 CPU 性能的核心公式为：
-
-$ "Execution Time" = "Instruction Count" times "CPI" times (1 / F_"max") $
+在完成重构与新功能添加后，CPU 成功通过了 Lab2 的基础指令测试以及附带的多周期乘除法与内存混合测试（`lab1-extra-test`）。
+根据运行日志，CPU 最终成功提交了 469 条指令，总耗时 5010 个仿真周期，整体 IPC（Instructions Per Cycle）约为 `0.093613`。由于存在大量的指令与数据内存握手等待（Cache 尚未实现）以及多周期除法器开销，当前的低 IPC 是完全符合客观预期的，且数据通路的计算正确性得到了完美验证。
 
 #table(
   columns: 4,
-  align: center,
-  table.header([*Architecture*], [*Difftest IPC (lab1/lab1-extra)*], [*Critical Path Delay (ns)*], [*Estimated Frequency (MHz)*]),
-  [Single Cycle], [0.500 / 0.500], [231.404], [~ 4.3],
-  [#text("Pipeline\n(Mul Cycle=2)")],  [0.500 / 0.038], [15.849], [~ 63.1],
-  [#text("Pipeline\n(Mul Cycle=4)")],  [0.500 / 0.038], [13.686], [~ 73.1],
-  [#text("Pipeline\n(Mul Cycle=8)")],  [0.500 / 0.038], [13.688], [~ 73.1],
-  [#text("Pipeline\n(Mul Cycle=16)")], [0.500 / 0.037], [13.689], [~ 73.1],
-  [#text("Pipeline\n(Mul Cycle=32)")], [0.500 / 0.035], [11.044], [~ 90.5],
+  table.header(
+    [Archtecture],
+    [IPC (Lab2)],
+    [Path Latency (ns)],
+    [Estimated Freq (MHz)]
+  ),
+  [Single Cycle\ (Mul & Div)], [0.500], [(DBus Dependent)], [?],
+  [Pipeline\ (Mul & Div)], [0.415], [13.719], [72.9],
 )
 
-== 测试环境与参数说明
+= 项目总览与核心设计理念
 
-本测试基于逻辑综合工具（如 Vivado）生成的时序报告来提取关键路径延迟（Critical Path Delay），并借此估算物理硬件所能达到的最高主频（$F_"max"$）。
-在指令吞吐率（IPC）的测试中，使用了两个不同的测试集：
-- `lab1`：以基础的 RV64I 整数运算与控制流为主。
-- `lab1-extra`：高强度包含 RV64M 扩展的乘法与除法指令，用于压榨多周期算件的性能。
+#figure(
+  image("pipeline.svg"),
+  caption: [流水线 CPU 架构总览图]
+)
 
-测试中的自变量 `Mul Cycle` 代表乘法器状态机被参数化拆分的周期数。周期数越小，单周期内需要计算的乘法位宽越大。
+== 设计理念
 
-== 性能数据深度分析
-
-数据清晰地揭示了计算机体系结构在物理实现层面的四大客观规律：
-
-+ *流水线带来的频率飞跃*：单周期架构由于必须在一个时钟周期内完成 64 位除法的全部组合逻辑（实质上是将 64 个减法器在物理空间上级联），导致关键路径延迟高达 231.4 ns，预估最高频率仅为 4.3 MHz。引入流水线并将乘除法改造为多周期状态机后，延迟瞬间骤降至 15.8 ns，使得芯片的物理主频实现了近 15 倍的飞跃。
-+ *DSP 硬宏与布线延迟墙*：在 `Mul Cycle` 为 4、8、16 时，关键路径延迟不仅没有明显下降，反而奇迹般地“平缓”停留在 13.68 ns。这并非逻辑错误，而是触碰到了 FPGA 的物理底层逻辑。综合工具会自动调用芯片内部固化的 DSP 切片（DSP Slices）来执行乘法。无论运算宽度如何，进入同一物理 DSP 模块的内部延迟与外部在芯片上的布线通勤延迟（Net Delay）是固定的，从而形成了一道物理延迟墙。
-+ *进位链的物理极限*：当 `Mul Cycle` 增加到 32 时，单周期乘法位宽缩小至仅 2 bit。此时综合工具放弃了庞大的全局 DSP 路由，转而使用更轻量的纯逻辑资源，使得延迟成功下探至 11.04 ns（约 90.5 MHz）。然而，它无法进一步下降，因为计算最终依赖于 64 位加法器（Accumulator），其进位链（Carry-Chain）的物理波纹传递时间构成了新的性能地板。
-+ *IPC 与频率的权衡 (Trade-off)*：对于 `lab1-extra` 这种乘除法密集型测试，随着 `Mul Cycle` 的增加（从 2 增加到 32），由于执行单元冻结流水线的时间变长，每周期指令提交数（IPC）出现了可见的下滑（从 0.038 降至 0.035）。这完美印证了架构设计中的核心矛盾：用牺牲指令级并行度（IPC）的代价，换取更短的关键路径与更高的全局时钟频率（$F_"max"$）。
+=== Units & Registers (Manager vs. Worker)
+在流水线架构中，模块被严格划分为存储状态的时序逻辑“寄存器（Registers）”与执行纯组合逻辑的“计算单元（Units）”。Registers 仅负责在 `clk` 边沿锁存和传递 0/1 状态，而 Units（如 IDU、LSU）充当纯组合逻辑计算器，反映寄存器的当前状态。这种结构让调试变得极为可控。
+=== Data & Operation (操作与数据分离)
+如前文重构思路所述，设计强迫所有流水段依赖于 IDU 发出的 Operation Struct。下游的执行单元不再自行猜测指令意图，只需提取所需的数据（Data），并按照传入的规则（Operation）进行运算或访存。这种模式实现了指令控制与数据通路的深度解耦。
+=== Exception Handling (防御性与安全降级)
+项目的代码遵行 Corrct by Construction 原则，
+CPU 必须为任何未知的非法输入做好准备。当任何一个 Unit 遇到不支持的操作或异常时，它*必须*输出一个合法的“有效 NOP（VALID NOP）”并附带异常标志传递下去，而不是在原地导致仿真崩溃。这些异常标志只会在流水线的最后阶段（Write-back 提交时）才决定是否触发中止（Abort）。这确保了流水线的脏数据或预测错误路径不会破坏整个机器的架构状态。

@@ -9,7 +9,7 @@ package core_common;
 
 import common::*;
 
-typedef common::u32 instr_t;
+typedef u32 instr_t;
 parameter instr_t NOP = 32'h00000013;
 
 /* EX */
@@ -69,7 +69,7 @@ typedef struct packed {
   wb_op_t wb_op; // policy
   /* For Test Suite */
   instr_t instr;
-  common::addr_t pc;
+  addr_t pc;
   logic trap;
 } id_out_t;
 typedef id_out_t ex_in_t;
@@ -86,7 +86,7 @@ typedef struct packed {
   wb_op_t wb_op; // policy
   /* For Test Suite */
   instr_t instr;
-  common::addr_t pc;
+  addr_t pc;
   logic trap;
 } ex_out_t;
 typedef ex_out_t ls_in_t;
@@ -98,7 +98,7 @@ typedef struct packed {
   word_t wb_data; // data
   wb_op_t wb_op; // policy
   /* For Test Suite */
-  common::addr_t pc;
+  addr_t pc;
   instr_t instr;
   logic trap;
 } ls_out_t;
@@ -108,31 +108,31 @@ typedef ls_out_t wb_in_t;
  */
 typedef struct packed {
   /* For Test Suite */
-  common::addr_t pc;
+  addr_t pc;
   instr_t instr;
   logic trap;
   logic wen;
-  common::u8 wdest;
-  common::word_t wdata;
+  u8 wdest;
+  word_t wdata;
 } wb_out_t;
 typedef wb_out_t cmt_in_t;
 
 /* Register File Buses */
 typedef struct packed {
-  common::creg_addr_t addr1, addr2;
+  creg_addr_t addr1, addr2;
 } rrbus_req_t;
 typedef struct packed {
-  common::word_t data1, data2;
+  word_t data1, data2;
 } rrbus_resp_t;
 typedef struct packed {
   logic en;
-  common::word_t data;
-  common::creg_addr_t addr;
+  word_t data;
+  creg_addr_t addr;
 } rwbus_req_t;
 /* Forwarding Info */
 typedef struct packed {
   logic overwrite;
-  common::word_t data;
+  word_t data;
 } fwd_t;
 
 /* Defaults for Flushing */
