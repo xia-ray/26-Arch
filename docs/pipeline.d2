@@ -2,6 +2,11 @@ classes: {
   extern: {
     shape: rectangle
   }
+  wire: {
+    style: {
+      border-radius: 100
+    }
+  }
   reg: {
     style: {
       double-border: true
@@ -15,6 +20,23 @@ classes: {
   }
   unit: {
     shape: parallelogram
+  }
+  unit_new: {
+    shape: parallelogram
+    style: {
+      fill: cornflowerblue
+      stroke: darkblue
+      stroke-width: 6
+      animated: true
+    }
+  }
+  edge_new: {
+    shape: parallelogram
+    style: {
+      stroke: darkblue
+      stroke-width: 6
+      animated: true
+    }
   }
   special unit: {
     shape: hexagon
@@ -33,12 +55,9 @@ Core: {
     label: Register File
     class: regs
   }
-  PC.class: reg
+  PC: {
+  }
   Pipeline: {
-    IF_ID: {
-      label: IF ID Register
-      class: reg
-    }
     ID_EX: {
       label: ID EX Register
       class: reg
@@ -55,9 +74,17 @@ Core: {
       label: WB CMT Register
       class: reg
     }
-
     IFU: {
       class: unit
+      PC Logic
+      IBus Driver
+      Instruction Resolve unit
+    }
+    IF_ID: {
+      label: IF ID Register
+      class: reg
+      PC
+      Instr
     }
     IDU.class: unit
     EXU: {
@@ -79,7 +106,9 @@ Core: {
       ALU <-> MU
       ALU <-> DU
     }
-    LSU.class: unit
+    LSU: {
+      class: unit_new
+    }
     WBU.class: unit
     IFU -> IF_ID
     IF_ID -> IDU -> ID_EX
@@ -107,7 +136,9 @@ Test Suite: {
 
 External.rst -> Core.pc
 External.ibus -> Core.Pipeline.EXU.DRU
-External.dbus -> Core.Pipeline.LSU
+External.dbus -> Core.Pipeline.LSU: {
+  class: edge_new
+}
 External.clk -> Core.PC
 External.clk -> Core.RF
 External.clk -> Core.Pipeline.IF_ID

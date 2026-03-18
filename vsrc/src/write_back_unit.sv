@@ -24,20 +24,18 @@ module write_back_unit (
 
 always_comb begin : reg_file_driver
   rwbus_req = '0;
-  if (in.wreg) begin
-    rwbus_req.en = in.wreg;
-    rwbus_req.data = in.data;
-    rwbus_req.addr = in.rd;
-  end
+  rwbus_req.en = in.wb_op.rd != '0;
+  rwbus_req.data = in.wb_data;
+  rwbus_req.addr = in.wb_op.rd;
 end
 
 always_comb begin: output_driver
-  out.instr = in.instr;
   out.pc = in.pc;
+  out.instr = in.instr;
   out.trap = in.trap;
-  out.wen = in.wen;
-  out.wdest = in.wdest;
-  out.wdata = in.wdata;
+  out.wen = in.wb_op.rd != '0;
+  out.wdest = {3'b0, in.wb_op.rd};
+  out.wdata = in.wb_data;
   
   except = 1'b0;
 end

@@ -7,48 +7,51 @@
 
 package core_common;
 
+import common::*;
+
 typedef common::u32 instr_t;
 parameter instr_t NOP = 32'h00000013;
 
-/**
- * Sign extend the input bits to the desired width.
- */
-`define SGNEXT(bits, old_size, new_size) \
-  { {(new_size - old_size){bits[old_size - 1]}}, bits[old_size - 1 : 0] }
-/**
- * Get the absolute value of the input bits.
- */
-`define ABS(bits) \
-  ($signed(bits) < 0 ? -bits : bits)
-
-typedef enum common::u4 {
-  ALU_ADD,
-  ALU_SUB,
-  ALU_XOR,
-  ALU_OR,
-  ALU_AND,
-  ALU_MUL,
-  ALU_DIV,
-  ALU_REM,
-  ALU_DIVU, // usigned version
-  ALU_REMU // unsigned version
+/* EX */
+typedef enum u3 {
+  ARITH_ADD,
+  ARITH_SUB,
+  ARITH_XOR,
+  ARITH_OR,
+  ARITH_AND,
+  ARITH_MUL,
+  ARITH_DIV,
+  ARITH_REM
+} arith_op_t;
+typedef struct packed {
+  arith_op_t op;
+  logic wd, sgn;
 } alu_op_t;
-/**
- * Forward indication flag.
- */
-typedef enum common::u2 {
-  FWD_NONE = 2'b00,
-  FWD_MEM = 2'b01,
-  FWD_WB = 2'b10
-} fwd_flag_t;
+typedef struct packed {
+  logic use_imm;
+  alu_op_t alu_op;
+} ex_op_t;
+/* LS */
+typedef enum u2 {
+  LS_NONE = '0,
+  LS_LOAD,
+  LS_STORE
+} ls_type_t;
+typedef struct packed {
+  ls_type_t ls_type;
+  msize_t size;
+  logic sgn;
+} ls_op_t;
+typedef struct packed {
+  creg_addr_t rd;
+} wb_op_t;
 
 /* Inter-Pipline Registers */
 /**
  * Output from the instruction fetch unit.
  */
 typedef struct packed {
-  /* For IDU */
-  common::addr_t pc;
+  addr_t pc;
   instr_t instr;
 } if_out_t;
 typedef if_out_t id_in_t;
@@ -57,20 +60,17 @@ typedef if_out_t id_in_t;
  */
 typedef struct packed {
   /* For EXU */
-  common::creg_addr_t rs1, rs2;
-  common::word_t imm;
-  alu_op_t alu_op;
-  logic word_op;
+  creg_addr_t rs1, rs2; // data
+  word_t imm; // data
+  ex_op_t ex_op; // policy
   /* For LSU */
-  logic wmem, lmem;
+  ls_op_t ls_op; // policy
   /* For WBU */
-  logic wreg;
-  common::creg_addr_t rd;
+  wb_op_t wb_op; // policy
   /* For Test Suite */
   instr_t instr;
   common::addr_t pc;
   logic trap;
-  logic wen;
 } id_out_t;
 typedef id_out_t ex_in_t;
 /**
@@ -78,22 +78,16 @@ typedef id_out_t ex_in_t;
  */
 typedef struct packed {
   /* For LSU */
-  common::word_t data;
-  logic wmem, lmem;
-  common::u3 mem_size;
-  common::word_t mem_data;
+  addr_t ls_addr; // data
+  word_t ls_data; // data
+  ls_op_t ls_op; // policy
   /* For WBU */
-  logic wreg;
-  common::creg_addr_t rd;
-  /* For FU */
-  common::creg_addr_t rs1, rs2;
+  word_t wb_data; // data
+  wb_op_t wb_op; // policy
   /* For Test Suite */
-  common::addr_t pc;
   instr_t instr;
+  common::addr_t pc;
   logic trap;
-  logic wen;
-  common::u8 wdest;
-  common::word_t wdata;
 } ex_out_t;
 typedef ex_out_t ls_in_t;
 /**
@@ -101,18 +95,12 @@ typedef ex_out_t ls_in_t;
  */
 typedef struct packed {
   /* For WBU */
-  common::word_t data;
-  logic wreg;
-  common::creg_addr_t rd;
-  /* For FU */
-  common::creg_addr_t rs1, rs2;
+  word_t wb_data; // data
+  wb_op_t wb_op; // policy
   /* For Test Suite */
   common::addr_t pc;
   instr_t instr;
   logic trap;
-  logic wen;
-  common::u8 wdest;
-  common::word_t wdata;
 } ls_out_t;
 typedef ls_out_t wb_in_t;
 /**
@@ -143,59 +131,63 @@ typedef struct packed {
 } rwbus_req_t;
 /* Forwarding Info */
 typedef struct packed {
-  common::creg_addr_t rs;
+  logic overwrite;
   common::word_t data;
 } fwd_t;
 
 /* Defaults for Flushing */
 localparam if_out_t IFDEFAULT = '{
-  pc: 64'b0,
-  instr: NOP
+  pc:     64'b0,
+  instr:  NOP
 };
 localparam id_out_t IDDEFAULT = '{
-  alu_op:    ALU_ADD,
-  word_op:   '0,
-  wmem:      '0,
-  lmem:      '0,
-  wreg:      '0,
-  rd:        '0,
-  rs1:       '0,
-  rs2:       '0,
-  imm:       '0,
-  instr:     NOP,
-  pc:        '0,
-  trap:      '0,
-  wen:       '0
+  rs1:        '0,
+  rs2:        '0,
+  imm:        '0,
+  ex_op:      '{
+    use_imm:  '0,
+    alu_op:   '{
+      op:     ARITH_ADD,
+      wd:     '0,
+      sgn:    '0
+    }
+  },
+  ls_op:      '{
+    ls_type:  LS_NONE,
+    size:     MSIZE1,
+    sgn:      0
+  },
+  wb_op:      '{
+    rd:       '0
+  },
+  instr:      NOP,
+  pc:         '0,
+  trap:       '0
 };
 localparam ex_out_t EXDEFAULT = '{
-  data:     '0,
-  wmem:     '0,
-  lmem:     '0,
-  mem_size: '0,
-  mem_data: '0,
-  wreg:     '0,
-  rd:       '0,
-  rs1:      '0,
-  rs2:      '0,
-  pc:       '0,
-  instr:    NOP,
-  trap:     '0,
-  wen:      '0,
-  wdest:    '0,
-  wdata:    '0
+  ls_addr:    '0,
+  ls_data:      '0,
+  ls_op:      '{
+    ls_type:  LS_NONE,
+    size:     MSIZE1,
+    sgn:      0
+  },
+  wb_data:    '0,
+  wb_op:      '{
+    rd:       '0
+  },
+  instr:      NOP,
+  pc:         '0,
+  trap:       '0
 };
 localparam ls_out_t LSDEFAULT = '{
-  data:   '0,
-  wreg:   '0,
-  rd:     '0,
-  rs1:    '0,
-  rs2:    '0,
-  pc:     '0,
-  instr:  '0,
-  trap:   '0,
-  wen:    '0,
-  wdest:  '0,
-  wdata:  '0
+  wb_data:    '0,
+  wb_op:      '{
+    rd:       '0
+  },
+  instr:      NOP,
+  pc:         '0,
+  trap:       '0
 };
 localparam wb_out_t WBDEFAULT = '{
   pc:     '0,
@@ -205,6 +197,17 @@ localparam wb_out_t WBDEFAULT = '{
   wdest:  '0,
   wdata:  '0
 };
+
+/**
+ * Sign extend the input bits to the desired width.
+ */
+`define SGNEXT(bits, old_size, new_size) \
+  { {(new_size - old_size){bits[old_size - 1]}}, bits[old_size - 1 : 0] }
+/**
+ * Get the absolute value of the input bits.
+ */
+`define ABS(bits) \
+  ($signed(bits) < 0 ? -bits : bits)
 
 endpackage
 
