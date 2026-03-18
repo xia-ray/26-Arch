@@ -116,15 +116,15 @@ end
 
 
 = 性能测试
-在完成重构与新功能添加后，CPU 成功通过了 Lab2 的基础指令测试以及附带的多周期乘除法与内存混合测试（`lab1-extra-test`）。
-根据运行日志，CPU 最终成功提交了 469 条指令，总耗时 5010 个仿真周期，整体 IPC（Instructions Per Cycle）约为 `0.093613`。由于存在大量的指令与数据内存握手等待（Cache 尚未实现）以及多周期除法器开销，当前的低 IPC 是完全符合客观预期的，且数据通路的计算正确性得到了完美验证。
+在完成重构与新功能添加后，CPU 成功通过了之前所有测试以及 Lab2 的基础指令测试。
+根据运行日志，CPU 整体 IPC（Instructions Per Cycle）约为 `0.093613`。
 
 #table(
   columns: 4,
   table.header(
     [Archtecture],
     [IPC (Lab2)],
-    [Path Latency (ns)],
+    [Critical Path Delay (ns)],
     [Estimated Freq (MHz)]
   ),
   [Single Cycle\ (Mul & Div)], [0.500], [(DBus Dependent)], [?],
