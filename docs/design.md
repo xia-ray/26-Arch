@@ -1,88 +1,33 @@
 # RISC-V CPU Core Design
 
-## Architecture
+# Code Organization
 
-```d2
-classes: {
-  extern: {
-    shape: rectangle
-  }
-  reg: {
-    style: {
-      double-border: true
-    }
-  }
-  regs: {
-    style: {
-      double-border: true
-      multiple: true
-    }
-  }
-  unit: {
-    shape: parallelogram
-  }
-  special unit: {
-    shape: hexagon
-  }
-}
+## Units & Registers
 
-External: {
-  clk.class: extern
-  rst.class: extern
-  ibus.class: extern
-  dbus.class: extern
-}
+In the pipeline cpu architecture, modules are seperated **STRICTLY** into units
+& registers:
+Registers are responsible for storing data and the 01 bits. Registers should be
+synchronized by the external inputs: `clk` & `rst`.
+Units are logical components that operate on the registers. Efforts should be
+made to make sure units are pure combinational logic that reflect the state of
+registers. Though exceptions are made in the execution unit where synchronized
+logic is necessary for multi-cycle multiplication and division.
 
-Pipeline: {
-  Register File.class: regs
-  PC.class: reg
-  Core: {
-    Intermediate 0.class: reg
-    Intermediate 1.class: reg
-    Intermediate 2.class: reg
-    Intermediate 3.class: reg
-    Intermediate 4.class: reg
+## Data & Operation
 
-    IFU: {
-      class: unit
-    }
-    IDU.class: unit
-    EXU.class: unit
-    LSU.class: unit
-    WBU.class: unit
-    IFU -> Intermediate 0
-    Intermediate 0 -> IDU -> Intermediate 1
-    Intermediate 1 -> EXU -> Intermediate 2
-    Intermediate 2 -> LSU -> Intermediate 3
-    Intermediate 3 -> WBU -> Intermediate 4
-  }
-  FWD.class: special unit
-  BU.class: special unit
-
-  pc <-> Core.IFU
-  Core.IDU <- Register File: Read
-  Register File <- Core.WBU: Write
-  Core.Intermediate 2 -> FWD
-  Core.Intermediate 3 -> FWD
-  FWD -> Core.EXU
-  Core.Intermediate 2 -> BU -> Core.IFU
-}
-
-Test Suite: {
-  Commit
-  Registers
-  Trap
-}
-
-External.rst -> Pipeline.pc
-External.ibus -> Pipeline.Core.IFU
-External.dbus -> Pipeline.Core.LSU
-External.clk -> Pipeline.Core
-External.clk -> Pipeline
-Pipeline.Core.Intermediate 4 -> Test Suite.Commit
-Pipeline.Register File -> Test Suite.Registers
-Pipeline.Core.Intermediate 4 -> Test Suite.Trap
-```
+All possible instruction decoding should happen in the instruction decode unit,
+as the name suggests.
+Sometimes it is tempting to put simple decoding logic inside other units down
+the pipeline, but such code should be avoided to one's best abilities.
+As a solution for directing the execution, every unit after the instruction
+decode unit should purely rely on a operation struct object.
+Such object should direct the 'behavior' of the corresponding unit.
+For information needed that is not extractable during the instruction decode
+phase (e.g. branch address, memory access address), we label such information as
+'data'.
+The result of such code structure should be that operations are passed down the
+pipeline without modification, and the data needed by a unit should be provided
+by the previous unit(s).
 
 ## Design Rules
 

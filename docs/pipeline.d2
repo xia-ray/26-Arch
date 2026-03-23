@@ -1,0 +1,221 @@
+classes: {
+  extern: {
+    shape: rectangle
+  }
+  reg: {
+    style: {
+      fill: gray
+      double-border: true
+    }
+  }
+  regs: {
+    style: {
+      fill: gray
+      double-border: true
+      multiple: true
+    }
+  }
+  unit: {
+    shape: parallelogram
+    style: {
+      fill: cornflowerblue
+    }
+  }
+  data: {
+    style.border-radius: 100
+  }
+  unit new: {
+    shape: parallelogram
+    style: {
+      fill: plum
+      stroke: purple
+      stroke-width: 6
+      animated: true
+    }
+  }
+  special unit new: {
+    shape: hexagon
+    style: {
+      fill: plum
+      stroke: purple
+      stroke-width: 6
+      animated: true
+    }
+  }
+  stall edge: {
+    style: {
+      stroke: red
+    }
+  }
+  edge new: {
+    style: {
+      stroke: purple
+      stroke-width: 6
+      animated: true
+    }
+  }
+  special unit: {
+    shape: hexagon
+    style: {
+      fill: palegreen
+    }
+  }
+}
+
+vars: {
+  d2-legend: {
+    Register: {
+      class: reg
+    }
+    Unit: {
+      class: unit
+    }
+    Changed Unit: {
+      class: unit new
+    }
+    Changed Unit -> Register: Changed Edge {
+      class: edge new
+    }
+  }
+}
+
+External: {
+  clk.class: extern
+  rst.class: extern
+  ibus.class: extern
+  dbus.class: extern
+}
+
+Core: {
+  RF: {
+    label: Register File
+    class: regs
+  }
+  PC: {
+    class: reg
+  }
+  Pipeline: {
+    IF_ID: {
+      label: IF ID Register
+      class: reg
+      Instr
+    }
+    ID_EX: {
+      label: ID EX Register
+      class: reg
+      EX Data.class: Data
+      EX Operation
+      LS Operation
+      WB Operation
+      Commit Info
+    }
+    EX_LS: {
+      label: EX LS Register
+      class: reg
+      LS Data.class: Data
+      LS OPeration
+      WB Data.class: Data
+      WB Operation
+      Commit Info
+    }
+    LS_WB: {
+      label: LS WB Register
+      class: reg
+      WB Data.class: Data
+      WB Operation
+      Commit Info
+    }
+    WB_CMT: {
+      label: WB CMT Register
+      class: reg
+      Commit Info
+    }
+    IFU: {
+      class: unit
+    }
+    IDU.class: unit
+    EXU: {
+      class: unit
+      DRU: {
+        label: Data Resolve Unit
+      }
+      ALU: {
+      }
+      MU: {
+        label: Multiplication Unit
+        shape: step
+      }
+      DU: {
+        label: Division Unit
+        shape: step
+      }
+      DRU -> ALU: "data1 & data2"
+      ALU <-> MU
+      ALU <-> DU
+    }
+    LSU: {
+      class: unit new
+    }
+    WBU.class: unit
+    IFU -> IF_ID
+    IF_ID -> IDU -> ID_EX
+    ID_EX -> EXU
+    EXU -> EX_LS
+    ID_EX -> EX_LS
+    EX_LS -> LSU -> LS_WB
+    LS_WB -> WBU -> WB_CMT
+
+  }
+  Pipeline.EXU -> Pipeline.ID_EX: {class: stall edge}
+  Pipeline.EXU -> Pipeline.IF_ID: {class: stall edge}
+  Pipeline.EXU -> PC: {class: stall edge}
+  Pipeline.LSU -> Pipeline.ID_EX: {class: edge new}
+  Pipeline.LSU -> Pipeline.IF_ID: {class: edge new}
+  Pipeline.LSU -> Pipeline.EX_LS: {class: edge new}
+  Pipeline.LSU -> PC: {class: edge new}
+  FWD.class: special unit new
+
+  pc <-> Pipeline.IFU
+  Pipeline.EXU.DRU <- RF: Read
+  RF <- Pipeline.WBU: Write
+  Pipeline.ID_EX -> FWD
+  Pipeline.EX_LS -> FWD
+  Pipeline.LS_WB -> FWD
+  FWD -> Pipeline.EXU.DRU
+  FWD -> PC: {
+    label: stall
+    class: edge new
+  }
+  FWD -> Pipeline.IF_ID: {
+    label: stall
+    class: edge new
+  }
+  FWD -> Pipeline.ID_EX: {
+    label: stall
+    class: edge new
+  }
+}
+
+Test Suite: {
+  Commit
+  Registers
+  Trap
+}
+
+External.rst -> Core.pc
+External.ibus -> Core.Pipeline.EXU.DRU
+External.dbus -> Core.Pipeline.LSU: {
+  class: edge new
+}
+External.clk -> Core.PC
+External.clk -> Core.RF
+External.clk -> Core.Pipeline.IF_ID
+External.clk -> Core.Pipeline.ID_EX
+External.clk -> Core.Pipeline.EX_LS
+External.clk -> Core.Pipeline.LS_WB
+External.clk -> Core.Pipeline.WB_CMT
+External.clk -> Core.Pipeline.EXU.MU
+External.clk -> Core.Pipeline.EXU.DU
+Core.Pipeline.WB_CMT -> Test Suite.Commit
+Core.RF -> Test Suite.Registers
+Core.Pipeline.WB_CMT -> Test Suite.Trap

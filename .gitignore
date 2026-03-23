@@ -8,4 +8,6 @@ difftest/*
 .vscode/
 .DS_Store
 
+vivado.*
 benchmark
+docs/*.zip

@@ -1,0 +1,74 @@
+classes: {
+  extern: {
+    shape: rectangle
+  }
+  reg: {
+    style: {
+      double-border: true
+    }
+  }
+  regs: {
+    style: {
+      double-border: true
+      multiple: true
+    }
+  }
+  unit: {
+    shape: parallelogram
+  }
+  special unit: {
+    shape: hexagon
+  }
+}
+
+External: {
+  clk.class: extern
+  rst.class: extern
+  ibus.class: extern
+  dbus.class: extern
+}
+
+Core: {
+  PC.class: reg
+  Decoder.class: unit
+  Register File.class: regs
+  ALU.class: unit
+  Commit Register.class: reg
+
+  # --- Instruction Fetch ---
+
+  # --- Decode & Operand Fetch ---
+  Decoder -> Register File: rs1, rs2
+  Register File -> ALU: "in1 (regs[rs1]), in2 (regs[rs2])"
+  Decoder -> ALU: in2 (imm), arithmetic_op, is_word
+  
+  # --- Execute & Write Back ---
+  ALU -> Register File: out -> reg_data
+  Decoder -> Register File: reg_addr (rd), reg_w
+
+  # --- Difftest Commit Delay Logic ---
+  PC -> Commit Register: pc
+  Decoder -> Commit Register: instr, is_trap, reg_w, reg_addr
+  ALU -> Commit Register: out (reg_data)
+  Register File -> Commit Register: "regs[10] (trap code)"
+}
+Core.PC -> External.ibus: ireq.addr
+External.ibus -> Core.PC: iresp.data_ok (PC + 4)
+External.ibus -> Core.Decoder: iresp.data (instr)
+
+Test Suite: {
+  Commit
+  Registers
+  Trap
+}
+
+# --- Clock & Reset Connections ---
+External.rst -> Core.PC
+External.clk -> Core.PC
+External.clk -> Core.Register File
+External.clk -> Core.Commit Register
+
+# --- Difftest Interface Connections ---
+Core.Commit Register -> Test Suite.Commit: cmt_instr, cmt_pc, cmt_wen
+Core.Register File -> Test Suite.Registers: gpr_0 to gpr_31
+Core.Commit Register -> Test Suite.Trap: cmt_trap, cmt_trap_code

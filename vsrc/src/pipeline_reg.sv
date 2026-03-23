@@ -10,7 +10,7 @@ module pipeline_register #(
   input logic clk,
   input logic rst,
   input logic flush,
-  input logic freeze,
+  input logic stall,
   /* Data IO */
   input T din,
   input logic ein,
@@ -29,7 +29,7 @@ module pipeline_register #(
     end else if (flush) begin
       data <= DEFAULT;
       except <= 1'b0;
-    end else if (freeze) begin
+    end else if (stall) begin
       /* Do nothing. */
     end else begin
       data <= din;

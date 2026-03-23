@@ -1,7 +1,6 @@
 [submodule "difftest"]
 	path = difftest
 	url = https://github.com/26-Arch/Difftest.git
-
-[submodule "TypstTemplate"]
+[submodule "docs/TypstTemplate"]
 	path = docs/TypstTemplate
 	url = https://github.com/ray847/TypstTemplate.git

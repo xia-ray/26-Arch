@@ -1,84 +1,124 @@
 `ifndef __EXECUTION_UNIT_SV
 `define __EXECUTION_UNIT_SV
 
-`ifdef VERILATOR
+`ifdef verilator
 `include "include/common.sv"
-`include "include/impl_common.sv"
+`include "include/core_common.sv"
 `endif
 
 import common::*;
+import core_common::*;
 
 module execution_unit (
+  /* Synchronized Signal */
+  input logic clk, rst,
   /* Input */
   input ex_in_t in,
+  /* Register File Read */
+  output rrbus_req_t rbus_req,
+  input rrbus_resp_t rbus_resp,
   /* Forwarding */
   input fwd_t fwd1, fwd2,
-  /* Branch */
-  output logic branch,
-  output word_t branch_dst,
+  /* Stall */
+  output logic stall,
   /* Outputs */
   output ex_out_t out,
   output logic except
 );
 
+word_t data1, data2;
+word_t rdata2;
+data_resolve_unit dru_inst(
+  .rs1(in.rs1),
+  .rs2(in.rs2),
+  .imm(in.imm),
+  .use_imm(in.ex_op.use_imm),
+  .rbus_req(rbus_req),
+  .rbus_resp(rbus_resp),
+  .fwd1(fwd1),
+  .fwd2(fwd2),
+  .data1(data1),
+  .data2(data2),
+  .rdata1(),
+  .rdata2(rdata2)
+);
+
 word_t op1, op2;
-always_comb begin: handle_forward
-  op1 = fwd1.flag ? fwd1.data : in.data1;
-  op2 = fwd2.flag ? fwd2.data : in.data2;
-end
-
 word_t alu_res;
-always_comb begin: alu
-  /* ALU Execution */
-  case (in.alu_op)
-    ALU_ADD: alu_res = op1 + op2;
-    ALU_SUB: alu_res = op1 - op2;
-    ALU_XOR: alu_res = op1 ^ op2;
-    ALU_OR:  alu_res = op1 | op2;
-    ALU_AND: alu_res = op1 & op2;
-    ALU_MUL: begin
-      alu_res = 64'b0;
-      $fatal(1, "Multiplication not supported.");
-    end
-    ALU_DIV: begin
-      alu_res = 64'b0;
-      $fatal(1, "Division not supported.");
-    end
-    default: begin
-      $fatal(1, "Unrecongnized alu operation: %d", in.alu_op);
-      alu_res = 64'b0;
-    end
-  endcase
-  /* Word Instruction Sign Extension */
-  if (in.word_op) alu_res = `SGNEXT(alu_res, 32, 64);
-end
+logic alu_done;
+alu alu_inst(
+  .data1 (data1),
+  .data2(data2),
+  .op(in.ex_op.alu_op),
+  .op1 (op1),
+  .op2 (op2),
+  .mul_en(mul_en),
+  .mul_ack(mul_ack),
+  .mul_idle(mul_idle),
+  .mul_done(mul_done),
+  .mul_res(mul_res),
+  .div_en(div_en),
+  .div_ack(div_ack),
+  .div_signed_op(div_signed_op),
+  .div_idle(div_idle),
+  .div_done(div_done),
+  .div_quo(div_quo),
+  .div_rem(div_rem),
+  .done(alu_done),
+  .res(alu_res)
+);
+   
+logic mul_en;
+logic mul_ack;
+logic mul_idle;
+logic mul_done;
+word_t mul_res;
+multiplication_unit mul_inst(
+  .clk(clk),
+  .rst(rst),
+  .en(mul_en),
+  .ack(mul_ack),
+  .idle(mul_idle),
+  .op1(op1),
+  .op2(op2),
+  .done(mul_done),
+  .res(mul_res)
+);
 
-always_comb begin : branch_driver
-  branch = 1'b0;
-  branch_dst = 64'b0;
-end
+logic div_en, div_ack, div_signed_op, div_idle, div_done;
+word_t div_quo, div_rem;
+division_unit div_inst(
+  .clk(clk),
+  .rst(rst),
+  .en(div_en),
+  .ack(div_ack),
+  .signed_op(div_signed_op),
+  .op1(op1),
+  .op2(op2),
+  .idle(div_idle),
+  .done(div_done),
+  .quo(div_quo),
+  .rem(div_rem)
+);
 
 always_comb begin : output_driver
-  /* Pass on from in. */
-  out.wmem = in.wmem;
-  out.lmem = in.lmem;
-  out.wreg = in.wreg;
-  out.rd = in.rd;
-  out.instr = in.instr;
-  out.pc = in.pc;
-  out.trap = in.trap;
-  out.wen = in.wen;
+  stall = !alu_done;
+  out = EXDEFAULT;
+  except = 1'b0;
+  if (!stall) begin
+    /* Pass on from in. */
+    out.ls_op = in.ls_op;
+    out.wb_op = in.wb_op;
+    out.instr = in.instr;
+    out.pc = in.pc;
+    out.trap = in.trap;
 
-  out.data = alu_res;
-  out.mem_data = '0;
-  out.mem_size = '0;
-  if (in.wreg) out.wdest = {3'b0, in.rd};
-  else if (in.wmem) out.wdest = alu_res[7:0];
-  else out.wdest = '0;
-  if (in.wreg) out.wdata = alu_res;
-  else if (in.wmem) out.wdata = in.data2;
+    /* Results */
+    out.ls_addr = alu_res;
+    out.wb_data = alu_res;
+    out.ls_data = rdata2;
+  end
 end
-
 
 endmodule
 
