@@ -21,17 +21,21 @@ module execution_unit (
   input fwd_t fwd1, fwd2,
   /* Stall */
   output logic stall,
+  /* Branch */
+  output br_req_t br_req,
   /* Outputs */
   output ex_out_t out,
   output logic except
 );
 
 word_t data1, data2;
-word_t rdata2;
+word_t rdata1, rdata2;
 data_resolve_unit dru_inst(
   .rs1(in.rs1),
   .rs2(in.rs2),
+  .pc(in.pc),
   .imm(in.imm),
+  .use_pc(in.ex_op.use_pc),
   .use_imm(in.ex_op.use_imm),
   .rbus_req(rbus_req),
   .rbus_resp(rbus_resp),
@@ -39,7 +43,7 @@ data_resolve_unit dru_inst(
   .fwd2(fwd2),
   .data1(data1),
   .data2(data2),
-  .rdata1(),
+  .rdata1(rdata1),
   .rdata2(rdata2)
 );
 
@@ -101,6 +105,13 @@ division_unit div_inst(
   .rem(div_rem)
 );
 
+always_comb begin : branch_request_driver
+  br_req.dst = alu_res & ~1;
+  br_req.rdata1 = rdata1;
+  br_req.rdata2 = rdata2;
+  br_req.op = in.ex_op.br_op;
+end
+
 always_comb begin : output_driver
   stall = !alu_done;
   out = EXDEFAULT;
@@ -117,6 +128,9 @@ always_comb begin : output_driver
     out.ls_addr = alu_res;
     out.wb_data = alu_res;
     out.ls_data = rdata2;
+    out.skip    = (in.ls_op.ls_type != LS_NONE) && (alu_res[31] == 0);
+    if (in.ex_op.br_op == BR_JUMP)
+        out.wb_data = in.pc + 4;
   end
 end
 

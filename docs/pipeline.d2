@@ -71,10 +71,10 @@ vars: {
       class: unit
     }
     Changed Unit: {
-      class: unit new
+      class: unit
     }
     Changed Unit -> Register: Changed Edge {
-      class: edge new
+      class: edge
     }
   }
 }
@@ -154,7 +154,7 @@ Core: {
       ALU <-> DU
     }
     LSU: {
-      class: unit new
+      class: unit
     }
     WBU.class: unit
     IFU -> IF_ID
@@ -169,11 +169,14 @@ Core: {
   Pipeline.EXU -> Pipeline.ID_EX: {class: stall edge}
   Pipeline.EXU -> Pipeline.IF_ID: {class: stall edge}
   Pipeline.EXU -> PC: {class: stall edge}
-  Pipeline.LSU -> Pipeline.ID_EX: {class: edge new}
-  Pipeline.LSU -> Pipeline.IF_ID: {class: edge new}
-  Pipeline.LSU -> Pipeline.EX_LS: {class: edge new}
-  Pipeline.LSU -> PC: {class: edge new}
-  FWD.class: special unit new
+  Pipeline.LSU -> Pipeline.ID_EX: {class: edge}
+  Pipeline.LSU -> Pipeline.IF_ID: {class: edge}
+  Pipeline.LSU -> Pipeline.EX_LS: {class: edge}
+  Pipeline.LSU -> PC: {class: edge}
+  FWD.class: special unit
+  BU.class: special unit new
+  Pipeline.EXU -> BU: {class: edge new}
+  BU -> Pipeline.IFU: {class: edge new}
 
   pc <-> Pipeline.IFU
   Pipeline.EXU.DRU <- RF: Read
@@ -184,15 +187,15 @@ Core: {
   FWD -> Pipeline.EXU.DRU
   FWD -> PC: {
     label: stall
-    class: edge new
+    class: edge
   }
   FWD -> Pipeline.IF_ID: {
     label: stall
-    class: edge new
+    class: edge
   }
   FWD -> Pipeline.ID_EX: {
     label: stall
-    class: edge new
+    class: edge
   }
 }
 
@@ -205,7 +208,7 @@ Test Suite: {
 External.rst -> Core.pc
 External.ibus -> Core.Pipeline.EXU.DRU
 External.dbus -> Core.Pipeline.LSU: {
-  class: edge new
+  class: edge
 }
 External.clk -> Core.PC
 External.clk -> Core.RF

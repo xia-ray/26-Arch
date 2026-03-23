@@ -55,6 +55,9 @@ instr_fetch_unit ifu_inst (
     /* IBus */
     .ibus_req   (ireq),
     .ibus_resp  (iresp),
+    /* Branch */
+    .br         (br),
+    .br_dst     (br_dst),
     /* Output */
     .out        (if_out),
     .except     (if_except)
@@ -65,7 +68,7 @@ logic if_id_e;
 pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
-    .flush (1'b0),
+    .flush (br),
     .stall (ex_stall | ls_stall | fwd_stall),
     .din   (if_out),
     .ein   (if_except),
@@ -86,7 +89,7 @@ logic id_ex_e;
 pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(1'b0),
+    .flush(br),
     .stall(ex_stall | ls_stall | fwd_stall),
     .din  (id_out),
     .ein  (if_id_e | id_except),
@@ -112,6 +115,8 @@ execution_unit exu_inst (
     .fwd2       (fwd2),
     /* Signal Stall */
     .stall      (ex_stall),
+    /* Branch Request */
+    .br_req     (br_req),
     /* Output */
     .out        (ex_out),
     .except     (ex_except)
@@ -189,6 +194,16 @@ forward_unit fu_inst (
   .fwd2(fwd2)
 );
 
+/* BU */
+br_req_t br_req;
+logic br;
+addr_t br_dst;
+branch_unit bu_inst (
+  .req(br_req),
+  .br(br),
+  .br_dst(br_dst)
+);
+
 always_comb begin: catch
 if (wb_cmt_e && (wb_cmt_out.pc != '0))
   $fatal(
@@ -209,17 +224,17 @@ always_ff @(posedge clk) begin
   cycleCnt <= cycleCnt + 1;
   if (wb_cmt_out.pc != '0) begin
     instrCnt <= instrCnt + 1;
-    //if (wb_cmt_e) begin
-    //  $info("Instruction: %x at pc: %x finised with error.",
-    //        wb_cmt_out.instr,
-    //        wb_cmt_out.pc
-    //  );
-    //end else begin
-    //  $info("Instruction: %x at pc: %x finised.",
-    //        wb_cmt_out.instr,
-    //        wb_cmt_out.pc
-    //  );
-    //end
+    if (wb_cmt_e) begin
+      $info("Instruction: %x at pc: %x finised with error.",
+            wb_cmt_out.instr,
+            wb_cmt_out.pc
+      );
+    end else begin
+      $info("Instruction: %x at pc: %x finised.",
+            wb_cmt_out.instr,
+            wb_cmt_out.pc
+      );
+    end
   end
 end
 DifftestInstrCommit DifftestInstrCommit (
@@ -229,7 +244,7 @@ DifftestInstrCommit DifftestInstrCommit (
     .valid   ((wb_cmt_out.pc != '0) && !wb_cmt_e),
     .pc      (wb_cmt_out.pc),
     .instr   (wb_cmt_out.instr),
-    .skip    (0),
+    .skip    (wb_cmt_out.skip),
     .isRVC   (0),
     .scFailed(0),
     .wen     (wb_cmt_out.wen),

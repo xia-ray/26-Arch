@@ -16,6 +16,9 @@ module instr_fetch_unit (
   /* IBus */
   output ibus_req_t ibus_req,
   input  ibus_resp_t ibus_resp,
+  /* Branch */
+  input logic br,
+  input addr_t br_dst,
   /* Output */
   output if_out_t out,
   logic except
@@ -27,7 +30,9 @@ always_comb begin: ibus_driver
 end
 
 always_comb begin: pc_driver
-  if (!ibus_resp.addr_ok || !ibus_resp.data_ok)
+  if (br)
+    next_pc = br_dst;
+  else if (!ibus_resp.addr_ok || !ibus_resp.data_ok)
     next_pc = curr_pc;
   else
     next_pc = curr_pc + 4; // sequential execution

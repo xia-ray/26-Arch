@@ -61,9 +61,25 @@ module instr_decode_unit (
         itype = INSTR_S;
         imm = {{52{in.instr[31]}}, in.instr[31:25], in.instr[11:7]};
       end
-      7'b0110111: begin // LUI
+      7'b0110111, // LUI
+      7'b0010111: begin // AUIPC
         itype = INSTR_U;
         imm = {{32{in.instr[31]}}, in.instr[31:12], 12'b0};
+      end
+      7'b1101111: begin // JAL
+        itype = INSTR_J;
+        imm = {{44{in.instr[31]}},
+               in.instr[19:12],
+               in.instr[20],
+               in.instr[30:21],
+               1'b0};
+      end
+      7'b1100011: begin // Branches
+        itype = INSTR_B;
+        imm = {{52{in.instr[31]}},
+               in.instr[7],
+               in.instr[30:25],
+               in.instr[11:8], 1'b0};
       end
       7'b1101011: begin // Trap / Custom
         itype = INSTR_TRAP;
@@ -77,7 +93,6 @@ module instr_decode_unit (
   /* 2. Route the policies into your refactored structs */
   always_comb begin : output_driver
     except = 1'b0;
-
     out.pc = in.pc;
     out.instr = in.instr;
     out.trap = (itype == INSTR_TRAP);
@@ -87,23 +102,29 @@ module instr_decode_unit (
 
     /* Default EX OP */
     out.ex_op.use_imm = 1'b0;
+    out.ex_op.use_pc  = 1'b0;
+    out.ex_op.br_op   = BR_NONE;
     out.ex_op.alu_op.op = ARITH_ADD;
     out.ex_op.alu_op.wd = 1'b0;
     out.ex_op.alu_op.sgn = 1'b0;
-    
+
     /* Default LS OP */
     out.ls_op.ls_type = LS_NONE;
     out.ls_op.size = common::MSIZE1;
     out.ls_op.sgn = 1'b0;
-    
+
     /* Default WB OP */
     out.wb_op.rd = rd;
 
     case (itype)
-      INSTR_U: begin // LUI: Calculate (0 + imm), write to rd
-        out.rs1 = '0; 
+      INSTR_U: begin 
         out.ex_op.use_imm = 1'b1;
         out.ex_op.alu_op.op = ARITH_ADD;
+        if (opcode == 7'b0010111) begin // AUIPC: Calculate PC + imm
+          out.ex_op.use_pc = 1'b1;
+        end else begin // LUI: Calculate 0 + imm
+          out.rs1 = '0; 
+        end
       end
       
       INSTR_S: begin // Stores: Calculate Address (rs1 + imm), don't write to rd
@@ -124,8 +145,10 @@ module instr_decode_unit (
       INSTR_I: begin
         out.ex_op.use_imm = 1'b1;
         
-        if (opcode == 7'b0000011) begin // Loads: Address (rs1 + imm),
-                                        // read memory, write to rd
+        if (opcode == 7'b1100111) begin // JALR: Target is rs1 + imm
+          out.ex_op.alu_op.op = ARITH_ADD;
+          out.ex_op.br_op = BR_JUMP;
+        end else if (opcode == 7'b0000011) begin // Loads: Address (rs1 + imm)
           out.ex_op.alu_op.op = ARITH_ADD;
           out.ls_op.ls_type = LS_LOAD;
           
@@ -163,7 +186,6 @@ module instr_decode_unit (
         end else begin // Standard I-Type Arithmetic (addi, etc.)
           out.ex_op.alu_op.wd = (opcode == 7'b0011011); // Set 'word' flag
           out.ex_op.alu_op.sgn = (opcode == 7'b0011011);
-          
           case (funct3)
             3'b000: out.ex_op.alu_op.op = ARITH_ADD;
             3'b100: out.ex_op.alu_op.op = ARITH_XOR;
@@ -207,15 +229,34 @@ module instr_decode_unit (
             3'b100: out.ex_op.alu_op.op = ARITH_XOR;
             3'b110: out.ex_op.alu_op.op = ARITH_OR;
             3'b111: out.ex_op.alu_op.op = ARITH_AND;
-            // Note: Add Shifts and SLT here!
+            // Note: Add Shifts and SLT here later!
             default: except = 1'b1;
           endcase
         end
       end
+      
+      INSTR_J: begin // JAL
+        out.ex_op.use_imm = 1'b1;
+        out.ex_op.use_pc  = 1'b1; // Target is PC + imm
+        out.ex_op.alu_op.op = ARITH_ADD;
+        out.ex_op.br_op = BR_JUMP;
+      end
+
       INSTR_B: begin
-        except = 1'b1;
-        out = IDDEFAULT;
-        $fatal(1, "Branch instruction not supported.");
+        out.wb_op.rd = 5'b0;      // Branches never write to registers!
+        out.ex_op.use_imm = 1'b1;
+        out.ex_op.use_pc  = 1'b1; // Target is PC + imm
+        out.ex_op.alu_op.op = ARITH_ADD;
+        
+        case (funct3)
+          3'b000: out.ex_op.br_op = BR_BEQ;
+          3'b001: out.ex_op.br_op = BR_BNE;
+          3'b100: out.ex_op.br_op = BR_BLT;
+          3'b101: out.ex_op.br_op = BR_BGE;
+          3'b110: out.ex_op.br_op = BR_BLTU;
+          3'b111: out.ex_op.br_op = BR_BGEU;
+          default: except = 1'b1;
+        endcase
       end
       
       INSTR_TRAP: begin
@@ -226,6 +267,7 @@ module instr_decode_unit (
         except = 1'b1;
         out = IDDEFAULT;
       end
+      
       default: begin
         except = 1'b1;
         out = IDDEFAULT;

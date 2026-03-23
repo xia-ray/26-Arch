@@ -23,13 +23,25 @@ typedef enum u3 {
   ARITH_DIV,
   ARITH_REM
 } arith_op_t;
+typedef enum u3 {
+    BR_NONE,
+    BR_JUMP,
+    BR_BEQ,
+    BR_BNE,
+    BR_BLT,
+    BR_BGE,
+    BR_BLTU,
+    BR_BGEU
+} br_op_t;
 typedef struct packed {
   arith_op_t op;
   logic wd, sgn;
 } alu_op_t;
 typedef struct packed {
   logic use_imm;
+  logic use_pc;
   alu_op_t alu_op;
+  br_op_t br_op;
 } ex_op_t;
 /* LS */
 typedef enum u2 {
@@ -88,6 +100,7 @@ typedef struct packed {
   instr_t instr;
   addr_t pc;
   logic trap;
+  logic skip;
 } ex_out_t;
 typedef ex_out_t ls_in_t;
 /**
@@ -101,6 +114,7 @@ typedef struct packed {
   addr_t pc;
   instr_t instr;
   logic trap;
+  logic skip;
 } ls_out_t;
 typedef ls_out_t wb_in_t;
 /**
@@ -114,6 +128,7 @@ typedef struct packed {
   logic wen;
   u8 wdest;
   word_t wdata;
+  logic skip;
 } wb_out_t;
 typedef wb_out_t cmt_in_t;
 
@@ -134,6 +149,12 @@ typedef struct packed {
   logic overwrite;
   word_t data;
 } fwd_t;
+/* Branch Request */
+typedef struct packed {
+  addr_t dst;
+  word_t rdata1, rdata2;
+  br_op_t op;
+} br_req_t;
 
 /* Defaults for Flushing */
 localparam if_out_t IFDEFAULT = '{
@@ -146,11 +167,13 @@ localparam id_out_t IDDEFAULT = '{
   imm:        '0,
   ex_op:      '{
     use_imm:  '0,
+    use_pc:   '0,
     alu_op:   '{
       op:     ARITH_ADD,
       wd:     '0,
       sgn:    '0
-    }
+    },
+    br_op:    BR_NONE
   },
   ls_op:      '{
     ls_type:  LS_NONE,
@@ -178,7 +201,8 @@ localparam ex_out_t EXDEFAULT = '{
   },
   instr:      NOP,
   pc:         '0,
-  trap:       '0
+  trap:       '0,
+  skip:       '1
 };
 localparam ls_out_t LSDEFAULT = '{
   wb_data:    '0,
@@ -187,7 +211,8 @@ localparam ls_out_t LSDEFAULT = '{
   },
   instr:      NOP,
   pc:         '0,
-  trap:       '0
+  trap:       '0,
+  skip:       '1
 };
 localparam wb_out_t WBDEFAULT = '{
   pc:     '0,
@@ -195,7 +220,8 @@ localparam wb_out_t WBDEFAULT = '{
   trap:   '0,
   wen:    '0,
   wdest:  '0,
-  wdata:  '0
+  wdata:  '0,
+  skip:   '1
 };
 
 /**

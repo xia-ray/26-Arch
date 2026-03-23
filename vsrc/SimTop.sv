@@ -13,9 +13,10 @@
 `include "src/alu.sv"
 `include "src/multiplication_unit.sv"
 `include "src/division_unit.sv"
-`include "src/forward_unit.sv"
 `include "src/load_store_unit.sv"
 `include "src/write_back_unit.sv"
+`include "src/forward_unit.sv"
+`include "src/branch_unit.sv"
 
 `include "util/IBusToCBus.sv"
 `include "util/DBusToCBus.sv"

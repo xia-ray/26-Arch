@@ -93,6 +93,7 @@ always_comb begin : res_driver
   out.pc = in.pc;
   out.instr = in.instr;
   out.trap = in.trap;
+  out.skip = in.skip;
 
   /* Wait for Memory */
   case (in.ls_op.ls_type)

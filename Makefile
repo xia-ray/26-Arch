@@ -46,6 +46,9 @@ test-lab1-extra: sim
 test-lab2: sim
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/lab2/lab2-test.bin $(VOPT) || true
 
+test-branch: sim
+	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/branch-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 

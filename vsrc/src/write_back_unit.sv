@@ -33,6 +33,7 @@ always_comb begin: output_driver
   out.pc = in.pc;
   out.instr = in.instr;
   out.trap = in.trap;
+  out.skip = in.skip;
   out.wen = in.wb_op.rd != '0;
   out.wdest = {3'b0, in.wb_op.rd};
   out.wdata = in.wb_data;

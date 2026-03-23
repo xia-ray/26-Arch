@@ -12,7 +12,9 @@ import core_common::*;
 module data_resolve_unit(
   /* Input */
   input creg_addr_t rs1, rs2,
+  input word_t pc,
   input word_t imm,
+  input logic use_pc,
   input logic use_imm,
   /* Register File Read Bus */
   output rrbus_req_t rbus_req,
@@ -41,7 +43,7 @@ always_comb begin: fwd_logic
 end
 
 always_comb begin: resolve_logic
-  data1 = rdata1;
+  data1 = use_pc ? pc : rdata1;
   data2 = use_imm ? imm : rdata2;
 end
 
