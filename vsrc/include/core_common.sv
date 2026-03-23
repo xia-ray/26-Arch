@@ -13,7 +13,7 @@ typedef u32 instr_t;
 parameter instr_t NOP = 32'h00000013;
 
 /* EX */
-typedef enum u3 {
+typedef enum u4 {
   ARITH_ADD,
   ARITH_SUB,
   ARITH_XOR,
@@ -21,17 +21,20 @@ typedef enum u3 {
   ARITH_AND,
   ARITH_MUL,
   ARITH_DIV,
-  ARITH_REM
+  ARITH_REM,
+  ARITH_LT,
+  ARITH_SL,
+  ARITH_SR
 } arith_op_t;
 typedef enum u3 {
-    BR_NONE,
-    BR_JUMP,
-    BR_BEQ,
-    BR_BNE,
-    BR_BLT,
-    BR_BGE,
-    BR_BLTU,
-    BR_BGEU
+  BR_NONE,
+  BR_JUMP,
+  BR_BEQ,
+  BR_BNE,
+  BR_BLT,
+  BR_BGE,
+  BR_BLTU,
+  BR_BGEU
 } br_op_t;
 typedef struct packed {
   arith_op_t op;
@@ -189,7 +192,7 @@ localparam id_out_t IDDEFAULT = '{
 };
 localparam ex_out_t EXDEFAULT = '{
   ls_addr:    '0,
-  ls_data:      '0,
+  ls_data:    '0,
   ls_op:      '{
     ls_type:  LS_NONE,
     size:     MSIZE1,

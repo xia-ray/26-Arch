@@ -33,19 +33,12 @@ classes: {
       animated: true
     }
   }
-  special unit new: {
-    shape: hexagon
-    style: {
-      fill: plum
-      stroke: purple
-      stroke-width: 6
-      animated: true
-    }
-  }
   stall edge: {
     style: {
       stroke: red
     }
+    source-arrowhead: 1
+    target-arrowhead: 0
   }
   edge new: {
     style: {
@@ -60,6 +53,15 @@ classes: {
       fill: palegreen
     }
   }
+  special unit new: {
+    shape: hexagon
+    style: {
+      fill: plum
+      stroke: purple
+      stroke-width: 6
+      animated: true
+    }
+  }
 }
 
 vars: {
@@ -71,17 +73,15 @@ vars: {
       class: unit
     }
     Changed Unit: {
-      class: unit
+      class: unit new
     }
     Changed Unit -> Register: Changed Edge {
-      class: edge
+      class: edge new
     }
   }
 }
 
 External: {
-  clk.class: extern
-  rst.class: extern
   ibus.class: extern
   dbus.class: extern
 }
@@ -103,7 +103,7 @@ Core: {
     ID_EX: {
       label: ID EX Register
       class: reg
-      EX Data.class: Data
+      EX Data.class: data
       EX Operation
       LS Operation
       WB Operation
@@ -112,16 +112,16 @@ Core: {
     EX_LS: {
       label: EX LS Register
       class: reg
-      LS Data.class: Data
-      LS OPeration
-      WB Data.class: Data
+      LS Data.class: data
+      LS Operation
+      WB Data.class: data
       WB Operation
       Commit Info
     }
     LS_WB: {
       label: LS WB Register
       class: reg
-      WB Data.class: Data
+      WB Data.class: data
       WB Operation
       Commit Info
     }
@@ -130,73 +130,64 @@ Core: {
       class: reg
       Commit Info
     }
-    IFU: {
-      class: unit
-    }
+    
+    IFU: { class: unit }
     IDU.class: unit
+    
     EXU: {
       class: unit
-      DRU: {
-        label: Data Resolve Unit
-      }
-      ALU: {
-      }
-      MU: {
-        label: Multiplication Unit
-        shape: step
-      }
-      DU: {
-        label: Division Unit
-        shape: step
-      }
-      DRU -> ALU: "data1 & data2"
+      DRU: { label: Data Resolve Unit }
+      ALU: { class: unit new }
+      MU: { label: Multiplication Unit; shape: step }
+      DU: { label: Division Unit; shape: step }
+      
+      DRU -> ALU: data1 & data2
       ALU <-> MU
       ALU <-> DU
     }
-    LSU: {
-      class: unit
-    }
+    
+    LSU: { class: unit }
     WBU.class: unit
+    
     IFU -> IF_ID
     IF_ID -> IDU -> ID_EX
     ID_EX -> EXU
     EXU -> EX_LS
-    ID_EX -> EX_LS
     EX_LS -> LSU -> LS_WB
     LS_WB -> WBU -> WB_CMT
-
   }
-  Pipeline.EXU -> Pipeline.ID_EX: {class: stall edge}
-  Pipeline.EXU -> Pipeline.IF_ID: {class: stall edge}
-  Pipeline.EXU -> PC: {class: stall edge}
-  Pipeline.LSU -> Pipeline.ID_EX: {class: edge}
-  Pipeline.LSU -> Pipeline.IF_ID: {class: edge}
-  Pipeline.LSU -> Pipeline.EX_LS: {class: edge}
-  Pipeline.LSU -> PC: {class: edge}
+
   FWD.class: special unit
-  BU.class: special unit new
-  Pipeline.EXU -> BU: {class: edge new}
-  BU -> Pipeline.IFU: {class: edge new}
+  BU: {
+    label: Branch Unit
+    class: special unit new
+  }
+
+  # Branch Unit Routing
+  Pipeline.EXU.DRU -> BU: { label: eval; class: edge new }
+  BU -> Pipeline.ID_EX: { label: flush; class: edge new }
+  BU -> Pipeline.IF_ID: { label: flush; class: edge new }
+  BU -> PC: { label: target hijack; class: edge new }
+
+  # Memory Stalls (Reversed Declaration for Layout)
+  Pipeline.ID_EX -> Pipeline.LSU: { class: stall edge }
+  Pipeline.IF_ID -> Pipeline.LSU: { class: stall edge }
+  Pipeline.EX_LS -> Pipeline.LSU: { class: stall edge }
+  PC -> Pipeline.LSU: { class: stall edge }
 
   pc <-> Pipeline.IFU
   Pipeline.EXU.DRU <- RF: Read
   RF <- Pipeline.WBU: Write
+  
   Pipeline.ID_EX -> FWD
   Pipeline.EX_LS -> FWD
   Pipeline.LS_WB -> FWD
+  
+  # Forwarding Stalls (Reversed Declaration for Layout)
   FWD -> Pipeline.EXU.DRU
-  FWD -> PC: {
-    label: stall
-    class: edge
-  }
-  FWD -> Pipeline.IF_ID: {
-    label: stall
-    class: edge
-  }
-  FWD -> Pipeline.ID_EX: {
-    label: stall
-    class: edge
-  }
+  PC -> FWD: { label: stall; class: stall edge }
+  Pipeline.IF_ID -> FWD: { label: stall; class: stall edge }
+  Pipeline.ID_EX -> FWD: { label: stall; class: stall edge }
 }
 
 Test Suite: {
@@ -205,20 +196,8 @@ Test Suite: {
   Trap
 }
 
-External.rst -> Core.pc
-External.ibus -> Core.Pipeline.EXU.DRU
-External.dbus -> Core.Pipeline.LSU: {
-  class: edge
-}
-External.clk -> Core.PC
-External.clk -> Core.RF
-External.clk -> Core.Pipeline.IF_ID
-External.clk -> Core.Pipeline.ID_EX
-External.clk -> Core.Pipeline.EX_LS
-External.clk -> Core.Pipeline.LS_WB
-External.clk -> Core.Pipeline.WB_CMT
-External.clk -> Core.Pipeline.EXU.MU
-External.clk -> Core.Pipeline.EXU.DU
+External.ibus -> Core.Pipeline.IFU
+External.dbus -> Core.Pipeline.LSU
 Core.Pipeline.WB_CMT -> Test Suite.Commit
 Core.RF -> Test Suite.Registers
 Core.Pipeline.WB_CMT -> Test Suite.Trap

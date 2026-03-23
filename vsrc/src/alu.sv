@@ -91,6 +91,23 @@ always_comb begin: alu_logic
         done = 1'b0;
       end
     end
+    ARITH_LT: begin
+      if (op.sgn) res = {63'b0, $signed(op1) < $signed(op2)};
+      else res = {63'b0, op1 < op2};
+    end
+    ARITH_SL: begin
+      if (op.wd) res = op1 << op2[4:0];
+      else res = op1 << op2[5:0];
+    end
+    ARITH_SR: begin
+      if (op.sgn) begin
+        if (op.wd) res = $signed(op1) >>> op2[4:0];
+        else res = $signed(op1) >>> op2[5:0];
+      end else begin
+        if (op.wd) res = op1 >> op2[4:0];
+        else res = op1 >> op2[5:0];
+      end
+    end
     default: begin
       $fatal(1, "Unrecongnized alu operation: %d.", op.op);
       res = 64'b0;
