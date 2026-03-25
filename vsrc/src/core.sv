@@ -224,17 +224,17 @@ always_ff @(posedge clk) begin
   cycleCnt <= cycleCnt + 1;
   if (wb_cmt_out.pc != '0) begin
     instrCnt <= instrCnt + 1;
-    if (wb_cmt_e) begin
-      $info("Instruction: %x at pc: %x finised with error.",
-            wb_cmt_out.instr,
-            wb_cmt_out.pc
-      );
-    end else begin
-      $info("Instruction: %x at pc: %x finised.",
-            wb_cmt_out.instr,
-            wb_cmt_out.pc
-      );
-    end
+    //if (wb_cmt_e) begin
+    //  $info("Instruction: %x at pc: %x finised with error.",
+    //        wb_cmt_out.instr,
+    //        wb_cmt_out.pc
+    //  );
+    //end else begin
+    //  $info("Instruction: %x at pc: %x finised.",
+    //        wb_cmt_out.instr,
+    //        wb_cmt_out.pc
+    //  );
+    //end
   end
 end
 DifftestInstrCommit DifftestInstrCommit (

@@ -24,17 +24,17 @@
   columns: 4,
   table.header(
     [Archtecture],
-    [IPC (Lab?)],
+    [IPC \ (Lab3 / Lab3-Extra)],
     [Critical Path Delay (ns)],
     [Estimated Freq (MHz)]
   ),
-  [Pipeline\ (with Mul & Div)], [], [13.759], [],
+  [Pipeline], [0.407 / 0.166], [13.759], [72.6],
 )
 
 = 项目总览与核心设计理念
 
 #figure(
-  image("pipeline.svg"),
+  image(height: 90%, "pipeline.svg"),
   caption: [流水线 CPU 架构总览图]
 )
 
