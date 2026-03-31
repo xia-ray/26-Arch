@@ -14,11 +14,13 @@ parameter instr_t NOP = 32'h00000013;
 
 /* EX */
 typedef enum u4 {
+  ARITH_SRC1, // pass operand1
   ARITH_ADD,
   ARITH_SUB,
   ARITH_XOR,
   ARITH_OR,
   ARITH_AND,
+  ARITH_NAND,
   ARITH_MUL,
   ARITH_DIV,
   ARITH_REM,
@@ -26,23 +28,15 @@ typedef enum u4 {
   ARITH_SL,
   ARITH_SR
 } arith_op_t;
-typedef enum u3 {
-  BR_NONE,
-  BR_JUMP,
-  BR_BEQ,
-  BR_BNE,
-  BR_BLT,
-  BR_BGE,
-  BR_BLTU,
-  BR_BGEU
-} br_op_t;
 typedef struct packed {
   arith_op_t op;
   logic wd, sgn;
 } alu_op_t;
 typedef struct packed {
+  /* For Data Resolution */
   logic use_imm;
   logic use_pc;
+  logic use_csr;
   alu_op_t alu_op;
   br_op_t br_op;
 } ex_op_t;
@@ -57,9 +51,25 @@ typedef struct packed {
   msize_t size;
   logic sgn;
 } ls_op_t;
+/* WB */
 typedef struct packed {
   creg_addr_t rd;
+  logic wcsr;
+  csr_addr_t csrd;
 } wb_op_t;
+/* BR */
+typedef enum u3 {
+  BR_NONE,
+  BR_JUMP,
+  BR_BEQ,
+  BR_BNE,
+  BR_BLT,
+  BR_BGE,
+  BR_BLTU,
+  BR_BGEU
+} br_op_t;
+/* CSR */
+typedef logic[11:0] csr_addr_t;
 
 /* Inter-Pipline Registers */
 /**
@@ -75,7 +85,8 @@ typedef if_out_t id_in_t;
  */
 typedef struct packed {
   /* For EXU */
-  creg_addr_t rs1, rs2; // data
+  creg_addr_t rs1; // data
+  csr_addr_t rs2; // data
   word_t imm; // data
   ex_op_t ex_op; // policy
   /* For LSU */
@@ -97,7 +108,7 @@ typedef struct packed {
   word_t ls_data; // data
   ls_op_t ls_op; // policy
   /* For WBU */
-  word_t wb_data; // data
+  word_t wb_data_rf, wb_data_csr; // data
   wb_op_t wb_op; // policy
   /* For Test Suite */
   instr_t instr;
@@ -111,7 +122,7 @@ typedef ex_out_t ls_in_t;
  */
 typedef struct packed {
   /* For WBU */
-  word_t wb_data; // data
+  word_t wb_data_rf, wb_data_csr; // data
   wb_op_t wb_op; // policy
   /* For Test Suite */
   addr_t pc;
@@ -158,6 +169,18 @@ typedef struct packed {
   word_t rdata1, rdata2;
   br_op_t op;
 } br_req_t;
+/* CSR File Bus */
+typedef struct packed {
+  csr_addr_t addr;
+} csrrbus_req_t;
+typedef struct packed {
+  word_t data;
+} csrrbus_resp_t;
+typedef struct packed {
+  logic en;
+  word_t data;
+  csr_addr_t addr;
+} csrwbus_req_t;
 
 /* Defaults for Flushing */
 localparam if_out_t IFDEFAULT = '{
@@ -171,6 +194,7 @@ localparam id_out_t IDDEFAULT = '{
   ex_op:      '{
     use_imm:  '0,
     use_pc:   '0,
+    use_csr:  '0,
     alu_op:   '{
       op:     ARITH_ADD,
       wd:     '0,
@@ -184,7 +208,9 @@ localparam id_out_t IDDEFAULT = '{
     sgn:      0
   },
   wb_op:      '{
-    rd:       '0
+    rd:       '0,
+    wcsr:     '0,
+    csrd:     '0
   },
   instr:      NOP,
   pc:         '0,
@@ -196,11 +222,14 @@ localparam ex_out_t EXDEFAULT = '{
   ls_op:      '{
     ls_type:  LS_NONE,
     size:     MSIZE1,
-    sgn:      0
+    sgn:      '0
   },
-  wb_data:    '0,
+  wb_data_rf: '0,
+  wb_data_csr:'0,
   wb_op:      '{
-    rd:       '0
+    rd:       '0,
+    wcsr:     '0,
+    csrd:     '0
   },
   instr:      NOP,
   pc:         '0,
@@ -208,9 +237,12 @@ localparam ex_out_t EXDEFAULT = '{
   skip:       '1
 };
 localparam ls_out_t LSDEFAULT = '{
-  wb_data:    '0,
+  wb_data_rf: '0,
+  wb_data_csr:'0,
   wb_op:      '{
-    rd:       '0
+    rd:       '0,
+    wcsr:     '0,
+    csrd:     '0
   },
   instr:      NOP,
   pc:         '0,

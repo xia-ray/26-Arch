@@ -1,0 +1,104 @@
+`ifndef __CSR_FILE_SV
+`define __CSR_FILE_SV
+
+`ifdef VERILATOR
+`include "include/common.sv"
+`include "include/core_common.sv"
+`endif
+
+import common::*;
+import core_common::*;
+
+typedef enum csr_addr_t {
+  CSR_MSCRATCH  = 12'h340, // R & W
+  CSR_MHARTID   = 12'hF14, // R
+  CSR_MCYCLE    = 12'hB00, // R (from outside) & increment every cycle
+  CSR_MEPC      = 12'h341, // R & mepc[1:0] = '0
+  CSR_MCAUSE    = 12'h342, // R & W
+  CSR_MTVAL     = 12'h343, // R & W
+  CSR_MSTATUS   = 12'h300, // R & W & only implement bits 3, 7, 12:11
+  CSR_MTVEC     = 12'h305, // R & W & mtvec[0] -> direct / vectored
+  CSR_MIE       = 12'h304, // R & W
+  CSR_MIP       = 12'h344, // R & W?
+  CSR_SATP      = 12'h180  // R & W & satp[63:60] for MMU mode
+} csr_reg;
+
+module csr_file (
+  input logic clk, rst,
+  /* Read (Combinational) */
+  input csrrbus_req_t rbus_req,
+  output csrrbus_resp_t rbus_resp,
+  /* Write (Synchronized) */
+  input csrwbus_req_t wbus_req
+);
+
+/* Registers */
+word_t mscratch;
+word_t mhartid;
+word_t mcycle;
+logic[62:0] mepc; // [0] = 0
+word_t mtval;
+logic mstatus_3, mstatus_7; u2 mstatus_12_11;
+word_t mtvec;
+word_t mie;
+word_t mip;
+word_t satp;
+
+always_comb begin: rbus_driver
+  case (rbus_req.addr)
+    CSR_MSCRATCH: rbus_resp = mscratch;
+    CSR_MHARTID:  rbus_resp = mhartid;
+    CSR_MCYCLE:   rbus_resp = mcycle;
+    CSR_MEPC:     rbus_resp = {mepc, 1'b0};
+    CSR_MTVAL:    rbus_resp = mtval;
+    CSR_MSTATUS:  rbus_resp = {51'b0, mstatus_12_11, 3'b0, mstatus_7, 3'b0,
+                               mstatus_3, 3'b0};
+    CSR_MTVEC:    rbus_resp = mtvec;
+    CSR_MIE:      rbus_resp = mie;
+    CSR_MIP:      rbus_resp = mip;
+    CSR_SATP:     rbus_resp = satp;
+    default:      rbus_resp.data = '0;
+  endcase
+end
+
+always_ff @(posedge clk) begin: wbus_driver
+  /* Reset */
+  if (rst) begin
+    mcycle    <= 64'b0;
+    mscratch  <= 64'b0;
+    mepc      <= 63'b0;
+    mtval     <= 64'b0;
+    mstatus_3 <= 1'b0;
+    mstatus_7 <= 1'b0;
+    mstatus_12_11 <= 2'b00;
+    mtvec     <= 64'b0;
+    mie       <= 64'b0;
+    mip       <= 64'b0;
+    satp      <= 64'b0;
+  end else begin
+    /* Update mcycle. */
+    mcycle <= mcycle + 64'd1;
+    /* Write to register. */
+    if (wbus_req.en) begin
+      case (wbus_req.addr)
+        CSR_MSCRATCH: mscratch <= wbus_req.data;
+        CSR_MEPC:     mepc <= wbus_req.data[62:0];
+        CSR_MTVAL:    mtval <= wbus_req.data;
+        CSR_MTVEC:    mtvec <= wbus_req.data;
+        CSR_MIE:      mie <= wbus_req.data;
+        CSR_MIP:      mip <= wbus_req.data;
+        CSR_SATP:     satp <= wbus_req.data;
+        CSR_MSTATUS: begin
+          mstatus_3     <= wbus_req.data[3];
+          mstatus_7     <= wbus_req.data[7];
+          mstatus_12_11 <= wbus_req.data[12:11];
+        end
+        default: ; 
+      endcase
+    end
+  end
+end
+
+endmodule
+
+`endif

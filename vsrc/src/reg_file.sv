@@ -10,7 +10,7 @@ import common::*;
 import core_common::*;
 
 module reg_file (
-  input logic clk,
+  input logic clk, rst, // rst doesn't do anything
   /* Read (Instant) */
   input rrbus_req_t rbus_req,
   output rrbus_resp_t rbus_resp,

@@ -33,17 +33,29 @@ pc pc_inst (
     .rst    (reset),
     .curr_pc(curr_pc),
     .next_pc(next_pc),
-    .stall  (ex_stall | ls_stall | fwd_stall)
+    .stall  (ex_stall | ls_stall | hdu_stall)
 );
 /* Register File */
 rrbus_req_t  rf_rbus_req;
 rrbus_resp_t rf_rbus_resp;
 rwbus_req_t  rf_wbus_req;
 reg_file rf_inst (
-    .clk     (clk),
-    .rbus_req(rf_rbus_req),
-    .rbus_resp(rf_rbus_resp),
-    .wbus_req(rf_wbus_req)
+  .clk     (clk),
+  .rst     (rst),
+  .rbus_req(rf_rbus_req),
+  .rbus_resp(rf_rbus_resp),
+  .wbus_req(rf_wbus_req)
+);
+/* CSR File */
+csrrbus_req_t csrrbus_req;
+csrrbus_resp_t csrrbus_resp;
+csrwbus_req_t csrwbus_req;
+csr_file csr_inst (
+  .clk      (clk),
+  .rst      (rst),
+  .rbus_req (csrrbus_req),
+  .rbus_resp(csrrbus_resp),
+  .wbus_req (csrwbus_req)
 );
 /* IFU */
 if_out_t if_out;
@@ -69,7 +81,7 @@ pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
     .flush (br),
-    .stall (ex_stall | ls_stall | fwd_stall),
+    .stall (ex_stall | ls_stall | hdu_stall),
     .din   (if_out),
     .ein   (if_except),
     .dout  (if_id_out),
@@ -90,7 +102,7 @@ pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(br),
-    .stall(ex_stall | ls_stall | fwd_stall),
+    .stall(ex_stall | ls_stall | hdu_stall),
     .din  (id_out),
     .ein  (if_id_e | id_except),
     .dout (id_ex_out),
@@ -102,24 +114,27 @@ ex_out_t ex_out;
 logic ex_except;
 logic ex_stall;
 execution_unit exu_inst (
-    /* Clock */
-    .clk        (clk),
-    .rst        (reset),
-    /* Input */
-    .in         (id_ex_out),
-    /* Read Register File */
-    .rbus_req   (rf_rbus_req),
-    .rbus_resp  (rf_rbus_resp),
-    /* Receive Forwarding */
-    .fwd1       (fwd1),
-    .fwd2       (fwd2),
-    /* Signal Stall */
-    .stall      (ex_stall),
-    /* Branch Request */
-    .br_req     (br_req),
-    /* Output */
-    .out        (ex_out),
-    .except     (ex_except)
+  /* Clock */
+  .clk        (clk),
+  .rst        (reset),
+  /* Input */
+  .in         (id_ex_out),
+  /* Read Register File */
+  .rbus_req   (rf_rbus_req),
+  .rbus_resp  (rf_rbus_resp),
+  /* Read CSR File */
+  .csrbus_req (csrrbus_req),
+  .csrbus_resp(csrrbus_resp),
+  /* Receive Forwarding */
+  .fwd1       (fwd1),
+  .fwd2       (fwd2),
+  /* Signal Stall */
+  .stall      (ex_stall),
+  /* Branch Request */
+  .br_req     (br_req),
+  /* Output */
+  .out        (ex_out),
+  .except     (ex_except)
 );
 /* EX-LS Register */
 ex_out_t ex_ls_out;
@@ -127,7 +142,7 @@ logic ex_ls_e;
 pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(fwd_stall & !ls_stall),
+    .flush(hdu_stall & !ls_stall),
     .stall(ls_stall),
     .din  (ex_out),
     .ein  (id_ex_e | ex_except),
@@ -163,10 +178,11 @@ pipeline_register #(ls_out_t, LSDEFAULT) ls_wb_reg (
 wb_out_t wb_out;
 logic wb_except;
 write_back_unit wbu_inst (
-  .in       (ls_wb_out),
-  .rwbus_req(rf_wbus_req),
-  .out      (wb_out),
-  .except   (wb_except)
+  .in         (ls_wb_out),
+  .rwbus_req  (rf_wbus_req),
+  .csrwbus_req(csrwbus_req),
+  .out        (wb_out),
+  .except     (wb_except)
 );
 /* WB-CMT Register */
 wb_out_t wb_cmt_out;
@@ -183,15 +199,22 @@ pipeline_register #(wb_out_t, WBDEFAULT) wb_cmt_reg (
 );
 
 /* FU */
-logic fwd_stall;
 fwd_t fwd1, fwd2;
 forward_unit fu_inst (
   .ex_in(id_ex_out),
   .ls_in(ex_ls_out),
   .wb_in(ls_wb_out),
-  .stall(fwd_stall),
   .fwd1(fwd1),
   .fwd2(fwd2)
+);
+
+/* HDU */
+logic hdu_stall;
+hazard_detection_unit hdu_inst (
+  .ex_in(id_ex_out),
+  .ls_in(ex_ls_out),
+  .wb_in(ls_wb_out),
+  .stall(hdu_stall)
 );
 
 /* BU */

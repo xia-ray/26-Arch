@@ -88,7 +88,8 @@ always_comb begin : res_driver
   stall = 1'b0;
   except = 1'b0;
   /* Pass from in. */
-  out.wb_data = in.wb_data;
+  out.wb_data_rf = in.wb_data_rf;
+  out.wb_data_csr = in.wb_data_csr;
   out.wb_op = in.wb_op;
   out.pc = in.pc;
   out.instr = in.instr;
@@ -99,7 +100,7 @@ always_comb begin : res_driver
   case (in.ls_op.ls_type)
     LS_LOAD: begin
       if (done) begin
-        out.wb_data = ldata;
+        out.wb_data_rf = ldata;
       end else begin
         stall = 1'b1;
         out = LSDEFAULT;

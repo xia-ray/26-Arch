@@ -17,6 +17,9 @@ module execution_unit (
   /* Register File Read */
   output rrbus_req_t rbus_req,
   input rrbus_resp_t rbus_resp,
+  /* CSR File Read */
+  output csrrbus_req_t csrbus_req,
+  input csrrbus_resp_t csrbus_resp,
   /* Forwarding */
   input fwd_t fwd1, fwd2,
   /* Stall */
@@ -29,7 +32,7 @@ module execution_unit (
 );
 
 word_t data1, data2;
-word_t rdata1, rdata2;
+word_t rdata1, rdata2, csrdata;
 data_resolve_unit dru_inst(
   .rs1(in.rs1),
   .rs2(in.rs2),
@@ -37,14 +40,18 @@ data_resolve_unit dru_inst(
   .imm(in.imm),
   .use_pc(in.ex_op.use_pc),
   .use_imm(in.ex_op.use_imm),
+  .use_csr(in.ex_op.use_csr),
   .rbus_req(rbus_req),
   .rbus_resp(rbus_resp),
+  .csrbus_req(csrbus_req),
+  .csrbus_resp(csrbus_resp),
   .fwd1(fwd1),
   .fwd2(fwd2),
   .data1(data1),
   .data2(data2),
   .rdata1(rdata1),
-  .rdata2(rdata2)
+  .rdata2(rdata2),
+  .csrdata(csrdata)
 );
 
 word_t op1, op2;
@@ -126,11 +133,12 @@ always_comb begin : output_driver
 
     /* Results */
     out.ls_addr = alu_res;
-    out.wb_data = alu_res;
+    out.wb_data_rf = in.ex_op.use_csr ? csrdata : alu_res;
+    out.wb_data_csr = alu_res;
     out.ls_data = rdata2;
-    out.skip    = (in.ls_op.ls_type != LS_NONE) && (alu_res[31] == 0);
+    out.skip = (in.ls_op.ls_type != LS_NONE) && (alu_res[31] == 0);
     if (in.ex_op.br_op == BR_JUMP)
-        out.wb_data = in.pc + 4;
+        out.wb_data_rf = in.pc + 4;
   end
 end
 

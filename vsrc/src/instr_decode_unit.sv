@@ -97,7 +97,7 @@ always_comb begin : output_driver
   out.instr = in.instr;
   out.trap = (itype == INSTR_TRAP);
   out.rs1 = rs1;
-  out.rs2 = rs2;
+  out.rs2[4:0] = rs2;
   out.imm = imm;
 
   /* Default EX OP */
@@ -182,6 +182,29 @@ always_comb begin : output_driver
             out.ls_op.sgn = 1'b0;
           end
           default: except = 1'b1;
+        endcase
+      end else if (opcode == 7'b1110011) begin
+        out.wb_op.csrd = in.instr[31:20]; 
+        out.rs2 = in.instr[31:20]; // csr address
+        out.ex_op.use_csr = 1'b1;
+        /* Immediate / Register */
+        if (funct3[2]) begin // imm
+          out.ex_op.use_imm = 1'b1;
+          out.imm = {59'b0, rs1}; // zero extend
+          out.rs1 = '0;           // no reg file read
+        end else begin // reg
+          out.ex_op.use_imm = 1'b0;
+        end
+
+        /* If it is an RS or RC instruction, and rs1/zimm is 0,
+          DO NOT write to the CSR. */
+        out.wb_op.wcsr = (funct3[1:0] == 2'b01) ? 1'b1 : (rs1 != 5'b0);
+
+        case (funct3[1:0])
+          2'b01: out.ex_op.alu_op.op = ARITH_SRC1; // RW: Pass data1 through
+          2'b10: out.ex_op.alu_op.op = ARITH_OR;   // RS: data2 | data1
+          2'b11: out.ex_op.alu_op.op = ARITH_NAND; // RC: data2 & ~data1
+          default: except = 1'b1; // ecall/ebreak/mret will go here later
         endcase
       end else begin // Standard I-Type Arithmetic (addi, etc.)
         out.ex_op.alu_op.wd = (opcode == 7'b0011011); // Set 'word' flag

@@ -8,6 +8,7 @@
 `include "src/pipeline_reg.sv"
 `include "src/instr_decode_unit.sv"
 `include "src/reg_file.sv"
+`include "src/csr_file.sv"
 `include "src/execution_unit.sv"
 `include "src/data_resolve_unit.sv"
 `include "src/alu.sv"
@@ -15,6 +16,7 @@
 `include "src/division_unit.sv"
 `include "src/load_store_unit.sv"
 `include "src/write_back_unit.sv"
+`include "src/hazard_detection_unit.sv"
 `include "src/forward_unit.sv"
 `include "src/branch_unit.sv"
 
