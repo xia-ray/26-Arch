@@ -135,14 +135,15 @@ endcase
 本架构在仿真环境下的核心性能指标如下：
 
 #table(
-  columns: 4,
-  table.header(
-    [Archtecture],
-    [IPC \ (Lab3 / Lab3-Extra)],
-    [Critical Path Delay (ns)],
-    [Estimated Freq (MHz)]
-  ),
-  [Pipeline], [0.407 / 0.166], [13.759], [72.6],
+  columns: 2,
+  [*Architecture*], [Pipeline],
+  [*IPC (Lab1)*], [0.500],
+  [*IPC (Lab1-Extra)*], [0.038],
+  [*IPC (Lab2)*], [0.415],
+  [*IPC (Lab3)*], [0.407],
+  [*IPC (Lab3-Extra)*], [0.166],
+  [*Critical Path Delay(ns)*], [13.759],
+  [*Estimated Frequency(MHz)*], [72.6],
 )
 
 = 项目总览与核心设计理念
