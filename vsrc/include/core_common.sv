@@ -20,7 +20,7 @@ typedef enum u4 {
   ARITH_XOR,
   ARITH_OR,
   ARITH_AND,
-  ARITH_NAND,
+  ARITH_ANDN,
   ARITH_MUL,
   ARITH_DIV,
   ARITH_REM,

@@ -49,7 +49,8 @@ always_comb begin: helper_info
     7'b0000011, // Loads
     7'b0010011, // Arith I
     7'b0011011, // Arith I (Word)
-    7'b1100111: begin // JALR
+    7'b1100111, // JALR
+    7'b1110011: begin // SYSTEM
       itype = INSTR_I;
       imm = {{52{in.instr[31]}}, in.instr[31:20]};
     end
@@ -103,6 +104,7 @@ always_comb begin : output_driver
   /* Default EX OP */
   out.ex_op.use_imm = 1'b0;
   out.ex_op.use_pc  = 1'b0;
+  out.ex_op.use_csr = 1'b0;
   out.ex_op.br_op   = BR_NONE;
   out.ex_op.alu_op.op = ARITH_ADD;
   out.ex_op.alu_op.wd = 1'b0;
@@ -115,6 +117,8 @@ always_comb begin : output_driver
 
   /* Default WB OP */
   out.wb_op.rd = rd;
+  out.wb_op.wcsr = 1'b0;
+  out.wb_op.csrd = '0;
 
   case (itype)
     INSTR_U: begin 
@@ -203,7 +207,7 @@ always_comb begin : output_driver
         case (funct3[1:0])
           2'b01: out.ex_op.alu_op.op = ARITH_SRC1; // RW: Pass data1 through
           2'b10: out.ex_op.alu_op.op = ARITH_OR;   // RS: data2 | data1
-          2'b11: out.ex_op.alu_op.op = ARITH_NAND; // RC: data2 & ~data1
+          2'b11: out.ex_op.alu_op.op = ARITH_ANDN; // RC: data2 & ~data1
           default: except = 1'b1; // ecall/ebreak/mret will go here later
         endcase
       end else begin // Standard I-Type Arithmetic (addi, etc.)

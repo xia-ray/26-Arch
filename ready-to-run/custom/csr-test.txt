@@ -1,0 +1,26 @@
+
+csr-test.elf:     file format elf64-littleriscv
+
+
+Disassembly of section .text:
+
+0000000080000000 <_start>:
+    80000000:	000380b7          	lui	ra,0x38
+    80000004:	ab70809b          	addiw	ra,ra,-1353 # 37ab7 <_start-0x7ffc8549>
+    80000008:	00e09093          	slli	ra,ra,0xe
+    8000000c:	eef08093          	addi	ra,ra,-273
+    80000010:	34009173          	csrrw	sp,mscratch,ra
+    80000014:	340fd1f3          	csrrwi	gp,mscratch,31
+    80000018:	00002237          	lui	tp,0x2
+    8000001c:	8082021b          	addiw	tp,tp,-2040 # 1808 <_start-0x7fffe7f8>
+    80000020:	30021073          	csrw	mstatus,tp
+    80000024:	000022b7          	lui	t0,0x2
+    80000028:	8002829b          	addiw	t0,t0,-2048 # 1800 <_start-0x7fffe800>
+    8000002c:	3002b373          	csrrc	t1,mstatus,t0
+    80000030:	300263f3          	csrrsi	t2,mstatus,4
+    80000034:	30002473          	csrr	s0,mstatus
+    80000038:	10000593          	li	a1,256
+    8000003c:	34159073          	csrw	mepc,a1
+    80000040:	34102673          	csrr	a2,mepc
+    80000044:	00000513          	li	a0,0
+    80000048:	0000006b          	.word	0x0000006b

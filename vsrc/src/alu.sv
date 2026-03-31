@@ -53,7 +53,7 @@ always_comb begin: alu_logic
     ARITH_XOR:  res = op1 ^ op2;
     ARITH_OR:   res = op1 | op2;
     ARITH_AND:  res = op1 & op2;
-    ARITH_NAND: res = ~op1 & op2;
+    ARITH_ANDN: res = ~op1 & op2;
     ARITH_MUL: begin
       /* Use MU. */
       if (mul_done) begin

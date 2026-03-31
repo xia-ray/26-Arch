@@ -41,7 +41,7 @@ rrbus_resp_t rf_rbus_resp;
 rwbus_req_t  rf_wbus_req;
 reg_file rf_inst (
   .clk     (clk),
-  .rst     (rst),
+  .rst     (reset),
   .rbus_req(rf_rbus_req),
   .rbus_resp(rf_rbus_resp),
   .wbus_req(rf_wbus_req)
@@ -52,7 +52,7 @@ csrrbus_resp_t csrrbus_resp;
 csrwbus_req_t csrwbus_req;
 csr_file csr_inst (
   .clk      (clk),
-  .rst      (rst),
+  .rst      (reset),
   .rbus_req (csrrbus_req),
   .rbus_resp(csrrbus_resp),
   .wbus_req (csrwbus_req)
@@ -325,21 +325,22 @@ DifftestTrapEvent DifftestTrapEvent (
 DifftestCSRState DifftestCSRState (
     .clock         (clk),
     .coreid        (0),
-    .priviledgeMode(3),
-    .mstatus       (0),
-    .sstatus       (0  /* mstatus & 64'h800000030001e000 */),
-    .mepc          (0),
+    .priviledgeMode(3), // 3 = Machine Mode (M-Mode)
+    .mstatus       ({51'b0, csr_inst.mstatus_12_11, 3'b0, csr_inst.mstatus_7,
+                     3'b0, csr_inst.mstatus_3, 3'b0}),
+    .sstatus       (0),
+    .mepc          ({csr_inst.mepc, 1'b0}),
     .sepc          (0),
-    .mtval         (0),
+    .mtval         (csr_inst.mtval),
     .stval         (0),
-    .mtvec         (0),
+    .mtvec         (csr_inst.mtvec),
     .stvec         (0),
-    .mcause        (0),
+    .mcause        (0), 
     .scause        (0),
-    .satp          (0),
-    .mip           (0),
-    .mie           (0),
-    .mscratch      (0),
+    .satp          (csr_inst.satp),
+    .mip           (csr_inst.mip),
+    .mie           (csr_inst.mie),
+    .mscratch      (csr_inst.mscratch),
     .sscratch      (0),
     .mideleg       (0),
     .medeleg       (0)

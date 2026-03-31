@@ -64,17 +64,17 @@ end
 always_ff @(posedge clk) begin: wbus_driver
   /* Reset */
   if (rst) begin
-    mcycle    <= 64'b0;
-    mscratch  <= 64'b0;
-    mepc      <= 63'b0;
-    mtval     <= 64'b0;
-    mstatus_3 <= 1'b0;
-    mstatus_7 <= 1'b0;
+    mcycle        <= 64'b0;
+    mscratch      <= 64'b0;
+    mepc          <= 63'b0;
+    mtval         <= 64'b0;
+    mstatus_3     <= 1'b0;
+    mstatus_7     <= 1'b0;
     mstatus_12_11 <= 2'b00;
-    mtvec     <= 64'b0;
-    mie       <= 64'b0;
-    mip       <= 64'b0;
-    satp      <= 64'b0;
+    mtvec         <= 64'b0;
+    mie           <= 64'b0;
+    mip           <= 64'b0;
+    satp          <= 64'b0;
   end else begin
     /* Update mcycle. */
     mcycle <= mcycle + 64'd1;
@@ -82,7 +82,7 @@ always_ff @(posedge clk) begin: wbus_driver
     if (wbus_req.en) begin
       case (wbus_req.addr)
         CSR_MSCRATCH: mscratch <= wbus_req.data;
-        CSR_MEPC:     mepc <= wbus_req.data[62:0];
+        CSR_MEPC:     mepc <= wbus_req.data[63:1];
         CSR_MTVAL:    mtval <= wbus_req.data;
         CSR_MTVEC:    mtvec <= wbus_req.data;
         CSR_MIE:      mie <= wbus_req.data;
