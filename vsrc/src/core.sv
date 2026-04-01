@@ -50,17 +50,18 @@ if_out_t if_out;
 logic if_except;
 instr_fetch_unit ifu_inst (
     /* PC */
-    .curr_pc    (curr_pc),
-    .next_pc    (next_pc),
+    .curr_pc      (curr_pc),
+    .next_pc      (next_pc),
     /* IBus */
-    .ibus_req   (ireq),
-    .ibus_resp  (iresp),
+    .ibus_req     (ireq),
+    .ibus_resp    (iresp),
     /* Branch */
-    .br         (br),
-    .br_dst     (br_dst),
+    .br_signal    (br_signal),
+    .br_dst_signal(br_dst_signal),
+    .ack_br_signal(ack_br_signal),
     /* Output */
-    .out        (if_out),
-    .except     (if_except)
+    .out          (if_out),
+    .except       (if_except)
 );
 /* IF-ID Register */
 id_in_t if_id_out;
@@ -202,6 +203,19 @@ branch_unit bu_inst (
   .req(br_req),
   .br(br),
   .br_dst(br_dst)
+);
+/* Branch Signal Slot */
+logic br_signal;
+addr_t br_dst_signal;
+logic ack_br_signal;
+signal_slot #(addr_t) br_signal_slot (
+  .clk        (clk),
+  .rst        (reset),
+  .din        (br_dst),
+  .dout       (br_dst_signal),
+  .push       (br),
+  .has_signal (br_signal),
+  .ack        (ack_br_signal)
 );
 
 always_comb begin: catch
