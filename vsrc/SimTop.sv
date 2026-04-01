@@ -6,6 +6,7 @@
 `include "src/pc.sv"
 `include "src/instr_fetch_unit.sv"
 `include "src/pipeline_reg.sv"
+`include "src/signal_slot.sv"
 `include "src/instr_decode_unit.sv"
 `include "src/reg_file.sv"
 `include "src/csr_file.sv"

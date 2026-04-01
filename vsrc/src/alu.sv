@@ -23,6 +23,7 @@ module alu (
   input word_t div_quo, div_rem,
   /* Output */
   output logic done,
+  output logic except,
   output word_t res
 );
 
@@ -45,6 +46,7 @@ always_comb begin: alu_logic
   div_signed_op = 1'b0;
   div_ack = 1'b0;
   done = 1'b1;
+  except = 1'b0;
   /* ALU Execution */
   case (op.op)
     ARITH_SRC1: res = op1;
@@ -111,15 +113,19 @@ always_comb begin: alu_logic
       end
     end
     default: begin
-      $fatal(1, "Unrecongnized alu operation: %d.", op.op);
+      except = 1'b1;
       res = 64'b0;
+`ifndef SYNTHESIS
+      $error("Unrecongnized alu operation: %d.", op.op);
+`endif
     end
   endcase
   /* Word Instruction Sign Extension */
   if (op.wd) res = `SGNEXT(res, 32, 64);
   else res = res;
 end
-  
+
 endmodule
 
 `endif
+

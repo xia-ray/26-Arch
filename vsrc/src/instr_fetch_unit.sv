@@ -17,8 +17,9 @@ module instr_fetch_unit (
   output ibus_req_t ibus_req,
   input  ibus_resp_t ibus_resp,
   /* Branch */
-  input logic br,
-  input addr_t br_dst,
+  input logic br_signal,
+  input addr_t br_dst_signal,
+  output logic ack_br_signal,
   /* Output */
   output if_out_t out,
   logic except
@@ -30,18 +31,21 @@ always_comb begin: ibus_driver
 end
 
 always_comb begin: pc_driver
-  if (br)
-    next_pc = br_dst;
-  else if (!ibus_resp.addr_ok || !ibus_resp.data_ok)
+  ack_br_signal = 1'b0;
+  if (!ibus_resp.addr_ok || !ibus_resp.data_ok) // wait for ibus
     next_pc = curr_pc;
-  else
+  else if (br_signal) begin
+    next_pc = br_dst_signal;
+    ack_br_signal = 1'b1;
+  end else
     next_pc = curr_pc + 4; // sequential execution
 end
 
 always_comb begin : output_driver
   except = 1'b0; // ibus stall is not considered a exception
   out = IFDEFAULT;
-  if (ibus_resp.addr_ok && ibus_resp.data_ok) begin
+  /* Discard instruction if branch. */
+  if (ibus_resp.addr_ok & ibus_resp.data_ok & !br_signal) begin
     out.instr = ibus_resp.data;
     out.pc = curr_pc;
   end
