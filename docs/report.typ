@@ -176,6 +176,85 @@ endcase
 
 对于算术右移指令（SRA/SRAI），ALU 直接利用 SystemVerilog 的原生操作符，通过 `$signed()` 强制转换操作数，使得底层的逻辑门在右移时自动复制符号位。对于小于置位指令（SLT/SLTU），同样通过 `sgn` 标志位引导独立的比较逻辑直接输出 64 位宽的布尔值 1 或 0。
 
+= 仿真测试
+
+#figure(
+  image("asset/simulation.png"),
+  caption: [Simulation Result]
+)
+
+仿真测试编译对代码要求较高，需要简单修改一下一些 wire 的定义使用顺序。
+
+并且由于 Vivado Xsim 使用的是 4-state simulation，开始的垃圾数据由`X`表示，需要将原来 ALU 代码中的`$fatal`语句改为`$warning`。
+为了保证安全性，给 ALU 添加了 `except` 输出来指示异常，防止非法语句影响后续执行。
+
+```vs
+  /* ALU Execution */
+  case (op.op)
+    ARITH_ADD: res = op1 + op2;
+    ARITH_SUB: res = op1 - op2;
+    // ...
+    default: begin
+      except = 1'b1;
+      res = 64'b0;
+`ifndef SYNTHESIS
+      $error("Unrecongnized alu operation: %d.", op.op);
+`endif
+    end
+  endcase
+```
+```sv
+/* Execution Unit Output */
+always_comb begin : output_driver
+  stall = !alu_done;
+  out = EXDEFAULT;
+  except = alu_except;
+  if (!stall & !except) begin
+    // ...
+  end
+end
+```
+
+= 上板测试
+
+由于`Vivado`安装在`WSL2`环境下，上板测试使用了`usbipd`将 FPGA 开发板端口暴露至`WSL2`环境中；并使用`screen`指令读取端口数据。
+```sh
+# Windows
+
+# Find the usb bus.
+usbipd list
+
+# Bind bus.
+usbipd bind --busid <listed_busid>
+
+# Attach to wsl2.
+usbipd attach --wsl <distribution> --busid <listed_busid>
+
+# Detach from wsl2.
+usbipd detach --all
+
+# Unbind bus.
+usbipd unbind --all
+```
+
+```sh
+# WSL2
+
+# Check port.
+lsusb
+
+# Install vivado cable drivers.
+sudo ./tools/Xilinx/Vivado/2018.3/data/xicom/cable_drivers/lin64/install_script/install_drivers/install_drivers
+
+# Read serial output from board.
+sudo screen /dev/ttyUSB1
+```
+
+/ 实验结果:
+#figure(
+  image("asset/serial_output.png")
+)
+
 = 遇到的问题与解决方法
 
 在指令扩展的过程中，主要遇到了以下三个微架构层面的数据与时序问题：
@@ -207,7 +286,7 @@ endcase
 
 = 性能测试
 
-本架构在仿真环境下的核心性能指标如下：
+本架构在仿真环境下的核心性能指标如下（开启动态访存延迟）：
 
 #table(
   columns: 2,
@@ -217,8 +296,8 @@ endcase
   [*IPC (Lab2)*], [0.203],
   [*IPC (Lab3)*], [0.209],
   [*IPC (Lab3-Extra)*], [0.125],
-  [*Critical Path Delay(ns)*], [13.759],
-  [*Estimated Frequency(MHz)*], [72.6],
+  [*Critical Path Delay(ns)*], [4.800],
+  [*Estimated Frequency(MHz)*], [208.33],
 )
 
 = 项目总览与核心设计理念

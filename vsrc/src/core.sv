@@ -25,6 +25,8 @@ module core
 );
 
 /********************************************** CPU Core Implementation Begin */
+logic ex_stall, ls_stall, fwd_stall;
+
 /* Register Modules */
 /* PC */
 addr_t curr_pc, next_pc;
@@ -48,6 +50,9 @@ reg_file rf_inst (
 /* IFU */
 if_out_t if_out;
 logic if_except;
+logic br_signal;
+addr_t br_dst_signal;
+logic ack_br_signal;
 instr_fetch_unit ifu_inst (
     /* PC */
     .curr_pc      (curr_pc),
@@ -66,6 +71,7 @@ instr_fetch_unit ifu_inst (
 /* IF-ID Register */
 id_in_t if_id_out;
 logic if_id_e;
+logic br;
 pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
@@ -101,7 +107,8 @@ pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
 logic ex_freeze;
 ex_out_t ex_out;
 logic ex_except;
-logic ex_stall;
+fwd_t fwd1, fwd2;
+br_req_t br_req;
 execution_unit exu_inst (
     /* Clock */
     .clk        (clk),
@@ -137,7 +144,6 @@ pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
 );
 /* LSU */
 ls_out_t ls_out;
-logic ls_stall;
 logic ls_except;
 load_store_unit lsu_inst (
     .in     (ex_ls_out),
@@ -184,8 +190,6 @@ pipeline_register #(wb_out_t, WBDEFAULT) wb_cmt_reg (
 );
 
 /* FU */
-logic fwd_stall;
-fwd_t fwd1, fwd2;
 forward_unit fu_inst (
   .ex_in(id_ex_out),
   .ls_in(ex_ls_out),
@@ -196,8 +200,6 @@ forward_unit fu_inst (
 );
 
 /* BU */
-br_req_t br_req;
-logic br;
 addr_t br_dst;
 branch_unit bu_inst (
   .req(br_req),
@@ -205,9 +207,6 @@ branch_unit bu_inst (
   .br_dst(br_dst)
 );
 /* Branch Signal Slot */
-logic br_signal;
-addr_t br_dst_signal;
-logic ack_br_signal;
 signal_slot #(addr_t) br_signal_slot (
   .clk        (clk),
   .rst        (reset),

@@ -48,8 +48,12 @@ data_resolve_unit dru_inst(
 );
 
 word_t op1, op2;
+logic mul_en, mul_ack, mul_idle, mul_done;
+word_t mul_res;
+logic div_en, div_ack, div_signed_op, div_idle, div_done;
+word_t div_quo, div_rem;
 word_t alu_res;
-logic alu_done;
+logic alu_done, alu_except;
 alu alu_inst(
   .data1 (data1),
   .data2(data2),
@@ -69,14 +73,10 @@ alu alu_inst(
   .div_quo(div_quo),
   .div_rem(div_rem),
   .done(alu_done),
+  .except(alu_except),
   .res(alu_res)
 );
-   
-logic mul_en;
-logic mul_ack;
-logic mul_idle;
-logic mul_done;
-word_t mul_res;
+
 multiplication_unit mul_inst(
   .clk(clk),
   .rst(rst),
@@ -89,8 +89,6 @@ multiplication_unit mul_inst(
   .res(mul_res)
 );
 
-logic div_en, div_ack, div_signed_op, div_idle, div_done;
-word_t div_quo, div_rem;
 division_unit div_inst(
   .clk(clk),
   .rst(rst),
@@ -115,8 +113,8 @@ end
 always_comb begin : output_driver
   stall = !alu_done;
   out = EXDEFAULT;
-  except = 1'b0;
-  if (!stall) begin
+  except = alu_except;
+  if (!stall & !except) begin
     /* Pass on from in. */
     out.ls_op = in.ls_op;
     out.wb_op = in.wb_op;
