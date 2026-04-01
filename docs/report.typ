@@ -32,7 +32,7 @@
 === version 1: 立即跳转
 
 #figure(
-  image(width: 100%, "asset/branch-instant.svg"),
+  image(width: 100%, "asset/branch-instant.gif"),
   caption: [跳转指令执行示意图]
 ) <branch_handling>
 
@@ -81,11 +81,11 @@ end
 但是我想到了使用信号暂存的方式来给指令总线流出完成请求的时间#emoji.face.nerd。
 
 #figure(
-  image("asset/branch-signal.svg"),
+  image("asset/branch-signal.gif"),
   caption: [信号跳转示意图]
 )
 
-面对引入了真实握手协议与可变延迟的指令总线（`ibus`），直接在分支发生时强行修改 IFU 的当前 PC 会导致总线请求地址在传输中途发生突变，严格违反了硬件总线的**地址稳定性规则（Address Stability Rule）**。为了使 IFU 成为一个遵守协议的总线主设备，同时不遗漏任何来自 EXU 的分支跳转，本架构引入了同步信号暂存槽（Signal Slot）机制。
+面对引入了真实握手协议与可变延迟的指令总线（`ibus`），直接在分支发生时强行修改 IFU 的当前 PC 会导致总线请求地址在传输中途发生突变，严格违反了硬件总线的*地址稳定性规则（Address Stability Rule）*。为了使 IFU 成为一个遵守协议的总线主设备，同时不遗漏任何来自 EXU 的分支跳转，本架构引入了同步信号暂存槽（Signal Slot）机制。
 
 具体实现方式如下：
 
@@ -255,6 +255,53 @@ sudo screen /dev/ttyUSB1
   image("asset/serial_output.png")
 )
 
+= 测试程序编译
+
+https://github.com/26-Arch/testgen 提供的工具链缺少`start.S`，以下是根据`link.ld`&`test.cc`补充的`start.S`：
+
+```asm
+.section .text
+    .global _start
+
+_start:
+    # 1. Setup the stack pointer using the symbol from link.ld
+    la sp, _stack_top
+
+    # 2. Clear the .bss section (Zero-initialize global variables)
+    la t0, __bss_start
+    la t1, __bss_end
+    bge t0, t1, end_clear_bss
+
+clear_bss_loop:
+    sd zero, 0(t0)            # Write 8 bytes of 0
+    addi t0, t0, 8            # Move pointer by 8 bytes
+    blt t0, t1, clear_bss_loop
+
+end_clear_bss:
+    # 3. Call the main function in test.cc
+    call main
+
+    # 4. Custom NEMU/Verilator Trap to halt the simulation
+    .word 0x0000006b
+
+    # (Optional fallback) If the trap handler somehow returns,
+    # catch it in a loop so it doesn't execute garbage memory.
+halt:
+    j halt
+```
+
+补充完`start.S`文件后成功编译测试文件，运行得到正确结果。
+
+```cmd
+...
+The first instruction of core 0 has commited. Difftest enabled. 
+hello, world
+Core 0: HIT GOOD TRAP at pc = 0x8000002c
+total guest instructions = 67
+instrCnt = 67, cycleCnt = 500, IPC = 0.134000
+...
+```
+
 = 遇到的问题与解决方法
 
 在指令扩展的过程中，主要遇到了以下三个微架构层面的数据与时序问题：
@@ -302,8 +349,10 @@ sudo screen /dev/ttyUSB1
 
 = 项目总览与核心设计理念
 
+此部分介绍整个项目的核心设计，与实验报告关系不大。
+
 #figure(
-  image(height: 70%, "asset/pipeline.svg"),
+  image(height: 70%, "asset/pipeline.gif"),
   caption: [流水线 CPU 架构总览图]
 ) <architecture_overview>
 
