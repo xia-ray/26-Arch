@@ -55,6 +55,9 @@ test-lab3: sim
 test-lab3-extra: sim
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/lab3/lab3-extra-test.bin $(VOPT) || true
 
+test-hello_world: sim
+	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/labhello_world-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 
