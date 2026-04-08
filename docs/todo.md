@@ -1,12 +1,11 @@
 # TODO
 
 ## Implementation Steps
-* ~~Working Single Cycle CPU~~
-* ~~Pipelined CPU~~
-  * Refactor for modularity
-  * Pipelin-ify
-* ~~Forwarding / Stalling~~
-* Multiplication & Division
+* Implement the CSR registers and the trap signal that controls saving pc and pc redirection.
+* Implement ECALL, MRET
+* External interupts & clock interupts
+* MMU & Virtual memory
+* Page Fault
 
 ## Optimizations
 * Zero Multiplication
