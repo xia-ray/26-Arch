@@ -7,6 +7,7 @@
 `include "src/instr_fetch_unit.sv"
 `include "src/pipeline_reg.sv"
 `include "src/signal_slot.sv"
+`include "src/redirection_signal.sv"
 `include "src/instr_decode_unit.sv"
 `include "src/reg_file.sv"
 `include "src/csr_file.sv"
@@ -20,6 +21,7 @@
 `include "src/hazard_detection_unit.sv"
 `include "src/forward_unit.sv"
 `include "src/branch_unit.sv"
+`include "src/exception_unit.sv"
 
 `include "util/IBusToCBus.sv"
 `include "util/DBusToCBus.sv"

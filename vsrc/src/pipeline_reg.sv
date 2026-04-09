@@ -1,6 +1,14 @@
 `ifndef __PIPELINE_REG_SV
 `define __PIPELINE_REG_SV
 
+`ifdef verilator
+`include "include/common.sv"
+`include "include/core_common.sv"
+`endif
+
+import common::*;
+import core_common::*;
+
 module pipeline_register #(
   /* Data Type */
   parameter type T = logic,
@@ -13,9 +21,9 @@ module pipeline_register #(
   input logic stall,
   /* Data IO */
   input T din,
-  input logic ein,
+  input except_t ein,
   output T dout,
-  output logic eout
+  output except_t eout
 );
   /* Physical Registers */
   T data;

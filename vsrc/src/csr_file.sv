@@ -29,7 +29,10 @@ module csr_file (
   input csrrbus_req_t rbus_req,
   output csrrbus_resp_t rbus_resp,
   /* Write (Synchronized) */
-  input csrwbus_req_t wbus_req
+  input csrwbus_req_t wbus_req,
+  /* Exception Bus */
+  output csr_trap_rbus_t trap_rbus,
+  input csr_trap_wbus_t trap_wbus
 );
 
 /* Registers */
@@ -37,8 +40,10 @@ word_t mscratch;
 word_t mhartid;
 word_t mcycle;
 logic[62:0] mepc; // [0] = 0
+word_t mcause;
 word_t mtval;
 logic mstatus_3, mstatus_7; u2 mstatus_12_11;
+word_t mstatus = {51'b0, mstatus_12_11, 3'b0, mstatus_7, 3'b0, mstatus_3, 3'b0};
 word_t mtvec;
 word_t mie;
 word_t mip;
@@ -46,19 +51,27 @@ word_t satp;
 
 always_comb begin: rbus_driver
   case (rbus_req.addr)
-    CSR_MSCRATCH: rbus_resp = mscratch;
-    CSR_MHARTID:  rbus_resp = mhartid;
-    CSR_MCYCLE:   rbus_resp = mcycle;
-    CSR_MEPC:     rbus_resp = {mepc, 1'b0};
-    CSR_MTVAL:    rbus_resp = mtval;
-    CSR_MSTATUS:  rbus_resp = {51'b0, mstatus_12_11, 3'b0, mstatus_7, 3'b0,
-                               mstatus_3, 3'b0};
-    CSR_MTVEC:    rbus_resp = mtvec;
-    CSR_MIE:      rbus_resp = mie;
-    CSR_MIP:      rbus_resp = mip;
-    CSR_SATP:     rbus_resp = satp;
-    default:      rbus_resp.data = '0;
+    CSR_MSCRATCH: rbus_resp.data = mscratch;
+    CSR_MHARTID:  rbus_resp.data = mhartid;
+    CSR_MCYCLE:   rbus_resp.data = mcycle;
+    CSR_MEPC:     rbus_resp.data = {mepc, 1'b0};
+    CSR_MCAUSE:   rbus_resp.data = mcause;
+    CSR_MTVAL:    rbus_resp.data = mtval;
+    CSR_MSTATUS:  rbus_resp.data = mstatus;
+    CSR_MTVEC:    rbus_resp.data = mtvec;
+    CSR_MIE:      rbus_resp.data = mie;
+    CSR_MIP:      rbus_resp.data = mip;
+    CSR_SATP:     rbus_resp.data = satp;
+    default: $fatal(1, "Invalid CSR read to addr: %x.", rbus_req.addr);
   endcase
+end
+
+always_comb begin: trap_rbus_driver
+  trap_rbus.mtvec = mtvec;
+  trap_rbus.mepc = {mepc, 1'b0};
+  trap_rbus.mstatus = mstatus;
+  trap_rbus.mie = mie;
+  trap_rbus.mip = mip;
 end
 
 always_ff @(posedge clk) begin: wbus_driver
@@ -79,10 +92,17 @@ always_ff @(posedge clk) begin: wbus_driver
     /* Update mcycle. */
     mcycle <= mcycle + 64'd1;
     /* Write to register. */
-    if (wbus_req.en) begin
+    /* Trap write (higher priority). */
+    if (trap_wbus.wen) begin
+      mepc <= trap_wbus.pc[63:1];
+      mcause <= trap_wbus.cause;
+      mtval <= trap_wbus.tval;
+    /* Software write. */
+    end else if (wbus_req.en) begin
       case (wbus_req.addr)
         CSR_MSCRATCH: mscratch <= wbus_req.data;
         CSR_MEPC:     mepc <= wbus_req.data[63:1];
+        CSR_MCAUSE:   mcause <= wbus_req.data;
         CSR_MTVAL:    mtval <= wbus_req.data;
         CSR_MTVEC:    mtvec <= wbus_req.data;
         CSR_MIE:      mie <= wbus_req.data;

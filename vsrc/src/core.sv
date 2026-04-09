@@ -26,6 +26,7 @@ module core
 
 /********************************************** CPU Core Implementation Begin */
 logic ex_stall, ls_stall, fwd_stall;
+logic flush_til_exu, flush_til_lsu, flush_til_wbu;
 
 /* Register Modules */
 /* PC */
@@ -52,19 +53,23 @@ reg_file rf_inst (
 csrrbus_req_t csrrbus_req;
 csrrbus_resp_t csrrbus_resp;
 csrwbus_req_t csrwbus_req;
+csr_trap_rbus_t csr_trap_rbus;
+csr_trap_wbus_t csr_trap_wbus;
 csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
   .rbus_req (csrrbus_req),
   .rbus_resp(csrrbus_resp),
+  .trap_rbus(csr_trap_rbus),
+  .trap_wbus(csr_trap_wbus),
   .wbus_req (csrwbus_req)
 );
 /* IFU */
 if_out_t if_out;
 logic if_except;
-logic br_signal;
-addr_t br_dst_signal;
-logic ack_br_signal;
+logic rd_signal;
+addr_t rd_dst_signal;
+logic ack_rd_signal;
 instr_fetch_unit ifu_inst (
     /* PC */
     .curr_pc      (curr_pc),
@@ -73,9 +78,9 @@ instr_fetch_unit ifu_inst (
     .ibus_req     (ireq),
     .ibus_resp    (iresp),
     /* Branch */
-    .br_signal    (br_signal),
-    .br_dst_signal(br_dst_signal),
-    .ack_br_signal(ack_br_signal),
+    .rd_signal    (rd_signal),
+    .rd_dst_signal(rd_dst_signal),
+    .ack_rd_signal(ack_rd_signal),
     /* Output */
     .out          (if_out),
     .except       (if_except)
@@ -230,15 +235,35 @@ branch_unit bu_inst (
   .br(br),
   .br_dst(br_dst)
 );
-/* Branch Signal Slot */
-signal_slot #(addr_t) br_signal_slot (
+
+/* Redirection Signal */
+addr_t trap_dst;
+logic take_trap;
+redirection_signal rd_signal_inst (
   .clk        (clk),
   .rst        (reset),
-  .din        (br_dst),
-  .dout       (br_dst_signal),
-  .push       (br),
-  .has_signal (br_signal),
-  .ack        (ack_br_signal)
+  .br_dst     (br_dst),
+  .trap_dst   (trap_dst),
+  .dst        (rd_dst_signal),
+  .take_br    (br),
+  .take_trap  (take_trap),
+  .has_signal (rd_signal),
+  .ack        (ack_rd_signal)
+);
+
+/* Exception Unit */
+exception_unit eu_inst (
+  .ex_eout      (ex_ls_e),
+  .ls_eout      (ls_wb_e),
+  .wb_eout      (wb_cmt_e),
+  .wb_pc_out    (wb_cmt_out.pc),
+  .csr_trap_rbus(csr_trap_rbus),
+  .csr_trap_wbus(csr_trap_wbus),
+  .flush_til_exu(flush_til_exu),
+  .flush_til_lsu(flush_til_lsu),
+  .flush_til_wbu(flush_til_wbu),
+  .nxt_pc       (trap_dst),
+  .rd_pc        (take_trap)
 );
 
 always_comb begin: catch

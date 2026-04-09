@@ -70,6 +70,12 @@ typedef enum u3 {
 } br_op_t;
 /* CSR */
 typedef logic[11:0] csr_addr_t;
+/* Exception */
+typedef struct {
+  logic present;
+  word_t cause;
+  word_t val;
+} except_t;
 
 /* Inter-Pipline Registers */
 /**
@@ -181,6 +187,15 @@ typedef struct packed {
   word_t data;
   csr_addr_t addr;
 } csrwbus_req_t;
+typedef struct packed {
+  word_t mtvec, mepc, mstatus, mie, mip;
+} csr_trap_rbus_t;
+typedef struct packed {
+  addr_t pc;
+  word_t cause;
+  word_t tval;
+  logic wen;
+} csr_trap_wbus_t;
 
 /* Defaults for Flushing */
 localparam if_out_t IFDEFAULT = '{
