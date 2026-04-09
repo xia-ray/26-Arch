@@ -92,7 +92,7 @@ logic br;
 pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
-    .flush (br),
+    .flush (br | flush_til_exu | flush_til_lsu | flush_til_wbu),
     .stall (ex_stall | ls_stall | hdu_stall),
     .din   (if_out),
     .ein   (if_except),
@@ -113,7 +113,7 @@ logic id_ex_e;
 pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(br),
+    .flush(br | flush_til_exu | flush_til_lsu | flush_til_wbu),
     .stall(ex_stall | ls_stall | hdu_stall),
     .din  (id_out),
     .ein  (if_id_e | id_except),
@@ -155,7 +155,9 @@ logic ex_ls_e;
 pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(hdu_stall & !ls_stall),
+    .flush(hdu_stall & !ls_stall // flush after the load / store request starts
+           | flush_til_lsu
+           | flush_til_wbu),
     .stall(ls_stall),
     .din  (ex_out),
     .ein  (id_ex_e | ex_except),
@@ -179,7 +181,7 @@ logic ls_wb_e;
 pipeline_register #(ls_out_t, LSDEFAULT) ls_wb_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(1'b0),
+    .flush(flush_til_wbu),
     .stall(1'b0),
     .din  (ls_out),
     .ein  (ex_ls_e | ls_except),
