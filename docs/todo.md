@@ -9,6 +9,7 @@
 * Page Fault
 
 ## Optimizations
+* Lookup Table Instruction Decoding
 * Zero Multiplication
 * Division Optimization
 * Instruction Fusion (Macro Instruction)

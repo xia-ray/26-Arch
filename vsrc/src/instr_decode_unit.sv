@@ -93,7 +93,7 @@ end
 
 /* 2. Route the policies into your refactored structs */
 always_comb begin : output_driver
-  except = 1'b0;
+  except = '0;
   out.pc = in.pc;
   out.instr = in.instr;
   out.trap = (itype == INSTR_TRAP);
@@ -187,29 +187,57 @@ always_comb begin : output_driver
           end
           default: except = 1'b1;
         endcase
-      end else if (opcode == 7'b1110011) begin
-        out.wb_op.csrd = in.instr[31:20]; 
-        out.rs2 = in.instr[31:20]; // csr address
-        out.ex_op.use_csr = 1'b1;
-        /* Immediate / Register */
-        if (funct3[2]) begin // imm
-          out.ex_op.use_imm = 1'b1;
-          out.imm = {59'b0, rs1}; // zero extend
-          out.rs1 = '0;           // no reg file read
-        end else begin // reg
-          out.ex_op.use_imm = 1'b0;
+      end else if (opcode == 7'b1110011) begin // SYSTEM Opcode
+        
+        if (funct3 == 3'b000) begin
+          /* --- PRIVILEGE & EXCEPTION INSTRUCTIONS --- */
+          out.wb_op.wcsr = 1'b0;    // Do not write to CSR like a standard CSR instruction
+          out.ex_op.use_csr = 1'b0; 
+          
+          case (imm[11:0]) // The upper 12 bits act as the specific instruction identifier
+            12'h000: begin // ECALL
+              except = 1'b1;        // Trigger the hardware pipeline exception
+              out.trap = 1'b1;      // Inform the test suite
+            end
+            12'h302: begin // MRET
+              out.exc_op.ret = 1'b1; // Trigger your new MRET logic in the WB stage
+              out.trap = 1'b0;
+            end
+            12'h001: begin // EBREAK (Optional, but good to have)
+              except = 1'b1;
+              out.trap = 1'b1;
+            end
+            default: begin // Illegal Privilege Instruction
+              except = 1'b1;
+            end
+          endcase
+
+        end else begin
+          /* --- STANDARD CSR INSTRUCTIONS (CSRRW, CSRRS, etc.) --- */
+          out.wb_op.csrd = in.instr[31:20];
+          out.rs2 = in.instr[31:20]; // csr address
+          out.ex_op.use_csr = 1'b1;
+          
+          /* Immediate / Register */
+          if (funct3[2]) begin // imm
+            out.ex_op.use_imm = 1'b1;
+            out.imm = {59'b0, rs1}; // zero extend
+            out.rs1 = '0;           // no reg file read
+          end else begin // reg
+            out.ex_op.use_imm = 1'b0;
+          end
+
+          /* If it is an RS or RC instruction, and rs1/zimm is 0,
+             DO NOT write to the CSR. */
+          out.wb_op.wcsr = (funct3[1:0] == 2'b01) ? 1'b1 : (rs1 != 5'b0);
+          
+          case (funct3[1:0])
+            2'b01: out.ex_op.alu_op.op = ARITH_SRC1; // RW: Pass data1 through
+            2'b10: out.ex_op.alu_op.op = ARITH_OR;   // RS: data2 | data1
+            2'b11: out.ex_op.alu_op.op = ARITH_ANDN; // RC: data2 & ~data1
+            default: except = 1'b1; 
+          endcase
         end
-
-        /* If it is an RS or RC instruction, and rs1/zimm is 0,
-          DO NOT write to the CSR. */
-        out.wb_op.wcsr = (funct3[1:0] == 2'b01) ? 1'b1 : (rs1 != 5'b0);
-
-        case (funct3[1:0])
-          2'b01: out.ex_op.alu_op.op = ARITH_SRC1; // RW: Pass data1 through
-          2'b10: out.ex_op.alu_op.op = ARITH_OR;   // RS: data2 | data1
-          2'b11: out.ex_op.alu_op.op = ARITH_ANDN; // RC: data2 & ~data1
-          default: except = 1'b1; // ecall/ebreak/mret will go here later
-        endcase
       end else begin // Standard I-Type Arithmetic (addi, etc.)
         out.ex_op.alu_op.wd = (opcode == 7'b0011011); // Set 'word' flag
         out.ex_op.alu_op.sgn = (opcode == 7'b0011011); // Default for ADDIW
