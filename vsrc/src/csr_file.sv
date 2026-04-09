@@ -30,9 +30,11 @@ module csr_file (
   output csrrbus_resp_t rbus_resp,
   /* Write (Synchronized) */
   input csrwbus_req_t wbus_req,
-  /* Exception Bus */
+  /* Trap Bus */
   output csr_trap_rbus_t trap_rbus,
-  input csr_trap_wbus_t trap_wbus
+  input csr_trap_wbus_t trap_wbus,
+  /* Ret Bus */
+  logic mret
 );
 
 /* Registers */
@@ -42,8 +44,8 @@ word_t mcycle;
 logic[62:0] mepc; // [0] = 0
 word_t mcause;
 word_t mtval;
-logic mstatus_3, mstatus_7; u2 mstatus_12_11;
-word_t mstatus = {51'b0, mstatus_12_11, 3'b0, mstatus_7, 3'b0, mstatus_3, 3'b0};
+logic mstatus_mie, mstatus_mpie; u2 mstatus_mpp;
+word_t mstatus = {51'b0, mstatus_mpp, 3'b0, mstatus_mpie, 3'b0, mstatus_mie, 3'b0};
 word_t mtvec;
 word_t mie;
 word_t mip;
@@ -81,9 +83,9 @@ always_ff @(posedge clk) begin: wbus_driver
     mscratch      <= 64'b0;
     mepc          <= 63'b0;
     mtval         <= 64'b0;
-    mstatus_3     <= 1'b0;
-    mstatus_7     <= 1'b0;
-    mstatus_12_11 <= 2'b00;
+    mstatus_mie     <= 1'b0;
+    mstatus_mpie     <= 1'b0;
+    mstatus_mpp <= 2'b00;
     mtvec         <= 64'b0;
     mie           <= 64'b0;
     mip           <= 64'b0;
@@ -97,6 +99,11 @@ always_ff @(posedge clk) begin: wbus_driver
       mepc <= trap_wbus.pc[63:1];
       mcause <= trap_wbus.cause;
       mtval <= trap_wbus.tval;
+    /* MRET */
+    end else if (mret) begin
+      mstatus_mie  <= mstatus_mpie;
+      mstatus_mpie <= 1'b1;
+      mstatus_mpp  <= 2'b11;
     /* Software write. */
     end else if (wbus_req.en) begin
       case (wbus_req.addr)
@@ -109,9 +116,9 @@ always_ff @(posedge clk) begin: wbus_driver
         CSR_MIP:      mip <= wbus_req.data;
         CSR_SATP:     satp <= wbus_req.data;
         CSR_MSTATUS: begin
-          mstatus_3     <= wbus_req.data[3];
-          mstatus_7     <= wbus_req.data[7];
-          mstatus_12_11 <= wbus_req.data[12:11];
+          mstatus_mie     <= wbus_req.data[3];
+          mstatus_mpie     <= wbus_req.data[7];
+          mstatus_mpp <= wbus_req.data[12:11];
         end
         default: ; 
       endcase

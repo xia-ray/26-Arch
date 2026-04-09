@@ -62,6 +62,7 @@ csr_file csr_inst (
   .rbus_resp(csrrbus_resp),
   .trap_rbus(csr_trap_rbus),
   .trap_wbus(csr_trap_wbus),
+  .mret     (ls_wb_out.exc_op.ret),
   .wbus_req (csrwbus_req)
 );
 /* IFU */
@@ -254,7 +255,8 @@ redirection_signal rd_signal_inst (
 );
 
 /* Exception Unit */
-exception_unit eu_inst (
+exception_unit exc_inst (
+  .exc_op       (ls_wb_out.exc_op),
   .ex_eout      (ex_ls_e),
   .ls_eout      (ls_wb_e),
   .wb_eout      (wb_cmt_e),

@@ -76,6 +76,9 @@ typedef struct {
   word_t cause;
   word_t val;
 } except_t;
+typedef struct packed {
+  logic ret;
+} exc_op_t;
 
 /* Inter-Pipline Registers */
 /**
@@ -99,6 +102,8 @@ typedef struct packed {
   ls_op_t ls_op; // policy
   /* For WBU */
   wb_op_t wb_op; // policy
+  /* For EXC */
+  exc_op_t exc_op;
   /* For Test Suite */
   instr_t instr;
   addr_t pc;
@@ -116,6 +121,8 @@ typedef struct packed {
   /* For WBU */
   word_t wb_data_rf, wb_data_csr; // data
   wb_op_t wb_op; // policy
+  /* For EXC */
+  exc_op_t exc_op;
   /* For Test Suite */
   instr_t instr;
   addr_t pc;
@@ -130,6 +137,8 @@ typedef struct packed {
   /* For WBU */
   word_t wb_data_rf, wb_data_csr; // data
   wb_op_t wb_op; // policy
+  /* For EXC */
+  exc_op_t exc_op;
   /* For Test Suite */
   addr_t pc;
   instr_t instr;
@@ -227,6 +236,9 @@ localparam id_out_t IDDEFAULT = '{
     wcsr:     '0,
     csrd:     '0
   },
+  exc_op:     '{
+    ret:      '0
+  },
   instr:      NOP,
   pc:         '0,
   trap:       '0
@@ -246,6 +258,9 @@ localparam ex_out_t EXDEFAULT = '{
     wcsr:     '0,
     csrd:     '0
   },
+  exc_op:     '{
+    ret:      '0
+  },
   instr:      NOP,
   pc:         '0,
   trap:       '0,
@@ -258,6 +273,9 @@ localparam ls_out_t LSDEFAULT = '{
     rd:       '0,
     wcsr:     '0,
     csrd:     '0
+  },
+  exc_op:     '{
+    ret:      '0
   },
   instr:      NOP,
   pc:         '0,
