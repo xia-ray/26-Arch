@@ -3,6 +3,7 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
+`include "include/core/exc.svh"
 `endif
 
 import common::*;
@@ -22,6 +23,7 @@ typedef struct packed {
   logic wen;
   u8 wdest;
   word_t wdata;
+  exc_t exc;
 } wb_out_t;
 
 `endif

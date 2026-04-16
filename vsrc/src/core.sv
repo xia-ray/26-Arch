@@ -91,7 +91,11 @@ pipeline_register #(if_id_t, IFDEFAULT) if_id_reg (
     .rst   (reset),
     .flush (br | flush_til_exu | flush_til_lsu | flush_til_wbu),
     .stall (ex_stall | ls_stall | hdu_stall),
-    .din   (if_out),
+    .din   ('{
+        pc:     if_out.pc,
+        instr:  if_out.instr,
+        exc:    if_out.exc
+    }),
     .dout  (if_id_out)
 );
 /* IDU */
@@ -165,7 +169,8 @@ pipeline_register #(ex_ls_t, EXDEFAULT) ex_ls_reg (
     .rst  (reset),
     .flush(hdu_stall & !ls_stall // flush after the load / store request starts
            | flush_til_lsu
-           | flush_til_wbu),
+           | flush_til_wbu
+           | ex_stall),
     .stall(ls_stall),
     .din  ('{
         ls_addr:     ex_out.ls_addr,
@@ -201,7 +206,7 @@ ls_wb_t ls_wb_out;
 pipeline_register #(ls_wb_t, LSDEFAULT) ls_wb_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(flush_til_wbu),
+    .flush(flush_til_wbu | ls_stall),
     .stall(1'b0),
     .din  ('{
         wb_data_rf:  ls_out.lflag ? ls_out.ldata : ex_ls_out.wb_data_rf,
@@ -293,9 +298,9 @@ redirection_signal rd_signal_inst (
 /* Exception Unit */
 exception_unit exc_inst (
   .exc_op       (ls_wb_out.exc_op),
-  .ex_eout      (id_ex_out.exc),
-  .ls_eout      (ex_ls_out.exc),
-  .wb_eout      (ls_wb_out.exc),
+  .ex_eout      (ex_out.exc),
+  .ls_eout      (ls_out.exc),
+  .wb_eout      (wb_out.exc),
   .wb_pc_out    (ls_wb_out.pc),
   .csr_trap_rbus(csr_trap_rbus),
   .csr_trap_wbus(csr_trap_wbus),

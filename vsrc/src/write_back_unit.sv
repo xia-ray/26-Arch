@@ -39,6 +39,7 @@ always_comb begin: output_driver
   out.wen = in.wb_op.rd != '0;
   out.wdest = {3'b0, in.wb_op.rd};
   out.wdata = in.wb_data_rf;
+  out.exc = '0;
 end
 
 endmodule

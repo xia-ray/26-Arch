@@ -41,7 +41,9 @@ always_comb begin: pc_driver
 end
 
 always_comb begin : output_driver
-  out = IFDEFAULT;
+  out.instr = NOP;
+  out.pc = '0;
+  out.exc = '0;
   /* Discard instruction if branch. */
   if (ibus_resp.addr_ok & ibus_resp.data_ok & !rd_signal) begin
     out.instr = ibus_resp.data;
