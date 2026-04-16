@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module instr_fetch_unit (
   /* PC */
@@ -21,8 +21,7 @@ module instr_fetch_unit (
   input addr_t rd_dst_signal,
   output logic ack_rd_signal,
   /* Output */
-  output if_out_t out,
-  logic except
+  output if_out_t out
 );
 
 always_comb begin: ibus_driver
@@ -42,7 +41,6 @@ always_comb begin: pc_driver
 end
 
 always_comb begin : output_driver
-  except = 1'b0; // ibus stall is not considered a exception
   out = IFDEFAULT;
   /* Discard instruction if branch. */
   if (ibus_resp.addr_ok & ibus_resp.data_ok & !rd_signal) begin

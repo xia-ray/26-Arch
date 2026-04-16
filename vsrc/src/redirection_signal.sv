@@ -3,12 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
-`include "signal_slot.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module redirection_signal(
   input logic clk,
@@ -27,8 +26,13 @@ logic push;
 always_comb begin: din_mux
   din = '0;
   push = 1'b0;
-  if (take_br) din = br_dst;
-  if (take_trap) din = trap_dst;
+  if (take_trap) begin
+    din = trap_dst;
+    push = 1'b1;
+  end else if (take_br) begin
+    din = br_dst;
+    push = 1'b1;
+  end
 end
 
 signal_slot #(addr_t) rd_pc_signal (

@@ -1,0 +1,23 @@
+
+exc-test.elf:     file format elf64-littleriscv
+
+
+Disassembly of section .text:
+
+0000000080000000 <_start>:
+    80000000:	00000297          	auipc	t0,0x0
+    80000004:	01c28293          	addi	t0,t0,28 # 8000001c <trap_handler>
+    80000008:	30529073          	csrw	mtvec,t0
+    8000000c:	02a00513          	li	a0,42
+    80000010:	00000073          	ecall
+    80000014:	06400513          	li	a0,100
+
+0000000080000018 <end>:
+    80000018:	0000006f          	j	80000018 <end>
+
+000000008000001c <trap_handler>:
+    8000001c:	34202373          	csrr	t1,mcause
+    80000020:	341023f3          	csrr	t2,mepc
+    80000024:	00438393          	addi	t2,t2,4
+    80000028:	34139073          	csrw	mepc,t2
+    8000002c:	30200073          	mret

@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 typedef enum csr_addr_t {
   CSR_MSCRATCH  = 12'h340, // R & W
@@ -21,20 +21,20 @@ typedef enum csr_addr_t {
   CSR_MIE       = 12'h304, // R & W
   CSR_MIP       = 12'h344, // R & W?
   CSR_SATP      = 12'h180  // R & W & satp[63:60] for MMU mode
-} csr_reg;
+} csr_reg_t;
 
 module csr_file (
   input logic clk, rst,
   /* Read (Combinational) */
-  input csrrbus_req_t rbus_req,
-  output csrrbus_resp_t rbus_resp,
+  input csr_rbus_req_t rbus_req,
+  output csr_rbus_resp_t rbus_resp,
   /* Write (Synchronized) */
-  input csrwbus_req_t wbus_req,
+  input csr_wbus_req_t wbus_req,
   /* Trap Bus */
   output csr_trap_rbus_t trap_rbus,
   input csr_trap_wbus_t trap_wbus,
   /* Ret Bus */
-  logic mret
+  input logic mret
 );
 
 /* Registers */
@@ -45,7 +45,9 @@ logic[62:0] mepc; // [0] = 0
 word_t mcause;
 word_t mtval;
 logic mstatus_mie, mstatus_mpie; u2 mstatus_mpp;
-word_t mstatus = {51'b0, mstatus_mpp, 3'b0, mstatus_mpie, 3'b0, mstatus_mie, 3'b0};
+word_t mstatus;
+assign mstatus = {51'b0, mstatus_mpp, 3'b0, mstatus_mpie, 3'b0, mstatus_mie,
+                  3'b0};
 word_t mtvec;
 word_t mie;
 word_t mip;
@@ -64,7 +66,7 @@ always_comb begin: rbus_driver
     CSR_MIE:      rbus_resp.data = mie;
     CSR_MIP:      rbus_resp.data = mip;
     CSR_SATP:     rbus_resp.data = satp;
-    default: $fatal(1, "Invalid CSR read to addr: %x.", rbus_req.addr);
+    default:      rbus_resp.data = '0;
   endcase
 end
 
@@ -99,11 +101,14 @@ always_ff @(posedge clk) begin: wbus_driver
       mepc <= trap_wbus.pc[63:1];
       mcause <= trap_wbus.cause;
       mtval <= trap_wbus.tval;
+      mstatus_mpie <= mstatus_mie;
+      mstatus_mie  <= 1'b0;
+      mstatus_mpp  <= 2'b11;
     /* MRET */
     end else if (mret) begin
       mstatus_mie  <= mstatus_mpie;
       mstatus_mpie <= 1'b1;
-      mstatus_mpp  <= 2'b11;
+      mstatus_mpp  <= 2'b00;
     /* Software write. */
     end else if (wbus_req.en) begin
       case (wbus_req.addr)

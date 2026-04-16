@@ -3,11 +3,11 @@
 
 `ifdef verilator
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 module branch_unit (
   /* Request */
   input br_req_t req,
@@ -19,7 +19,7 @@ module branch_unit (
 always_comb begin : output_driver
   br = 1'b0;
   br_dst = req.dst;
-  case (req.op)
+  unique case (req.op)
     BR_NONE:  br = 1'b0;
     BR_JUMP:  br = 1'b1;
     BR_BEQ:   br = (req.rdata1 == req.rdata2);
@@ -30,7 +30,8 @@ always_comb begin : output_driver
     BR_BGEU:  br = (req.rdata1 >= req.rdata2);
   endcase
 end
-  
+
 endmodule
 
 `endif
+

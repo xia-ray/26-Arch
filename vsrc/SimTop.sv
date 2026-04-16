@@ -1,7 +1,7 @@
 `ifdef VERILATOR
 `include "include/common.sv"
 
-`include "include/core_common.sv"
+`include "include/core.sv"
 `include "src/core.sv"
 `include "src/pc.sv"
 `include "src/instr_fetch_unit.sv"

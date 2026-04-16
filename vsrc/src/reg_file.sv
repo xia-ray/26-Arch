@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module reg_file (
   input logic clk, rst, // rst doesn't do anything

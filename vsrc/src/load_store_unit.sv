@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 /**
  * Load / write data to memory.
@@ -24,12 +24,12 @@ module load_store_unit (
   /* Stall */
   output logic stall,
   /* Output */
-  output ls_out_t out,
-  output logic except
+  output ls_out_t out
 );
 
 u3 offset;
 u8 strobe;
+
 always_comb begin : strobe_cal
   offset = in.ls_addr[2:0];
   if (in.ls_op.ls_type == LS_STORE) begin
@@ -44,12 +44,26 @@ always_comb begin : strobe_cal
       end
     endcase
   end else begin
-    strobe = 8'b0; 
+    strobe = 8'b0;
+  end
+end
+
+/* Exception Detection Logic */
+logic is_misaligned;
+always_comb begin: misaligned_check
+  is_misaligned = 1'b0;
+  if (in.ls_op.ls_type != LS_NONE) begin
+    case (in.ls_op.size)
+      MSIZE2: is_misaligned = (in.ls_addr[0] != 1'b0);
+      MSIZE4: is_misaligned = (in.ls_addr[1:0] != 2'b00);
+      MSIZE8: is_misaligned = (in.ls_addr[2:0] != 3'b000);
+      default: is_misaligned = 1'b0; // MSIZE1 (Byte) is always aligned
+    endcase
   end
 end
 
 always_comb begin : dbus_req_driver
-  dreq.valid = in.ls_op.ls_type != LS_NONE;
+  dreq.valid = (in.ls_op.ls_type != LS_NONE) && !is_misaligned;
   dreq.addr  = in.ls_addr;
   dreq.size  = in.ls_op.size;
   dreq.strobe = strobe;
@@ -86,34 +100,42 @@ end
 
 always_comb begin : res_driver
   stall = 1'b0;
-  except = 1'b0;
-  /* Pass from in. */
-  out.wb_data_rf = in.wb_data_rf;
-  out.wb_data_csr = in.wb_data_csr;
-  out.wb_op = in.wb_op;
-  out.pc = in.pc;
-  out.instr = in.instr;
-  out.trap = in.trap;
-  out.skip = in.skip;
+  out.exc = '0;
+  if (in.ls_op.ls_type != LS_NONE) begin
+    if (is_misaligned) begin
+      out.exc.present = 1'b1;
+      out.exc.val     = in.ls_addr;
+      out.exc.cause   = (in.ls_op.ls_type == LS_STORE) ? 64'd6 : 64'd4;
+    end 
+  end
 
-  /* Wait for Memory */
-  case (in.ls_op.ls_type)
-    LS_LOAD: begin
-      if (done) begin
-        out.wb_data_rf = ldata;
-      end else begin
-        stall = 1'b1;
-        out = LSDEFAULT;
+  /* Results */
+  out.skip = (in.ls_op.ls_type != LS_NONE) && (in.ls_addr[31] == 0);
+  out.ldata = ldata;
+  out.lflag = (in.ls_op.ls_type == LS_LOAD) && done && !out.exc.present;
+
+  /* Wait for Memory (Only stall if there is NO exception) */
+  if (!out.exc.present) begin
+    case (in.ls_op.ls_type)
+      LS_LOAD: begin
+        if (!done) begin
+          stall = 1'b1;
+          out.skip = '0;
+          out.ldata = '0;
+          out.lflag = '0;
+        end
       end
-    end
-    LS_STORE: begin
-      if (!done) begin
-        stall = 1'b1;
-        out = LSDEFAULT;
+      LS_STORE: begin
+        if (!done) begin
+          stall = 1'b1;
+          out.skip = '0;
+          out.ldata = '0;
+          out.lflag = '0;
+        end
       end
-    end
-    default: begin end
-  endcase
+      default: begin end
+    endcase
+  end
 end
 
 endmodule

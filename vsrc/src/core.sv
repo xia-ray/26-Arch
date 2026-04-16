@@ -3,16 +3,15 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 module core
   import common::*;
-  import core_common::*;
+  import core_pkg::*;
 (
     /* Clock & Rest Pin */
-    input logic clk,
-    reset,
+    input logic clk, reset,
     /* IBus */
     output ibus_req_t ireq,
     input ibus_resp_t iresp,
@@ -50,24 +49,23 @@ reg_file rf_inst (
   .wbus_req(rf_wbus_req)
 );
 /* CSR File */
-csrrbus_req_t csrrbus_req;
-csrrbus_resp_t csrrbus_resp;
-csrwbus_req_t csrwbus_req;
+csr_rbus_req_t csr_rbus_req;
+csr_rbus_resp_t csr_rbus_resp;
+csr_wbus_req_t csr_wbus_req;
 csr_trap_rbus_t csr_trap_rbus;
 csr_trap_wbus_t csr_trap_wbus;
 csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
-  .rbus_req (csrrbus_req),
-  .rbus_resp(csrrbus_resp),
+  .rbus_req (csr_rbus_req),
+  .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
   .trap_wbus(csr_trap_wbus),
   .mret     (ls_wb_out.exc_op.ret),
-  .wbus_req (csrwbus_req)
+  .wbus_req (csr_wbus_req)
 );
 /* IFU */
 if_out_t if_out;
-logic if_except;
 logic rd_signal;
 addr_t rd_dst_signal;
 logic ack_rd_signal;
@@ -83,48 +81,52 @@ instr_fetch_unit ifu_inst (
     .rd_dst_signal(rd_dst_signal),
     .ack_rd_signal(ack_rd_signal),
     /* Output */
-    .out          (if_out),
-    .except       (if_except)
+    .out          (if_out)
 );
 /* IF-ID Register */
-id_in_t if_id_out;
-logic if_id_e;
+if_id_t if_id_out;
 logic br;
-pipeline_register #(if_out_t, IFDEFAULT) if_id_reg (
+pipeline_register #(if_id_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
     .flush (br | flush_til_exu | flush_til_lsu | flush_til_wbu),
     .stall (ex_stall | ls_stall | hdu_stall),
     .din   (if_out),
-    .ein   (if_except),
-    .dout  (if_id_out),
-    .eout  (if_id_e)
+    .dout  (if_id_out)
 );
 /* IDU */
 id_out_t id_out;
-logic id_except;
 instr_decode_unit idu_inst (
-    .in       (if_id_out),
-    .out      (id_out),
-    .except   (id_except)
+    .in ('{
+        pc:    if_id_out.pc,
+        instr: if_id_out.instr
+    }),
+    .out(id_out)
 );
 /* ID-EX Register */
-id_out_t id_ex_out;
-logic id_ex_e;
-pipeline_register #(id_out_t, IDDEFAULT) id_ex_reg (
+id_ex_t id_ex_out;
+pipeline_register #(id_ex_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(br | flush_til_exu | flush_til_lsu | flush_til_wbu),
     .stall(ex_stall | ls_stall | hdu_stall),
-    .din  (id_out),
-    .ein  (if_id_e | id_except),
-    .dout (id_ex_out),
-    .eout (id_ex_e)
+    .din  ('{
+        rs1:    id_out.rs1,
+        rs2:    id_out.rs2,
+        imm:    id_out.imm,
+        pc:     if_id_out.pc,
+        ex_op:  id_out.ex_op,
+        ls_op:  id_out.ls_op,
+        wb_op:  id_out.wb_op,
+        exc:    if_id_out.exc.present ? if_id_out.exc : id_out.exc,
+        exc_op: id_out.exc_op,
+        instr:  if_id_out.instr,
+        trap:   id_out.trap
+    }),
+    .dout (id_ex_out)
 );
 /* EXU */
-logic ex_freeze;
 ex_out_t ex_out;
-logic ex_except;
 fwd_t fwd1, fwd2;
 br_req_t br_req;
 execution_unit exu_inst (
@@ -132,13 +134,19 @@ execution_unit exu_inst (
   .clk        (clk),
   .rst        (reset),
   /* Input */
-  .in         (id_ex_out),
+  .in         ('{
+      rs1:   id_ex_out.rs1,
+      rs2:   id_ex_out.rs2,
+      imm:   id_ex_out.imm,
+      pc:    id_ex_out.pc,
+      ex_op: id_ex_out.ex_op
+  }),
   /* Read Register File */
   .rbus_req   (rf_rbus_req),
   .rbus_resp  (rf_rbus_resp),
   /* Read CSR File */
-  .csrbus_req (csrrbus_req),
-  .csrbus_resp(csrrbus_resp),
+  .csrbus_req (csr_rbus_req),
+  .csrbus_resp(csr_rbus_resp),
   /* Receive Forwarding */
   .fwd1       (fwd1),
   .fwd2       (fwd2),
@@ -147,77 +155,105 @@ execution_unit exu_inst (
   /* Branch Request */
   .br_req     (br_req),
   /* Output */
-  .out        (ex_out),
-  .except     (ex_except)
+  .out        (ex_out)
 );
+
 /* EX-LS Register */
-ex_out_t ex_ls_out;
-logic ex_ls_e;
-pipeline_register #(ex_out_t, EXDEFAULT) ex_ls_reg (
+ex_ls_t ex_ls_out;
+pipeline_register #(ex_ls_t, EXDEFAULT) ex_ls_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(hdu_stall & !ls_stall // flush after the load / store request starts
            | flush_til_lsu
            | flush_til_wbu),
     .stall(ls_stall),
-    .din  (ex_out),
-    .ein  (id_ex_e | ex_except),
-    .dout (ex_ls_out),
-    .eout (ex_ls_e)
+    .din  ('{
+        ls_addr:     ex_out.ls_addr,
+        ls_data:     ex_out.ls_data,
+        ls_op:       id_ex_out.ls_op,
+        wb_data_rf:  ex_out.wb_data_rf,
+        wb_data_csr: ex_out.wb_data_csr,
+        wb_op:       id_ex_out.wb_op,
+        exc:         id_ex_out.exc.present ? id_ex_out.exc : ex_out.exc,
+        exc_op:      id_ex_out.exc_op,
+        pc:          id_ex_out.pc,
+        instr:       id_ex_out.instr,
+        trap:        id_ex_out.trap
+    }),
+    .dout (ex_ls_out)
 );
 /* LSU */
 ls_out_t ls_out;
-logic ls_except;
 load_store_unit lsu_inst (
-    .in     (ex_ls_out),
+    .in     ('{
+        ls_addr: ex_ls_out.ls_addr,
+        ls_data: ex_ls_out.ls_data,
+        ls_op:   ex_ls_out.ls_op
+    }),
     .dreq   (dreq),
     .dresp  (dresp),
     .stall  (ls_stall),
-    .out    (ls_out),
-    .except (ls_except)
+    .out    (ls_out)
 );
+
 /* LS-WB Register */
-ls_out_t ls_wb_out;
-logic ls_wb_e;
-pipeline_register #(ls_out_t, LSDEFAULT) ls_wb_reg (
+ls_wb_t ls_wb_out;
+pipeline_register #(ls_wb_t, LSDEFAULT) ls_wb_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(flush_til_wbu),
     .stall(1'b0),
-    .din  (ls_out),
-    .ein  (ex_ls_e | ls_except),
-    .dout (ls_wb_out),
-    .eout (ls_wb_e)
+    .din  ('{
+        wb_data_rf:  ls_out.lflag ? ls_out.ldata : ex_ls_out.wb_data_rf,
+        wb_data_csr: ex_ls_out.wb_data_csr,
+        wb_op:       ex_ls_out.wb_op,
+        exc:         ex_ls_out.exc.present ? ex_ls_out.exc : ls_out.exc,
+        exc_op:      ex_ls_out.exc_op,
+        pc:          ex_ls_out.pc,
+        instr:       ex_ls_out.instr,
+        skip:        ls_out.skip,
+        trap:        ex_ls_out.trap
+    }),
+    .dout (ls_wb_out)
 );
 /* WBU */
 wb_out_t wb_out;
-logic wb_except;
 write_back_unit wbu_inst (
-  .in         (ls_wb_out),
+  .in         ('{
+      wb_data_rf:  ls_wb_out.wb_data_rf,
+      wb_data_csr: ls_wb_out.wb_data_csr,
+      wb_op:       ls_wb_out.wb_op
+  }),
   .rwbus_req  (rf_wbus_req),
-  .csrwbus_req(csrwbus_req),
-  .out        (wb_out),
-  .except     (wb_except)
+  .csrwbus_req(csr_wbus_req),
+  .out        (wb_out)
 );
+
 /* WB-CMT Register */
-wb_out_t wb_cmt_out;
-logic wb_cmt_e;
-pipeline_register #(wb_out_t, WBDEFAULT) wb_cmt_reg (
+wb_cmt_t wb_cmt_out;
+pipeline_register #(wb_cmt_t, WBDEFAULT) wb_cmt_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(1'b0),
     .stall(1'b0),
-    .din  (wb_out),
-    .ein  (ls_wb_e | wb_except),
-    .dout (wb_cmt_out),
-    .eout (wb_cmt_e)
+    .din  ('{
+        pc:    ls_wb_out.pc,
+        instr: ls_wb_out.instr,
+        wen:   wb_out.wen,
+        wdest: wb_out.wdest,
+        wdata: wb_out.wdata,
+        skip:  ls_wb_out.skip,
+        trap:  ls_wb_out.trap,
+        exc:   ls_wb_out.exc
+    }),
+    .dout (wb_cmt_out)
 );
 
 /* FU */
 forward_unit fu_inst (
-  .ex_in(id_ex_out),
-  .ls_in(ex_ls_out),
-  .wb_in(ls_wb_out),
+  .id_ex(id_ex_out),
+  .ex_ls(ex_ls_out),
+  .ls_wb(ls_wb_out),
   .fwd1(fwd1),
   .fwd2(fwd2)
 );
@@ -225,9 +261,9 @@ forward_unit fu_inst (
 /* HDU */
 logic hdu_stall;
 hazard_detection_unit hdu_inst (
-  .ex_in(id_ex_out),
-  .ls_in(ex_ls_out),
-  .wb_in(ls_wb_out),
+  .id_ex(id_ex_out),
+  .ex_ls(ex_ls_out),
+  .ls_wb(ls_wb_out),
   .stall(hdu_stall)
 );
 
@@ -257,10 +293,10 @@ redirection_signal rd_signal_inst (
 /* Exception Unit */
 exception_unit exc_inst (
   .exc_op       (ls_wb_out.exc_op),
-  .ex_eout      (ex_ls_e),
-  .ls_eout      (ls_wb_e),
-  .wb_eout      (wb_cmt_e),
-  .wb_pc_out    (wb_cmt_out.pc),
+  .ex_eout      (id_ex_out.exc),
+  .ls_eout      (ex_ls_out.exc),
+  .wb_eout      (ls_wb_out.exc),
+  .wb_pc_out    (ls_wb_out.pc),
   .csr_trap_rbus(csr_trap_rbus),
   .csr_trap_wbus(csr_trap_wbus),
   .flush_til_exu(flush_til_exu),
@@ -269,16 +305,6 @@ exception_unit exc_inst (
   .nxt_pc       (trap_dst),
   .rd_pc        (take_trap)
 );
-
-always_comb begin: catch
-if (wb_cmt_e && (wb_cmt_out.pc != '0))
-  $fatal(
-    1,
-    "CPU Exception at pc: %x, instr: %x",
-    wb_cmt_out.pc,
-    wb_cmt_out.instr
-  );
-end
 
 /************************************************ CPU Core Implementation End */
 
@@ -290,24 +316,13 @@ always_ff @(posedge clk) begin
   cycleCnt <= cycleCnt + 1;
   if (wb_cmt_out.pc != '0) begin
     instrCnt <= instrCnt + 1;
-    //if (wb_cmt_e) begin
-    //  $info("Instruction: %x at pc: %x finised with error.",
-    //        wb_cmt_out.instr,
-    //        wb_cmt_out.pc
-    //  );
-    //end else begin
-    //  $info("Instruction: %x at pc: %x finised.",
-    //        wb_cmt_out.instr,
-    //        wb_cmt_out.pc
-    //  );
-    //end
   end
 end
 DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
     .coreid  (0),
     .index   (0),
-    .valid   ((wb_cmt_out.pc != '0) && !wb_cmt_e),
+    .valid   (wb_cmt_out.pc != '0),
     .pc      (wb_cmt_out.pc),
     .instr   (wb_cmt_out.instr),
     .skip    (wb_cmt_out.skip),
@@ -369,8 +384,8 @@ DifftestCSRState DifftestCSRState (
     .clock         (clk),
     .coreid        (0),
     .priviledgeMode(3), // 3 = Machine Mode (M-Mode)
-    .mstatus       ({51'b0, csr_inst.mstatus_12_11, 3'b0, csr_inst.mstatus_7,
-                     3'b0, csr_inst.mstatus_3, 3'b0}),
+    .mstatus       ({51'b0, csr_inst.mstatus_mpp, 3'b0, csr_inst.mstatus_mpie,
+                     3'b0, csr_inst.mstatus_mie, 3'b0}),
     .sstatus       (0),
     .mepc          ({csr_inst.mepc, 1'b0}),
     .sepc          (0),
@@ -378,7 +393,7 @@ DifftestCSRState DifftestCSRState (
     .stval         (0),
     .mtvec         (csr_inst.mtvec),
     .stvec         (0),
-    .mcause        (0), 
+    .mcause        (csr_inst.mcause), 
     .scause        (0),
     .satp          (csr_inst.satp),
     .mip           (csr_inst.mip),

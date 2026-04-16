@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module data_resolve_unit(
   /* Input */
@@ -15,15 +15,13 @@ module data_resolve_unit(
   input csr_addr_t rs2,
   input word_t pc,
   input word_t imm,
-  input logic use_pc,
-  input logic use_imm,
-  input logic use_csr,
+  input dr_op_t dr_op,
   /* Register File Read Bus */
   output rrbus_req_t rbus_req,
   input rrbus_resp_t rbus_resp,
   /* CSR File Read Bus */
-  output csrrbus_req_t csrbus_req,
-  input csrrbus_resp_t csrbus_resp,
+  output csr_rbus_req_t csrbus_req,
+  input csr_rbus_resp_t csrbus_resp,
   /* Forwarding */
   input fwd_t fwd1, fwd2,
   /* Output */
@@ -53,11 +51,11 @@ always_comb begin: fwd_logic
 end
 
 always_comb begin: resolve_logic
-  if (!use_csr) begin
-    data1 = use_pc ? pc : rdata1;
-    data2 = use_imm ? imm : rdata2;
+  if (!dr_op.use_csr) begin
+    data1 = dr_op.use_pc ? pc : rdata1;
+    data2 = dr_op.use_imm ? imm : rdata2;
   end else begin
-    data1 = use_imm ? imm : rdata1;
+    data1 = dr_op.use_imm ? imm : rdata1;
     data2 = csrdata;
   end
 end

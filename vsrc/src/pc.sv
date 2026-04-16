@@ -3,11 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module pc (
   input logic clk, rst,
@@ -16,14 +16,15 @@ module pc (
   input logic stall
 );
 
-addr_t pc = PCINIT;
+addr_t pc;
 assign curr_pc = pc;
 always_ff @(posedge clk) begin
   if (rst) pc <= PCINIT;
   else if (stall) pc <= pc;
   else pc <= next_pc;
 end
-  
+
 endmodule
 
 `endif
+

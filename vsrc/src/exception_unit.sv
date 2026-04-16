@@ -3,17 +3,17 @@
 
 `ifdef verilator
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module exception_unit(
   /* Exception Operation */
   input exc_op_t exc_op,
   /* Monitor Pipeline Register Exceptions */
-  input except_t ex_eout, ls_eout, wb_eout,
+  input exc_t ex_eout, ls_eout, wb_eout,
   input addr_t wb_pc_out,
   /* CSR Trap Bus */
   input csr_trap_rbus_t csr_trap_rbus,

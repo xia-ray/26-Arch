@@ -1,13 +1,13 @@
 `ifndef __PIPELINE_REG_SV
 `define __PIPELINE_REG_SV
 
-`ifdef verilator
+`ifdef VERILATOR
 `include "include/common.sv"
-`include "include/core_common.sv"
+`include "include/core.sv"
 `endif
 
 import common::*;
-import core_common::*;
+import core_pkg::*;
 
 module pipeline_register #(
   /* Data Type */
@@ -21,27 +21,20 @@ module pipeline_register #(
   input logic stall,
   /* Data IO */
   input T din,
-  input except_t ein,
-  output T dout,
-  output except_t eout
+  output T dout
 );
   /* Physical Registers */
-  T data;
-  logic except;
+  T data = DEFAULT;
   assign dout = data;
-  assign eout = except;
   always_ff @(posedge clk) begin
     if (rst) begin
       data <= DEFAULT;
-      except <= 1'b0;
     end else if (flush) begin
       data <= DEFAULT;
-      except <= 1'b0;
     end else if (stall) begin
       /* Do nothing. */
     end else begin
       data <= din;
-      except <= ein;
     end
   end
 
