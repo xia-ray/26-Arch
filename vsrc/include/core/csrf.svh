@@ -7,26 +7,44 @@
 
 import common::*;
 
-/* CSR File Bus */
+/* Software Read Bus */
 typedef struct packed {
   csr_addr_t addr;
 } csr_rbus_req_t;
 typedef struct packed {
   word_t data;
 } csr_rbus_resp_t;
+
+/* Software Write Bus */
 typedef struct packed {
   logic en;
   word_t data;
   csr_addr_t addr;
 } csr_wbus_req_t;
+
+/* Trap Bus */
 typedef struct packed {
   word_t mtvec, mepc, mstatus, mie, mip;
+  word_t stvec, sepc, sstatus, sie, sip;
+  word_t medeleg, mideleg;
 } csr_trap_rbus_t;
 typedef struct packed {
+  priv_t priv;
   addr_t pc;
   word_t cause;
   word_t tval;
   logic wen;
 } csr_trap_wbus_t;
+
+/* Priviledge Mode */
+// typedef enum u2 {
+//   PRIV_U = 2'b00,
+//   PRIV_S = 2'b01,
+//   PRIV_M = 2'b11
+// } priv_t;
+typedef u2 priv_t;
+parameter priv_t PRIV_U = 2'b00;
+parameter priv_t PRIV_S = 2'b01;
+parameter priv_t PRIV_M = 2'b11;
 
 `endif

@@ -9,12 +9,18 @@
 import common::*;
 import core_pkg::*;
 
+/**
+ * The exception unit is responsible for executing exception returns
+ * (MRET, SRET) & triggering traps.
+ */
 module exception_unit(
   /* Exception Operation */
   input exc_op_t exc_op,
   /* Monitor Pipeline Register Exceptions */
   input exc_t ex_eout, ls_eout, wb_eout,
-  input addr_t wb_pc_out,
+  input addr_t wb_pc_out, // used for trap trigger
+  /* Priviledge Mode */
+  priv_t priv,
   /* CSR Trap Bus */
   input csr_trap_rbus_t csr_trap_rbus,
   output csr_trap_wbus_t csr_trap_wbus,
@@ -25,34 +31,66 @@ module exception_unit(
   output logic rd_pc
 );
 
-always_comb begin
-  csr_trap_wbus = '0;
-  flush_til_exu = '0;
-  flush_til_lsu = '0;
-  flush_til_wbu = '0;
-  nxt_pc = '0;
-  rd_pc = '0;
-  /* Process wb_eout. */
+logic trap;
+logic ret;
+always_comb begin: top
+  trap = 1'b0;
+  ret = 1'b0;
+  flush_til_exu = 1'b0;
+  flush_til_lsu = 1'b0;
+  flush_til_wbu = 1'b0;
+  /* Trap */
   if (wb_eout.present) begin
     flush_til_wbu = 1'b1;
+    trap = 1'b1;
+    $info("Trap triggered at %x.", wb_pc_out);
+  /* Handle RET */
+  end else if (exc_op.ret) begin
+    flush_til_wbu = 1'b1;
+    ret = 1'b1;
+    /* mstatus write is handled by the csr file. */
+  /* Flush for safety. */
+  end else if (ls_eout.present) begin
+    flush_til_lsu = 1'b1;
+  end else if (ex_eout.present) begin
+    flush_til_exu = 1'b1;
+  end
+end
+
+logic delegate;
+always_comb begin: delegation_logic
+  delegate = 1'b0;
+  if (priv <= PRIV_S) begin
+    if (wb_eout.cause[63]) begin // Interrupt
+      delegate = csr_trap_rbus.mideleg[wb_eout.cause[5:0]];
+    end else begin // Exception
+      delegate = csr_trap_rbus.medeleg[wb_eout.cause[5:0]];
+    end
+  end
+end
+
+always_comb begin: csr_trap_bus_driver
+  csr_trap_wbus = '0;
+  if (trap) begin
     csr_trap_wbus = '{
+      priv:   delegate ? PRIV_S : PRIV_M,
       pc:     wb_pc_out,
       cause:  wb_eout.cause,
       tval:   wb_eout.val,
       wen:    1'b1
     };
-    nxt_pc  = csr_trap_rbus.mtvec;
+  end
+end
+
+always_comb begin: redirection_driver
+  nxt_pc  = '0;
+  rd_pc   = 1'b0;
+  if (trap) begin
+    nxt_pc  = delegate ? csr_trap_rbus.stvec : csr_trap_rbus.mtvec;
     rd_pc   = 1'b1;
-    $info("Trap triggered at %x.", wb_pc_out);
-  end else if (exc_op.ret) begin
-    flush_til_wbu = 1'b1;
-    nxt_pc = csr_trap_rbus.mepc;
-    rd_pc = 1'b1;
-    /* mstatus write is handled by the csr file. */
-  end else if (ls_eout.present) begin
-    flush_til_lsu = 1'b1;
-  end else if (ex_eout.present) begin
-    flush_til_exu = 1'b1;
+  end else if (ret) begin
+    nxt_pc  = (exc_op.ret_type == RET_M) ? csr_trap_rbus.mepc : csr_trap_rbus.sepc;
+    rd_pc   = 1'b1;
   end
 end
 

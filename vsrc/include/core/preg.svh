@@ -72,6 +72,9 @@ typedef struct packed {
 } ls_wb_t;
 
 typedef struct packed {
+  /* For EXC */
+  exc_op_t exc_op;
+  exc_t exc;
   /* For CMT */
   addr_t pc;
   instr_t instr;
@@ -80,7 +83,6 @@ typedef struct packed {
   word_t wdata;
   logic skip;
   logic trap;
-  exc_t exc;
 } wb_cmt_t;
 
 /* Defaults for Flushing */
@@ -119,7 +121,8 @@ localparam id_ex_t IDDEFAULT = '{
   },
   exc:        '0,
   exc_op:     '{
-    ret:      '0
+    ret:      '0,
+    ret_type: RET_M
   },
   instr:      NOP,
   trap:       '0
@@ -141,7 +144,8 @@ localparam ex_ls_t EXDEFAULT = '{
   },
   exc:        '0,
   exc_op:     '{
-    ret:      '0
+    ret:      '0,
+    ret_type: RET_M
   },
   instr:      NOP,
   pc:         '0,
@@ -157,7 +161,8 @@ localparam ls_wb_t LSDEFAULT = '{
   },
   exc:        '0,
   exc_op:     '{
-    ret:      '0
+    ret:      '0,
+    ret_type: RET_M
   },
   instr:      NOP,
   pc:         '0,
@@ -165,14 +170,18 @@ localparam ls_wb_t LSDEFAULT = '{
   skip:       '1
 };
 localparam wb_cmt_t WBDEFAULT = '{
+  exc:    '0,
+  exc_op:     '{
+    ret:      '0,
+    ret_type: RET_M
+  },
   pc:     '0,
   instr:  NOP,
   trap:   '0,
   wen:    '0,
   wdest:  '0,
   wdata:  '0,
-  skip:   '1,
-  exc:    '0
+  skip:   '1
 };
 
 `endif

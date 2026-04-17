@@ -1,0 +1,78 @@
+direction: down
+
+classes: {
+  mode: {
+    style: {
+      fill: black
+      stroke-width: 2
+      border-radius: 10
+    }
+  }
+  trap_edge: {
+    style: {
+      stroke: "#ff4444"
+    }
+  }
+  ret_edge: {
+    style: {
+      stroke: "#44ff44"
+    }
+  }
+  side_effect: {
+    shape: rectangle
+    style: {
+      fill: "#222222"
+      font-color: "#eeeeee"
+      stroke: "#888888"
+      border-radius: 4
+    }
+  }
+}
+
+M: Machine Mode (M)\nLevel 3 { class: mode; style.stroke: "#FFD700"; style.font-color: "#FFD700" }
+S: Supervisor Mode (S)\nLevel 1 { class: mode; style.stroke: "#00FF00"; style.font-color: "#00FF00" }
+U: User Mode (U)\nLevel 0 { class: mode; style.stroke: "#00BFFF"; style.font-color: "#00BFFF" }
+
+Trap_Effects: |md
+  **Trap Side Effects (Upward)**
+  *(Target CSR prefix is 'm' or 's')*
+  1. epc = Faulting PC
+  2. cause = Exception Code
+  3. tval = Trap Data
+  4. status.PIE = status.IE
+  5. status.IE = 0
+  6. status.PP = Previous Priv
+  7. PC = *tvec
+  8. Assert Pipeline Flush
+| { class: side_effect }
+
+Return_Effects: |md
+  **Return Side Effects (Downward)**
+  (Source CSR prefix is 'm' or 's')
+  1. PC = epc
+  2. status.IE = status.PIE
+  3. status.PIE = 1
+  4. Current Priv = status.PP
+  5. status.PP = 0 (U-mode)
+  6. Assert Pipeline Flush
+| { class: side_effect }
+
+# Hidden edges to force a clean layout
+Trap_Effects -> Return_Effects { style.stroke: "#ffffff" }
+M -> Trap_Effects { style.stroke: "#ffffff" }
+
+Reset -> M: Power-On Reset
+
+# The Downward Escalator (Returns)
+M -> S: "MRET\n[Apply Return Effects]" { class: ret_edge }
+M -> U: "MRET\n[Apply Return Effects]" { class: ret_edge }
+S -> U: "SRET\n[Apply Return Effects]" { class: ret_edge }
+
+# The Upward Escalator (Traps)
+U -> M: "Trap\n[Apply Trap Effects]" { class: trap_edge }
+S -> M: "Trap\n[Apply Trap Effects]" { class: trap_edge }
+U -> S: "Delegated Trap\n[Apply Trap Effects]" { class: trap_edge }
+
+# The Self-Loops
+M -> M: "Trap\n[Apply Trap Effects]" { class: trap_edge }
+S -> S: "Delegated Trap\n[Apply Trap Effects]" { class: trap_edge }

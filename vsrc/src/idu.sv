@@ -23,6 +23,7 @@ typedef enum common::u3 {
 module instr_decode_unit (
     /* Input */
     input id_in_t in,
+    input priv_t priv,
     /* Output */
     output id_out_t out
 );
@@ -236,6 +237,8 @@ module instr_decode_unit (
          info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b0, 1'b0}; // ecall
       {12'h001, 3'b000, 7'b1110011}: 
          info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b0, 1'b0}; // ebreak
+      {12'h102, 3'b000, 7'b1110011}: 
+         info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b1, 1'b0}; // sret
       {12'h302, 3'b000, 7'b1110011}: 
          info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b1, 1'b0}; // mret
 
@@ -309,6 +312,7 @@ module instr_decode_unit (
 
     /* Exception OP */
     out.exc_op.ret = info.exc_ret;
+    out.exc_op.ret_type = (imm12 == 12'h302) ? RET_M : RET_S;
 
     /* 5a. LUI/AUIPC Overrides */
     if (info.itype == INSTR_U) begin
@@ -344,8 +348,16 @@ module instr_decode_unit (
       out.exc = illegal_instr_except(in.instr);
     end else if (opcode == 7'b1110011 && funct3 == 3'b000) begin
       case (imm12)
-        12'h000: out.exc = '{present: 1'b1, cause: 64'd11, val: '0};   // ECALL
+        12'h000: begin // ECALL
+          case (priv)
+            PRIV_U:  out.exc = '{present: 1'b1, cause: 64'd8,  val: '0};
+            PRIV_S:  out.exc = '{present: 1'b1, cause: 64'd9,  val: '0};
+            PRIV_M:  out.exc = '{present: 1'b1, cause: 64'd11, val: '0};
+            default: out.exc = '{present: 1'b1, cause: 64'd11, val: '0};
+          endcase
+        end
         12'h001: out.exc = '{present: 1'b1, cause: 64'd3,  val: in.pc}; // EBREAK
+        12'h102: begin /* handled via info.exc_ret */ end
         12'h302: begin /* handled via info.exc_ret */ end
         default: out.exc = illegal_instr_except(in.instr);
       endcase

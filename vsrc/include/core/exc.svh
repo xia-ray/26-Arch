@@ -19,8 +19,14 @@ typedef struct packed {
 /**
  * Exception Operation
  */
+typedef enum logic {
+  RET_M,
+  RET_S
+} ret_t;
+
 typedef struct packed {
   logic ret;
+  ret_t ret_type;
 } exc_op_t;
 
 `endif

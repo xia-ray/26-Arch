@@ -7,9 +7,10 @@
 * Page Fault
 
 ## Optimizations
-* Lookup Table Instruction Decoding
+* ~~Lookup Table Instruction Decoding~~
 * Zero Multiplication
 * Division Optimization
 * Instruction Fusion (Macro Instruction)
 * Out of Order Execution
 * Register Mapping
+* ICache & DCache
