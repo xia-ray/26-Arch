@@ -4,6 +4,7 @@
 package core_pkg;
 
 `ifdef VERILATOR
+`include "include/core/log.svh"
 `include "include/core/isa.svh"
 
 `include "include/core/preg.svh"

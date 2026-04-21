@@ -19,22 +19,29 @@ module pipeline_register #(
   input logic rst,
   input logic flush,
   input logic stall,
+  /* Instruction State */
+  input  instr_state_t state_in,
+  output instr_state_t state_out,
   /* Data IO */
   input T din,
   output T dout
 );
   /* Physical Registers */
   T data = DEFAULT;
+  instr_state_t state = '0;
   assign dout = data;
+  assign state_out = state;
   always_ff @(posedge clk) begin
     if (rst) begin
       data <= DEFAULT;
+      state <= '0;
     end else if (flush) begin
-      data <= DEFAULT;
+      state <= '0;
     end else if (stall) begin
       /* Do nothing. */
     end else begin
       data <= din;
+      state <= state_in;
     end
   end
 

@@ -24,7 +24,7 @@ module core
 );
 
 /********************************************** CPU Core Implementation Begin */
-logic ex_stall, ls_stall, fwd_stall;
+logic ex_stall, ls_stall;
 logic flush_til_exu, flush_til_lsu, flush_til_wbu;
 
 /* Register Modules */
@@ -35,7 +35,11 @@ pc pc_inst (
     .rst    (reset),
     .curr_pc(curr_pc),
     .next_pc(next_pc),
-    .stall  (ex_stall | ls_stall | hdu_stall)
+    .stall  (ex_stall
+        | ls_stall
+        | hdu_stall_til_exu
+        | hdu_stall_til_lsu
+        | hdu_stall_til_wbu)
 );
 /* Register File */
 rrbus_req_t  rf_rbus_req;
@@ -59,6 +63,7 @@ csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
   .priv     (priv),
+  .csr_in   ('{trint: trint, swint: swint, exint: exint}),
   .rbus_req (csr_rbus_req),
   .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
@@ -66,199 +71,156 @@ csr_file csr_inst (
   .exc_op   (ls_wb_out.exc_op),
   .wbus_req (csr_wbus_req)
 );
-/* IFU */
+/* IFU Stage */
 if_out_t if_out;
+instr_state_t ifu_state;
 logic rd_signal;
 addr_t rd_dst_signal;
 logic ack_rd_signal;
-instr_fetch_unit ifu_inst (
-    /* PC */
+if_stage if_stage_inst (
     .curr_pc      (curr_pc),
     .next_pc      (next_pc),
-    /* IBus */
+    .state_out    (ifu_state),
     .ibus_req     (ireq),
     .ibus_resp    (iresp),
-    /* Branch */
     .rd_signal    (rd_signal),
     .rd_dst_signal(rd_dst_signal),
     .ack_rd_signal(ack_rd_signal),
-    /* Output */
     .out          (if_out)
 );
 /* IF-ID Register */
 if_id_t if_id_in, if_id_out;
+instr_state_t if_id_state_in, if_id_state_out;
 assign if_id_in = '{
     pc:     if_out.pc,
     instr:  if_out.instr,
     exc:    if_out.exc
 };
+assign if_id_state_in = ifu_state;
 logic br;
 pipeline_register #(if_id_t, IFDEFAULT) if_id_reg (
     .clk   (clk),
     .rst   (reset),
     .flush (br | flush_til_exu | flush_til_lsu | flush_til_wbu),
-    .stall (ex_stall | ls_stall | hdu_stall),
+    .stall (ex_stall
+        | ls_stall
+        | hdu_stall_til_exu
+        | hdu_stall_til_lsu
+        | hdu_stall_til_wbu),
+    .state_in(if_id_state_in),
+    .state_out(if_id_state_out),
     .din   (if_id_in),
     .dout  (if_id_out)
 );
-/* IDU */
-id_out_t id_out;
-instr_decode_unit idu_inst (
-    .in ('{
-        pc:    if_id_out.pc,
-        instr: if_id_out.instr
-    }),
-    .priv(priv),
-    .out(id_out)
+/* IDU Stage */
+id_ex_t id_ex_in;
+instr_state_t id_ex_state_in;
+id_stage id_stage_inst (
+    .in(if_id_out),
+    .out(id_ex_in),
+    .state_in(if_id_state_out),
+    .state_out(id_ex_state_in),
+    .priv(priv)
 );
 /* ID-EX Register */
-id_ex_t id_ex_in, id_ex_out;
-assign id_ex_in = '{
-    rs1:    id_out.rs1,
-    rs2:    id_out.rs2,
-    imm:    id_out.imm,
-    pc:     if_id_out.pc,
-    ex_op:  id_out.ex_op,
-    ls_op:  id_out.ls_op,
-    wb_op:  id_out.wb_op,
-    exc:    if_id_out.exc.present ? if_id_out.exc : id_out.exc,
-    exc_op: id_out.exc_op,
-    instr:  if_id_out.instr,
-    trap:   id_out.trap
-};
+id_ex_t id_ex_out;
+instr_state_t id_ex_state_out;
 pipeline_register #(id_ex_t, IDDEFAULT) id_ex_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(br | flush_til_exu | flush_til_lsu | flush_til_wbu),
-    .stall(ex_stall | ls_stall | hdu_stall),
+    .stall(ex_stall
+        | ls_stall
+        | hdu_stall_til_exu
+        | hdu_stall_til_lsu
+        | hdu_stall_til_wbu),
+    .state_in(id_ex_state_in),
+    .state_out(id_ex_state_out),
     .din  (id_ex_in),
     .dout (id_ex_out)
 );
-/* EXU */
-ex_out_t ex_out;
+/* EXU Stage */
+ex_ls_t ex_ls_in;
+instr_state_t ex_ls_state_in;
 fwd_t fwd1, fwd2;
 br_req_t br_req;
-execution_unit exu_inst (
-  /* Clock */
-  .clk        (clk),
-  .rst        (reset),
-  /* Input */
-  .in         ('{
-      rs1:   id_ex_out.rs1,
-      rs2:   id_ex_out.rs2,
-      imm:   id_ex_out.imm,
-      pc:    id_ex_out.pc,
-      ex_op: id_ex_out.ex_op
-  }),
-  /* Read Register File */
-  .rbus_req   (rf_rbus_req),
-  .rbus_resp  (rf_rbus_resp),
-  /* Read CSR File */
-  .csrbus_req (csr_rbus_req),
-  .csrbus_resp(csr_rbus_resp),
-  /* Receive Forwarding */
-  .fwd1       (fwd1),
-  .fwd2       (fwd2),
-  /* Signal Stall */
-  .stall      (ex_stall),
-  /* Branch Request */
-  .br_req     (br_req),
-  /* Output */
-  .out        (ex_out)
+ex_stage ex_stage_inst (
+    .in(id_ex_out),
+    .out(ex_ls_in),
+    .state_in(id_ex_state_out),
+    .state_out(ex_ls_state_in),
+    .clk(clk),
+    .reset(reset),
+    .rbus_req(rf_rbus_req),
+    .rbus_resp(rf_rbus_resp),
+    .csrbus_req(csr_rbus_req),
+    .csrbus_resp(csr_rbus_resp),
+    .fwd1(fwd1),
+    .fwd2(fwd2),
+    .stall(ex_stall),
+    .br_req(br_req)
 );
-
 /* EX-LS Register */
-ex_ls_t ex_ls_in, ex_ls_out;
-assign ex_ls_in = '{
-    ls_addr:     ex_out.ls_addr,
-    ls_data:     ex_out.ls_data,
-    ls_op:       id_ex_out.ls_op,
-    wb_data_rf:  ex_out.wb_data_rf,
-    wb_data_csr: ex_out.wb_data_csr,
-    wb_op:       id_ex_out.wb_op,
-    exc:         id_ex_out.exc.present ? id_ex_out.exc : ex_out.exc,
-    exc_op:      id_ex_out.exc_op,
-    pc:          id_ex_out.pc,
-    instr:       id_ex_out.instr,
-    trap:        id_ex_out.trap
-};
+ex_ls_t ex_ls_out;
+instr_state_t ex_ls_state_out;
 pipeline_register #(ex_ls_t, EXDEFAULT) ex_ls_reg (
     .clk  (clk),
     .rst  (reset),
-    .flush(hdu_stall & !ls_stall // flush after the load / store request starts
-           | flush_til_lsu
+    .flush(| flush_til_lsu
            | flush_til_wbu
            | ex_stall),
-    .stall(ls_stall),
+    .stall(ls_stall | hdu_stall_til_lsu | hdu_stall_til_wbu),
+    .state_in(ex_ls_state_in),
+    .state_out(ex_ls_state_out),
     .din  (ex_ls_in),
     .dout (ex_ls_out)
 );
-/* LSU */
-ls_out_t ls_out;
-load_store_unit lsu_inst (
-    .in     ('{
-        ls_addr: ex_ls_out.ls_addr,
-        ls_data: ex_ls_out.ls_data,
-        ls_op:   ex_ls_out.ls_op
-    }),
-    .dreq   (dreq),
-    .dresp  (dresp),
-    .stall  (ls_stall),
-    .out    (ls_out)
+/* LSU Stage */
+ls_wb_t ls_wb_in;
+instr_state_t ls_wb_state_in;
+ls_stage ls_stage_inst (
+    .in(ex_ls_out),
+    .out(ls_wb_in),
+    .state_in(ex_ls_state_out),
+    .state_out(ls_wb_state_in),
+    .dreq(dreq),
+    .dresp(dresp),
+    .stall(ls_stall)
 );
-
 /* LS-WB Register */
-ls_wb_t ls_wb_in, ls_wb_out;
-assign ls_wb_in = '{
-    wb_data_rf:  ls_out.lflag ? ls_out.ldata : ex_ls_out.wb_data_rf,
-    wb_data_csr: ex_ls_out.wb_data_csr,
-    wb_op:       ex_ls_out.wb_op,
-    exc:         ex_ls_out.exc.present ? ex_ls_out.exc : ls_out.exc,
-    exc_op:      ex_ls_out.exc_op,
-    pc:          ex_ls_out.pc,
-    instr:       ex_ls_out.instr,
-    skip:        ls_out.skip,
-    trap:        ex_ls_out.trap
-};
+ls_wb_t ls_wb_out;
+instr_state_t ls_wb_state_out;
 pipeline_register #(ls_wb_t, LSDEFAULT) ls_wb_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(flush_til_wbu | ls_stall),
-    .stall(1'b0),
+    .stall(hdu_stall_til_wbu),
+    .state_in(ls_wb_state_in),
+    .state_out(ls_wb_state_out),
     .din  (ls_wb_in),
     .dout (ls_wb_out)
 );
-/* WBU */
-wb_out_t wb_out;
-write_back_unit wbu_inst (
-  .in         ('{
-      wb_data_rf:  ls_wb_out.wb_data_rf,
-      wb_data_csr: ls_wb_out.wb_data_csr,
-      wb_op:       ls_wb_out.wb_op
-  }),
-  .rwbus_req  (rf_wbus_req),
-  .csrwbus_req(csr_wbus_req),
-  .out        (wb_out)
+/* WBU Stage */
+wb_cmt_t wb_cmt_in;
+instr_state_t wb_cmt_state_in;
+wb_stage wb_stage_inst (
+    .in(ls_wb_out),
+    .out(wb_cmt_in),
+    .state_in(ls_wb_state_out),
+    .state_out(wb_cmt_state_in),
+    .rwbus_req(rf_wbus_req),
+    .csrwbus_req(csr_wbus_req)
 );
-
 /* WB-CMT Register */
-wb_cmt_t wb_cmt_in, wb_cmt_out;
-assign wb_cmt_in = '{
-    exc:   ls_wb_out.exc,
-    exc_op:ls_wb_out.exc_op,
-    pc:    ls_wb_out.pc,
-    instr: ls_wb_out.instr,
-    wen:   wb_out.wen,
-    wdest: wb_out.wdest,
-    wdata: wb_out.wdata,
-    skip:  ls_wb_out.skip,
-    trap:  ls_wb_out.trap
-};
+wb_cmt_t wb_cmt_out;
+instr_state_t wb_cmt_state_out;
 pipeline_register #(wb_cmt_t, WBDEFAULT) wb_cmt_reg (
     .clk  (clk),
     .rst  (reset),
     .flush(1'b0),
     .stall(1'b0),
+    .state_in(wb_cmt_state_in),
+    .state_out(wb_cmt_state_out),
     .din  (wb_cmt_in),
     .dout (wb_cmt_out)
 );
@@ -273,12 +235,14 @@ forward_unit fu_inst (
 );
 
 /* HDU */
-logic hdu_stall;
+logic hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu;
 hazard_detection_unit hdu_inst (
   .id_ex(id_ex_out),
   .ex_ls(ex_ls_out),
   .ls_wb(ls_wb_out),
-  .stall(hdu_stall)
+  .stall_til_exu(hdu_stall_til_exu),
+  .stall_til_lsu(hdu_stall_til_lsu),
+  .stall_til_wbu(hdu_stall_til_wbu)
 );
 
 /* BU */
@@ -306,10 +270,14 @@ redirection_signal rd_signal_inst (
 
 /* Exception Unit */
 exception_unit exc_inst (
-  .exc_op       (wb_cmt_in.exc_op),
-  .ex_eout      (ex_ls_in.exc),
-  .ls_eout      (ls_wb_in.exc),
-  .wb_eout      (wb_cmt_in.exc),
+  .exc_op       ((wb_cmt_state_in.valid & !wb_cmt_state_in.suppress) ?
+                  wb_cmt_in.exc_op : '0),
+  .ex_eout      ((ex_ls_state_in.valid & !ex_ls_state_in.suppress) ?
+                  ex_ls_in.exc : '0),
+  .ls_eout      ((ls_wb_state_in.valid & !ls_wb_state_in.suppress) ?
+                  ls_wb_in.exc : '0),
+  .wb_eout      ((wb_cmt_state_in.valid & !wb_cmt_state_in.suppress) ?
+                  wb_cmt_in.exc : '0),
   .wb_pc_out    (wb_cmt_in.pc),
   .priv         (priv),
   .csr_trap_rbus(csr_trap_rbus),
@@ -325,19 +293,73 @@ exception_unit exc_inst (
 
 `ifdef VERILATOR
 
+int log_fd;
+string log_queue[$];
+string current_cycle_log;
+
+`undef CPU_LOG
+`define CPU_LOG(fd, cycle, msg) \
+  current_cycle_log = {current_cycle_log, $sformatf("[Cycle %0d] %s", cycle, msg)};
+
+initial begin
+  log_fd = $fopen("cpu_state.log", "w");
+end
+final begin
+  if (log_fd != 0) begin
+    $fclose(log_fd);
+  end
+end
+
 u64 cycleCnt = 0;
 u64 instrCnt = 0;
 always_ff @(posedge clk) begin
   cycleCnt <= cycleCnt + 1;
-  if (wb_cmt_out.pc != '0) begin
+  if (wb_cmt_state_out.valid) begin
     instrCnt <= instrCnt + 1;
   end
+
+  if (log_fd != 0) begin
+    current_cycle_log = "";
+    `CPU_LOG(
+log_fd,
+cycleCnt,
+"---------------------------------------------------- Snapshot ---\n"
+)
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("PC:\tcurr=%x\tnext=%x\n", curr_pc, next_pc))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("IF-ID:\t[%b, %b]\tpc=%x\tinstr=%x\n", if_id_state_out.valid, if_id_state_out.suppress, if_id_out.pc, if_id_out.instr))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("ID-EX:\t[%b, %b]\tpc=%x\tinstr=%x\trs1=%x\trs2=%x\n", id_ex_state_out.valid, id_ex_state_out.suppress, id_ex_out.pc, id_ex_out.instr, id_ex_out.rs1, id_ex_out.rs2))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("EX-LS:\t[%b, %b]\tpc=%x\tinstr=%x\tls_addr=%x\n", ex_ls_state_out.valid, ex_ls_state_out.suppress, ex_ls_out.pc, ex_ls_out.instr, ex_ls_out.ls_addr))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("LS-WB:\t[%b, %b]\tpc=%x\tinstr=%x\tskip=%b\n", ls_wb_state_out.valid, ls_wb_state_out.suppress, ls_wb_out.pc, ls_wb_out.instr, ls_wb_out.skip))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("WB-CMT:\t[%b, %b]\tpc=%x\tinstr=%x\twen=%b\twdest=%x\n", wb_cmt_state_out.valid, wb_cmt_state_out.suppress, wb_cmt_out.pc, wb_cmt_out.instr, wb_cmt_out.wen, wb_cmt_out.wdest))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("FU:\tfwd1={%b, %x}\tfwd2={%b, %x}\n", fwd1.overwrite, fwd1.data, fwd2.overwrite, fwd2.data))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("HDU:\tstall_til_exu=%b;\tstall_til_lsu=%b;\tstall_til_wbu=%b;\n", hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("BU:\tbr=%b\tdst=%x\n", br, br_dst))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("RSU:\trd_sig=%b\trd_dst=%x\n", rd_signal, rd_dst_signal))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("EXC:\tflush={%b, %b, %b}\ttrap_dst=%x\ttake_trap=%b\n", flush_til_exu, flush_til_lsu, flush_til_wbu, trap_dst, take_trap))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("Stalls:\tex=%b\tls=%b\thdu=%b\n", ex_stall, ls_stall, hdu_stall_til_exu | hdu_stall_til_lsu | hdu_stall_til_wbu))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("Flush:\tbr=%b\ttrap=%b\n", br, take_trap))
+    
+    log_queue.push_back(current_cycle_log);
+    if (log_queue.size() > 20) void'(log_queue.pop_front());
+
+    if (cycleCnt == 100) begin
+      $fclose(log_fd);
+      log_fd = $fopen("cpu_state.log", "w");
+      foreach (log_queue[i]) $fwrite(log_fd, "%s", log_queue[i]);
+    end else begin
+      $fwrite(log_fd, "%s", current_cycle_log);
+    end
+    $fflush(log_fd);
+  end
 end
+
+
+
 DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
     .coreid  (0),
     .index   (0),
-    .valid   (wb_cmt_out.pc != '0),
+    .valid   (wb_cmt_state_out.valid),
     .pc      (wb_cmt_out.pc),
     .instr   (wb_cmt_out.instr),
     .skip    (wb_cmt_out.skip),

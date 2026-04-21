@@ -9,7 +9,7 @@
 import common::*;
 import core_pkg::*;
 
-module instr_fetch_unit (
+module ifu (
   /* PC */
   input addr_t curr_pc,
   output addr_t next_pc,
@@ -21,7 +21,8 @@ module instr_fetch_unit (
   input addr_t rd_dst_signal,
   output logic ack_rd_signal,
   /* Output */
-  output if_out_t out
+  output if_out_t out,
+  output logic valid
 );
 
 always_comb begin: ibus_driver
@@ -44,10 +45,12 @@ always_comb begin : output_driver
   out.instr = NOP;
   out.pc = '0;
   out.exc = '0;
+  valid = 1'b0;
   /* Discard instruction if branch. */
   if (ibus_resp.addr_ok & ibus_resp.data_ok & !rd_signal) begin
     out.instr = ibus_resp.data;
     out.pc = curr_pc;
+    valid = 1'b1;
   end
 end
 

@@ -16,6 +16,11 @@ typedef struct packed {
   addr_t pc;
 } id_in_t;
 
+parameter id_in_t ID_NOP = '{
+  instr: NOP,
+  pc:    '0
+};
+
 typedef struct packed {
   creg_addr_t rs1;
   csr_addr_t rs2;

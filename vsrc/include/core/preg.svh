@@ -14,6 +14,10 @@
 import common::*;
 
 typedef struct packed {
+  logic valid, suppress;
+} instr_state_t;
+
+typedef struct packed {
   /* For IDU & CMT */
   addr_t pc;
   instr_t instr;

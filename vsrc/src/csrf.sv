@@ -37,6 +37,8 @@ module csr_file (
   input logic clk, rst,
   /* Priviledge Mode */
   output priv_t priv,
+  /* Interruption Input */
+  input csr_in_t csr_in,
   /* Read (Combinational) */
   input csr_rbus_req_t rbus_req,
   output csr_rbus_resp_t rbus_resp,
@@ -67,6 +69,14 @@ assign sstatus = {55'b0, mstatus_spp, 2'b0, mstatus_spie, 3'b0, mstatus_sie, 1'b
 word_t mtvec;
 word_t mie;
 word_t mip;
+logic mip_ssip, mip_stip, mip_seip;
+logic mip_msip, mip_mtip, mip_meip;
+assign mip_mtip = csr_in.trint;
+assign mip_msip = csr_in.swint;
+assign mip_meip = csr_in.exint;
+assign mip = {52'b0, mip_meip, 1'b0, mip_seip, 1'b0,
+                     mip_mtip, 1'b0, mip_stip, 1'b0,
+                     mip_msip, 1'b0, mip_ssip, 1'b0};
 word_t sie;
 assign sie = {54'b0, mie[9], 3'b0, mie[5], 3'b0, mie[1], 1'b0};
 word_t sip;
@@ -138,7 +148,9 @@ always_ff @(posedge clk) begin: wbus_driver
     mstatus_spp   <= 1'b0;
     mtvec         <= 64'b0;
     mie           <= 64'b0;
-    mip           <= 64'b0;
+    mip_ssip      <= 1'b0;
+    mip_stip      <= 1'b0;
+    mip_seip      <= 1'b0;
     satp          <= 64'b0;
     medeleg       <= 64'b0;
     mideleg       <= 64'b0;
@@ -175,14 +187,15 @@ always_ff @(posedge clk) begin: wbus_driver
       if (exc_op.ret_type == RET_M) begin
         mstatus_mie  <= mstatus_mpie;
         mstatus_mpie <= 1'b1;
-        mstatus_mpp  <= 2'b00;
-        priv <= mstatus_mpp;
+        mstatus_mpp  <= PRIV_U;
+        priv         <= mstatus_mpp;
       end else begin
         mstatus_sie  <= mstatus_spie;
         mstatus_spie <= 1'b1;
-        mstatus_spp  <= 1'b0;
-        priv <= {1'b0, mstatus_spp};
+        mstatus_spp  <= PRIV_U[0];
+        priv         <= {1'b0, mstatus_spp};
       end
+
     /* Software write. */
     end else if (wbus_req.en) begin
       case (wbus_req.addr)
@@ -192,7 +205,11 @@ always_ff @(posedge clk) begin: wbus_driver
         CSR_MTVAL:    mtval <= wbus_req.data;
         CSR_MTVEC:    mtvec <= wbus_req.data;
         CSR_MIE:      mie <= wbus_req.data;
-        CSR_MIP:      mip <= wbus_req.data;
+        CSR_MIP: begin
+          mip_ssip <= wbus_req.data[1];
+          mip_stip <= wbus_req.data[5];
+          mip_seip <= wbus_req.data[9];
+        end
         CSR_SATP:     satp <= wbus_req.data;
         CSR_MEDELEG:  medeleg <= wbus_req.data;
         CSR_MIDELEG:  mideleg <= wbus_req.data;
@@ -220,7 +237,7 @@ always_ff @(posedge clk) begin: wbus_driver
           mie[1] <= wbus_req.data[1];
         end
         CSR_SIP: begin
-          mip[1] <= wbus_req.data[1];
+          mip_ssip <= wbus_req.data[1];
         end
         default: ; 
       endcase

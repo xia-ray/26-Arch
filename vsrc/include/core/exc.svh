@@ -29,4 +29,9 @@ typedef struct packed {
   ret_t ret_type;
 } exc_op_t;
 
+parameter exc_op_t NOP_EXC_OP = '{
+  ret:      1'b0,
+  ret_type: RET_M
+};
+
 `endif

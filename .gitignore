@@ -11,3 +11,4 @@ difftest/*
 vivado.*
 benchmark
 docs/*.zip
+cpu_state.log

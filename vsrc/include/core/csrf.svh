@@ -22,6 +22,13 @@ typedef struct packed {
   csr_addr_t addr;
 } csr_wbus_req_t;
 
+/* Interruption Input */
+typedef struct packed {
+  logic trint;
+  logic swint;
+  logic exint;
+} csr_in_t;
+
 /* Trap Bus */
 typedef struct packed {
   word_t mtvec, mepc, mstatus, mie, mip;
@@ -37,11 +44,6 @@ typedef struct packed {
 } csr_trap_wbus_t;
 
 /* Priviledge Mode */
-// typedef enum u2 {
-//   PRIV_U = 2'b00,
-//   PRIV_S = 2'b01,
-//   PRIV_M = 2'b11
-// } priv_t;
 typedef u2 priv_t;
 parameter priv_t PRIV_U = 2'b00;
 parameter priv_t PRIV_S = 2'b01;
