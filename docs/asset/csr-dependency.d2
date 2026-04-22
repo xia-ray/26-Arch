@@ -1,0 +1,54 @@
+direction: down
+
+classes: {
+  mcsr: {
+    shape: rectangle
+    style: {
+      fill: "#e8f1fb"
+      stroke: "#4a6fa5"
+      font-size: 18
+    }
+  }
+  scsr: {
+    shape: rectangle
+    style: {
+      fill: "#eef8e8"
+      stroke: "#5b8a3c"
+      font-size: 18
+    }
+  }
+}
+
+mstatus: "mstatus" { class: mcsr }
+mie: "mie" { class: mcsr }
+mip: "mip" { class: mcsr }
+mtvec: "mtvec" { class: mcsr }
+medeleg: "medeleg" { class: mcsr }
+mideleg: "mideleg" { class: mcsr }
+mscratch: "mscratch" { class: mcsr }
+mepc: "mepc" { class: mcsr }
+mcause: "mcause" { class: mcsr }
+mtval: "mtval" { class: mcsr }
+mcycle: "mcycle" { class: mcsr }
+mhartid: "mhartid" { class: mcsr }
+satp: "satp" { class: mcsr }
+
+sstatus: "sstatus" { class: scsr }
+sie: "sie" { class: scsr }
+sip: "sip" { class: scsr }
+stvec: "stvec" { class: scsr }
+sscratch: "sscratch" { class: scsr }
+sepc: "sepc" { class: scsr }
+scause: "scause" { class: scsr }
+stval: "stval" { class: scsr }
+pmpcfg0: "pmpcfg0" { class: scsr }
+pmpaddr0: "pmpaddr0" { class: scsr }
+
+mstatus -> sstatus: "read subset"
+sstatus -> mstatus: "write subset"
+
+mie -> sie: "read subset"
+sie -> mie: "write subset"
+
+mip -> sip: "read subset"
+sip -> mip: "write subset"

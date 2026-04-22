@@ -276,7 +276,7 @@ always_ff @(posedge clk) begin
 end
 DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
-    .coreid  (0),
+    .coreid  (csr_inst.mhartid[7:0]),
     .index   (0),
     .valid   ((wb_cmt_out.pc != '0) && !wb_cmt_e),
     .pc      (wb_cmt_out.pc),
@@ -291,7 +291,7 @@ DifftestInstrCommit DifftestInstrCommit (
 
 DifftestArchIntRegState DifftestArchIntRegState (
     .clock (clk),
-    .coreid(0),
+    .coreid(csr_inst.mhartid[7:0]),
     .gpr_0 (0),
     .gpr_1 (rf_inst.reg_data[1]),
     .gpr_2 (rf_inst.reg_data[2]),
@@ -328,7 +328,7 @@ DifftestArchIntRegState DifftestArchIntRegState (
 
 DifftestTrapEvent DifftestTrapEvent (
     .clock   (clk),
-    .coreid  (0),
+    .coreid  (csr_inst.mhartid[7:0]),
     .valid   (wb_cmt_out.trap),
     .code    (rf_inst.reg_data[10][2:0]),
     .pc      (wb_cmt_out.pc),
@@ -338,7 +338,7 @@ DifftestTrapEvent DifftestTrapEvent (
 
 DifftestCSRState DifftestCSRState (
     .clock         (clk),
-    .coreid        (0),
+    .coreid        (csr_inst.mhartid[7:0]),
     .priviledgeMode(3), // 3 = Machine Mode (M-Mode)
     .mstatus       (csr_inst.mstatus),
     .sstatus       (0),

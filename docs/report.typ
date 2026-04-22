@@ -3,7 +3,7 @@
 #show: casual
 
 #set document(
-  title: "Computer Architecture\nLab3 Report",
+  title: "Computer Architecture\nLab4 Report",
   author: "夏澄奕 24302010011",
   date: datetime.today()
 )
@@ -12,300 +12,286 @@
 
 = 实验要求
 
-== 基本要求
+本次 Lab4 的目标是在现有五级流水 CPU 上增加 CSR 指令与 CSR 寄存器支持，并通过 `make test-lab4` 对应测试。根据实验要求，至少需要实现 `CSRRW`、`CSRRS`、`CSRRC`、`CSRRWI`、`CSRRSI`、`CSRRCI` 六条 CSR 读写指令，以及 `mstatus`、`mtvec`、`mip`、`mie`、`mscratch`、`mcause`、`mtval`、`mepc`、`mcycle`、`mhartid`、`satp` 等 CSR 的读写与 Difftest 连接。
 
-增加 RISC-V CPU 对*跳转指令*、*移位指令*、和*位操作指令*的支持。具体的指令有：
-/ 跳转指令: `beq, bne, blt, bge, bltu, bgeu, auipc, jalr, jal`
-/ 移位指令: `slli, srli, srai, sll, srl, sra, slliw, srliw, sraiw, sllw, srlw, sraw`
-/ 位操作指令: `slti, slt, sltu, sltiu`
+与 Lab3 相比，本次实验的核心变化不在于新增一条执行通路，而是在原有流水线中补入一套与通用寄存器并行的 CSR 数据通路，并在控制上处理 CSR 的特殊语义。CSR 指令既要把旧 CSR 值写回整数寄存器，又要把更新后的新值写回 CSR 文件；同时 CSR 不参与普通转发，因此还必须补充相关冒险处理逻辑。
 
-实现后应通过 `test-lab3` & `test-lab3-extra` 。
-
-== 测试程序编译
-
-利用 `riscv64-unknown-elf-g++` 编译器和 https://github.com/26-Arch/testgen 提供的基本库编写 `C++` 程序使用测试框架运行。
+本实现不仅完成了实验要求中的 M 态 CSR，还额外实现了 `sstatus`、`stvec`、`sscratch`、`sepc`、`scause`、`stval`、`sie`、`sip`、`medeleg`、`mideleg`、`pmpcfg0`、`pmpaddr0` 等寄存器，作为 bonus 功能的扩展。
 
 = 添加新功能
 
-== 跳转指令
+== CSR 指令译码与控制信号扩展
 
-=== version 1: 立即跳转
+Lab3 的译码结果主要围绕整数运算、访存与分支展开。到了 Lab4，`instr_decode_unit` 需要识别 `opcode = 7'b1110011` 的 SYSTEM 指令，并进一步依据 `funct3` 区分六种 CSR 操作。在实现上，我沿用了现有“数据与操作分离”的组织方式，没有为 CSR 单独设计一套旁路执行单元，而是仅在流水寄存器中增加 CSR 所需的最小控制信息：
 
-#figure(
-  image(width: 100%, "asset/branch-instant.svg"),
-  caption: [跳转指令执行示意图]
-) <branch_handling>
+- `ex_op.use_csr`：指示 EX 阶段将第二操作数切换为 CSR 读出值。
+- `wb_op.wcsr`：指示 WB 阶段是否真的向 CSR 文件写回。
+- `wb_op.csrd`：保存目标 CSR 地址，供最终写回使用。
 
-新增特殊模块 Branch Unit (BU) 负责控制跳转。在硬件实现上，BU 被刻意设计为与 ALU 平行的独立计算单元。RISC-V 规范明确指出：“条件分支指令的目标地址通过将符号扩展的 12 位 B 型立即数加到 PC 上来计算。” 若由 ALU 同时负责计算目标地址（`pc + imm`）与条件比较（`rs1 == rs2`），会引发严重的结构冒险。因此，EXU 将运算结果和指令操作通过分支请求总线（branch request）传递给内置独立比较器的 BU。
+CSR 指令的一个关键点是“读旧值，写新值”。因此在本设计中，整数寄存器写回值与 CSR 写回值被显式拆开：前者始终是旧 CSR 值，后者则是 ALU 计算得到的新 CSR 值。这样可以保证 CSR 指令在不破坏原有流水结构的前提下，精确符合 RISC-V 语义。
 
-#show raw.where(block: true): set block(breakable: false)
-```sv
-typedef enum u3 {
-  BR_NONE,
-  BR_JUMP,
-  BR_BEQ,
-  BR_BNE,
-  BR_BLT,
-  BR_BGE,
-  BR_BLTU,
-  BR_BGEU
-} br_op_t;
-```
-```sv
-/* Branch Request */
-typedef struct packed {
-  addr_t dst;
-  word_t rdata1, rdata2;
-  br_op_t op;
-} br_req_t;
-```
-
-BU 纯粹通过组合逻辑对是否进行分支进行判断，一旦判断成立，立即在当前时钟周期的上升沿到来前发出 `flush` 信号，清理 IF/ID 和 ID/EX 寄存器中刚取出的错误指令，并要求 IFU 强行跳转至分支位置。
+对于 `CSRRS/CSRRC` 与其立即数版本，代码中也处理了 `rs1/zimm == 0` 时“只读不写”的特殊规则：此时仍然读取旧 CSR 值并写回 `rd`，但禁止对 CSR 文件产生写请求。
 
 ```sv
-always_comb begin : output_driver
-  br = 1'b0;
-  br_dst = req.dst;
-  case (req.op)
-    BR_NONE:  br = 1'b0;
-    BR_JUMP:  br = 1'b1;
-    //...
-    BR_BGEU:  br = (req.rdata1 >= req.rdata2);
-  endcase
-end
-```
+out.wb_op.csrd = in.instr[31:20];
+out.rs2 = in.instr[31:20]; // csr address
+out.ex_op.use_csr = 1'b1;
 
-=== _version 2: 信号跳转_
-
-可恶的助教引入了可变内存延迟，导致 version 1 在 IFU 中跳转 PC 的过程中会出现 请求时改变地址的问题#emoji.face.angry.red，违反指令总线规定。
-但是我想到了使用信号暂存的方式来给指令总线流出完成请求的时间#emoji.face.nerd。
-
-#figure(
-  image("asset/branch-signal.svg"),
-  caption: [信号跳转示意图]
-)
-
-面对引入了真实握手协议与可变延迟的指令总线（`ibus`），直接在分支发生时强行修改 IFU 的当前 PC 会导致总线请求地址在传输中途发生突变，严格违反了硬件总线的**地址稳定性规则（Address Stability Rule）**。为了使 IFU 成为一个遵守协议的总线主设备，同时不遗漏任何来自 EXU 的分支跳转，本架构引入了同步信号暂存槽（Signal Slot）机制。
-
-具体实现方式如下：
-
-/ 信号捕获与解耦 (Signal Slot): 新增一个单深度的同步状态机（`signal_slot` 模块）。当 BU 计算出跳转成立时，它会发出仅持续一个周期的脉冲信号。`signal_slot` 在时钟边沿捕获该脉冲以及目标地址 `br_dst`，并将其持久化为稳定的 `br_signal` 供 IFU 读取。这完美实现了控制流发送方与接收方的时序解耦。
-
-```sv
-/* Branch Signal Slot */
-logic br_signal;
-addr_t br_dst_signal;
-logic ack_br_signal;
-signal_slot #(addr_t) br_signal_slot (
-  .clk        (clk),
-  .rst        (reset),
-  .din        (br_dst),
-  .dout       (br_dst_signal),
-  .push       (br),
-  .has_signal (br_signal),
-  .ack        (ack_br_signal)
-);
-```
-
-/ 组合逻辑阻塞 (Combinational IFU): IFU 保持为纯组合逻辑。在发起总线请求后，它会无视外界的跳转中断，通过逻辑死锁维持当前的 `curr_pc` 状态不变，确保 `ibus` 看到绝对稳定合规的请求地址。
-/ 延后响应与指令冲刷 (Ack & Squash): 当缓慢的内存终于返回数据并拉高 `data_ok` 时，IFU 的组合逻辑解除阻塞，并第一时间检查暂存的 `br_signal`。若存在跳转信号，说明刚才耗时取到的指令属于错误路径（预测失败）。IFU 会果断将其丢弃（向下一级输出 NOP 空指令），同时将 `next_pc` 导向分支目标，并同步发出 `ack_br_signal` 清空信号槽，无缝开启新路径的取指。
-
-```sv
-always_comb begin: pc_driver
-  ack_br_signal = 1'b0;
-  if (!ibus_resp.addr_ok || !ibus_resp.data_ok) // wait for ibus
-    next_pc = curr_pc;
-  else if (br_signal) begin
-    next_pc = br_dst_signal;
-    ack_br_signal = 1'b1;
-  end else
-    next_pc = curr_pc + 4; // sequential execution
+if (funct3[2]) begin // imm
+  out.ex_op.use_imm = 1'b1;
+  out.imm = {59'b0, rs1}; // zero extend
+  out.rs1 = '0;           // no reg file read
+end else begin // reg
+  out.ex_op.use_imm = 1'b0;
 end
 
-always_comb begin : output_driver
-  except = 1'b0; // ibus stall is not considered a exception
-  out = IFDEFAULT;
-  /* Discard instruction if branch. */
-  if (ibus_resp.addr_ok & ibus_resp.data_ok & !br_signal) begin
-    out.instr = ibus_resp.data;
-    out.pc = curr_pc;
-  end
-end
-```
+/* If it is an RS or RC instruction, and rs1/zimm is 0,
+  DO NOT write to the CSR. */
+out.wb_op.wcsr = (funct3[1:0] == 2'b01) ? 1'b1 : (rs1 != 5'b0);
 
-/ 寄存器立即清理: 虽然指令总线可以等，但是寄存器必须在出现跳转请求时立即清理，所以 Flush 信号由 Branch Unit 直接控制。
-
-== 位移指令 & 位操作指令
-
-位移指令 & 位操作指令均通过扩展 ALU 运算进行实现。由于 Lab2 的重构设计，只需对 IDU 和 ALU 进行少量改动就可以支持新的指令，并且重新利用了 `alu_op_t` 中的 `sgn` 和 `wd` 字段来判断符号扩展和 32 位指令。
-
-```sv
-typedef enum u4 {
-  ARITH_ADD,
-  //...
-  ARITH_LT,
-  ARITH_SL,
-  ARITH_SR
-} arith_op_t;
-```
-```sv
-/* ALU Execution */
-case (op.op)
-  ARITH_ADD: res = op1 + op2;
-  // ...
-  ARITH_LT: begin
-    if (op.sgn) res = {63'b0, $signed(op1) < $signed(op2)};
-    else res = {63'b0, op1 < op2};
-  end
-  ARITH_SL: begin
-    if (op.wd) res = op1 << op2[4:0];
-    else res = op1 << op2[5:0];
-  end
-  ARITH_SR: begin
-    if (op.sgn) begin
-      if (op.wd) res = $signed(op1) >>> op2[4:0];
-      else res = $signed(op1) >>> op2[5:0];
-    end else begin
-      if (op.wd) res = op1 >> op2[4:0];
-      else res = op1 >> op2[5:0];
-    end
-  end
-  // ...
+case (funct3[1:0])
+  2'b01: out.ex_op.alu_op.op = ARITH_SRC1; // RW
+  2'b10: out.ex_op.alu_op.op = ARITH_OR;   // RS
+  2'b11: out.ex_op.alu_op.op = ARITH_ANDN; // RC
+  default: except = 1'b1;
 endcase
 ```
 
-对于算术右移指令（SRA/SRAI），ALU 直接利用 SystemVerilog 的原生操作符，通过 `$signed()` 强制转换操作数，使得底层的逻辑门在右移时自动复制符号位。对于小于置位指令（SLT/SLTU），同样通过 `sgn` 标志位引导独立的比较逻辑直接输出 64 位宽的布尔值 1 或 0。
+== CSR 数据通路与写回路径
 
-= 仿真测试
+为了支持 CSR 的“读旧值到 `rd`、写新值到 CSR”双目标语义，本次实验对 Lab3 的执行与写回通路做了三项关键修改。
+
+第一，`data_resolve_unit` 在原有寄存器堆读口之外增加了一组 CSR 只读总线。对于普通指令，`data1/data2` 仍来自 `rs1/rs2` 或 `pc/imm`；对于 CSR 指令，则改为“`data1 = rs1 或 zimm`，`data2 = csrdata`”。这样同一个 ALU 就可以直接复用来完成三种 CSR 运算：
+
+- `CSRRW/CSRRWI`：把 `data1` 直接透传为新 CSR 值；
+- `CSRRS/CSRRSI`：计算 `csr | src`；
+- `CSRRC/CSRRCI`：计算 `csr & ~src`。
+
+第二，`execution_unit` 输出被拆成 `wb_data_rf` 与 `wb_data_csr` 两路。`wb_data_rf` 保存写回整数寄存器的数据，对 CSR 指令来说即旧 CSR 值；`wb_data_csr` 保存写回 CSR 文件的数据，即 ALU 的计算结果。
+
+第三，`write_back_unit` 在原有寄存器堆写口之外增加 `csrwbus_req`，把 CSR 写入统一延后到 WB 阶段完成。这样设计的优点是结构清晰：CSR 更新与普通寄存器写回在同一提交时刻发生，便于与现有流水级边界保持一致。
 
 #figure(
-  image("asset/simulation.png"),
-  caption: [Simulation Result]
+  image("asset/pipeline.png"),
+  caption: [CSR DataPath]
 )
 
-仿真测试编译对代码要求较高，需要简单修改一下一些 wire 的定义使用顺序。
-
-并且由于 Vivado Xsim 使用的是 4-state simulation，开始的垃圾数据由`X`表示，需要将原来 ALU 代码中的`$fatal`语句改为`$warning`。
-为了保证安全性，给 ALU 添加了 `except` 输出来指示异常，防止非法语句影响后续执行。
-
-```vs
-  /* ALU Execution */
-  case (op.op)
-    ARITH_ADD: res = op1 + op2;
-    ARITH_SUB: res = op1 - op2;
-    // ...
-    default: begin
-      except = 1'b1;
-      res = 64'b0;
-`ifndef SYNTHESIS
-      $error("Unrecongnized alu operation: %d.", op.op);
-`endif
-    end
-  endcase
-```
 ```sv
-/* Execution Unit Output */
-always_comb begin : output_driver
-  stall = !alu_done;
-  out = EXDEFAULT;
-  except = alu_except;
-  if (!stall & !except) begin
-    // ...
+always_comb begin: csrbus_driver
+  csrbus_req.addr = rs2;
+  csrdata = csrbus_resp.data;
+end
+
+always_comb begin: resolve_logic
+  if (!use_csr) begin
+    data1 = use_pc ? pc : rdata1;
+    data2 = use_imm ? imm : rdata2;
+  end else begin
+    data1 = use_imm ? imm : rdata1;
+    data2 = csrdata;
   end
 end
 ```
 
-= 上板测试
+```sv
+// execution_unit.sv
+out.wb_data_rf = in.ex_op.use_csr ? csrdata : alu_res;
+out.wb_data_csr = alu_res;
 
-由于`Vivado`安装在`WSL2`环境下，上板测试使用了`usbipd`将 FPGA 开发板端口暴露至`WSL2`环境中；并使用`screen`指令读取端口数据。
-```sh
-# Windows
+// write_back_unit.sv
+rwbus_req.en = in.wb_op.rd != '0;
+rwbus_req.data = in.wb_data_rf;
+rwbus_req.addr = in.wb_op.rd;
 
-# Find the usb bus.
-usbipd list
-
-# Bind bus.
-usbipd bind --busid <listed_busid>
-
-# Attach to wsl2.
-usbipd attach --wsl <distribution> --busid <listed_busid>
-
-# Detach from wsl2.
-usbipd detach --all
-
-# Unbind bus.
-usbipd unbind --all
+csrwbus_req.en = in.wb_op.wcsr;
+csrwbus_req.data = in.wb_data_csr;
+csrwbus_req.addr = in.wb_op.csrd;
 ```
 
-```sh
-# WSL2
+== CSR 文件与寄存器掩码
 
-# Check port.
-lsusb
+本次实验新增了独立的 `csr_file` 模块，负责管理所有 CSR 的组合读与时序写。该模块的实现思路与整数寄存器堆类似，但针对 CSR 的规范要求增加了掩码与派生寄存器处理。
 
-# Install vivado cable drivers.
-sudo ./tools/Xilinx/Vivado/2018.3/data/xicom/cable_drivers/lin64/install_script/install_drivers/install_drivers
+在读路径上，`csr_file` 通过 `rbus_req.addr` 组合输出对应 CSR 的当前值；在写路径上，仅在时钟上升沿且 `wbus_req.en` 为真时更新目标寄存器。当前实现中，`mcycle` 被设计为每周期自动加一的周期计数器，并可通过读口直接暴露其值；`mhartid` 始终固定为 0，用于单核场景下的 Difftest `coreid` 连接。
 
-# Read serial output from board.
-sudo screen /dev/ttyUSB1
-```
+CSR 与通用寄存器最显著的不同在于“不是每一位都可写”。为此，我将掩码常量统一整理在 `vsrc/include/csr.sv` 中，例如：
 
-/ 实验结果:
+- `MSTATUS_MASK` 约束 `mstatus` 的可写位；
+- `MIP_MASK` 约束 `mip` 的可写位；
+- `MTVEC_MASK` 约束 `mtvec/stvec` 的合法格式；
+- `SSTATUS_MASK` 则用于从 `mstatus` 中抽取 `sstatus` 子集。
+
+代码中 `sstatus` 没有独立物理存储，而是通过 `assign sstatus = word_t'(mstatus) & SSTATUS_MASK` 由 `mstatus` 派生；写 `sstatus` 时也只会修改 `mstatus` 中对应的子字段。这种实现方式完全符合手册中“`sstatus` 是 `mstatus` 子集”的定义。
+
 #figure(
-  image("asset/serial_output.png")
+  image("asset/csr-dependency.svg"),
+  caption: [CSR Register Dependency]
 )
+
+```sv
+parameter u12 CSR_MIE = 12'h304;
+parameter u12 CSR_MIP = 12'h344;
+parameter u12 CSR_MTVEC = 12'h305;
+parameter u12 CSR_MSTATUS = 12'h300;
+parameter u12 CSR_MSCRATCH = 12'h340;
+parameter u12 CSR_MEPC = 12'h341;
+parameter u12 CSR_SATP = 12'h180;
+parameter u12 CSR_MCAUSE = 12'h342;
+parameter u12 CSR_MCYCLE = 12'hb00;
+parameter u12 CSR_MTVAL = 12'h343;
+parameter u12 CSR_STVEC = 12'h105;
+parameter u12 CSR_SSTATUS = 12'h100;
+
+parameter u64 MSTATUS_MASK = 64'h7e79bb;
+parameter u64 SSTATUS_MASK = 64'h800000030001e000;
+parameter u64 MIP_MASK = 64'h333;
+parameter u64 MTVEC_MASK = ~(64'h2);
+```
+
+```sv
+assign sstatus = word_t'(mstatus) & SSTATUS_MASK;
+
+always_ff @(posedge clk) begin: wbus_driver
+  if (rst) begin
+    mstatus <= '0;
+    mtvec   <= 64'b0;
+    mie     <= 64'b0;
+    mip     <= 64'b0;
+  end else begin
+    mcycle <= mcycle + 64'd1;
+    if (wbus_req.en) begin
+      case (wbus_req.addr)
+        CSR_MTVEC:   mtvec <= wbus_req.data & MTVEC_MASK;
+        CSR_MIP:     mip <= wbus_req.data & MIP_MASK;
+        CSR_MSTATUS: mstatus <= mstatus_t'(wbus_req.data & MSTATUS_MASK);
+        CSR_SSTATUS: mstatus <= mstatus_t'((word_t'(mstatus) & ~SSTATUS_MASK) |
+                                           (wbus_req.data & SSTATUS_MASK));
+        default:     ;
+      endcase
+    end
+  end
+end
+```
+
+== 流水线冒险处理：CSR 不转发，只阻塞
+
+实验文档特别强调：CSR 虽然也是一种“寄存器”，但不应沿用通用寄存器的转发策略，而应在写回期间刷新或阻塞流水线，避免后续指令在旧 CSR 状态下继续执行。
+
+本实现采用的策略是：
+
+- 在 `forward_unit` 中显式排除 CSR 场景，`rs2` 的转发仅在 `!use_csr` 时生效；
+- 新增 `hazard_detection_unit`，统一处理普通 load-use 冒险与 CSR 冒险；
+- 当 LSU/WB 阶段存在待提交的 CSR 写入时，直接拉高 `hdu_stall`，阻止前级继续推进。
+
+这样做的结果是，任何依赖 CSR 新值的后续指令都必须等到 CSR 真正在 WB 阶段完成提交后，才会再次进入 EX 阶段读取 CSR 文件。虽然这种方法牺牲了一点性能，但控制代价低、行为清晰，而且与实验要求“CSR 不应转发”保持一致。
+
+与 Lab3 相比，这也是本次实验中最重要的结构性变化之一：原本主要承担数据旁路职责的前递逻辑被“瘦身”，而冒险检测被单独抽成 HDU，使 CSR 相关停顿与普通 load-use 停顿统一在一处处理，结构上更清楚。
+
+#figure(
+  image("asset/csr-execution.svg"),
+  caption: [CSR Instruction Execution]
+)
+
+```sv
+// forward_unit.sv
+if (ls_in.wb_op.rd != '0
+    & !ex_in.ex_op.use_csr
+    & ex_in.rs2[4:0] == ls_in.wb_op.rd) begin
+  fwd2.overwrite = 1'b1;
+  fwd2.data = ls_in.wb_data_rf;
+end
+
+// hazard_detection_unit.sv
+if (ls_in.wb_op.rd != '0
+  & !ex_in.ex_op.use_csr
+  & ex_in.rs2[4:0] == ls_in.wb_op.rd
+  & ls_in.ls_op.ls_type == LS_LOAD) begin
+  stall = 1'b1;
+end
+
+if (ls_in.wb_op.wcsr | wb_in.wb_op.wcsr) stall = 1'b1;
+```
+
+== Difftest 与调试接口连接
+
+为了让 Difftest 正确观察到 CSR 状态，本次实验将 `core.sv` 中多个提交接口的 `coreid` 统一改为 `csr_inst.mhartid[7:0]`，从而满足实验文档对 `mhartid` 的要求。
+
+此外，`DifftestCSRState` 已连接到本实现中的主要 M 态 CSR，包括 `mstatus`、`mepc`、`mtval`、`mtvec`、`mcause`、`satp`、`mip`、`mie`、`mscratch` 等。这样一来，参考模型就可以在指令提交时同步检查 CSR 状态是否一致。对于本次实验尚未真正触发的异常返回与特权切换机制，相关 CSR 目前更多体现为“状态寄存器与接口完备性”的支撑作用。
+
+== 本次 Lab4 的 CSR 寄存器作用简述
+
+这里简要概括本次实现中比较重要的 CSR 含义，也作为 bonus 内容的一部分：
+
+- `mstatus`：机器态全局状态寄存器，保存中断使能、特权级相关状态位等；
+- `mtvec`：异常/中断入口基地址；
+- `mepc`：记录异常返回地址；
+- `mcause`：记录异常或中断原因；
+- `mtval`：记录与异常相关的附加信息；
+- `mie` / `mip`：分别表示中断使能位与挂起位；
+- `mscratch`：供机器态软件保存上下文的暂存寄存器；
+- `mcycle`：累计 CPU 时钟周期数；
+- `mhartid`：硬件线程编号，本实验固定为 0；
+- `satp`：页表与地址转换相关控制寄存器；
+- `sstatus` / `sie` / `sip` 等：Supervisor 模式下可见的状态或中断子集寄存器。
 
 = 遇到的问题与解决方法
 
-在指令扩展的过程中，主要遇到了以下三个微架构层面的数据与时序问题：
+== 问题一：CSR 指令需要同时更新两个目标
 
-+ *JAL/JALR 目标地址与返回地址写回冲突*：
-  跳转指令不仅需要改变 PC，还需要将返回地址写入目标寄存器。在初版设计中，写回阶段（Write-back）默认接收 ALU 的输出。但此时 ALU 正在计算 `pc + imm`（即跳转目标地址），导致目标地址被错误地写入了 `rd`。
+最初如果直接沿用 Lab3 的单一 `wb_data` 设计，会遇到一个语义冲突：CSR 指令既要把“旧 CSR 值”写回 `rd`，又要把“新 CSR 值”写回 CSR 文件，这两个值并不相同。
 
-  *解决方法*：在 EXU 的输出驱动段增加特殊的路由逻辑。当检测到 `BR_JUMP` 信号时，强制将写回总线（`wb_data`）拦截并替换为 `in.pc + 4`，而 ALU 的计算结果则专属用于修改下一周期的 PC。
+解决方法是将写回数据一分为二：`wb_data_rf` 用于整数寄存器，`wb_data_csr` 用于 CSR 文件。这样 ALU 输出不再直接等同于寄存器堆写回值，而是根据指令类型进行分流，彻底消除了数据语义混淆。
 
-+ *32位移位指令（如 sllw）的越界移位导致数据清零*：
-  在执行如 `sllw x5, x6, x7` 且 `x7` 的值为 32 时，初版 ALU 会将数据左移 32 位，导致低 32 位被全部清零。然而，RISC-V 手册规定：“SLLW、SRLW 和 SRAW 操作 32 位值……移位量由 rs2[4:0] 给出。” 这意味着当移位量为 32（二进制 `10_0000`）时，其低 5 位为 0，实际应当执行 0 位移位。
+== 问题二：CSR 不能走普通转发
 
-  *解决方法*：在 ALU 中引入严格的移位量掩码截断，根据指令的 `wd` 标志位，使用三目运算符 `op.wd ? op2[4:0] : op2[5:0]`，确保 32 位指令强制忽略第 5 位。
+如果简单地把 CSR 当成另一类普通寄存器并加入转发路径，那么后续指令可能会在 CSR 尚未真正提交时观察到不一致状态，这与实验要求冲突。
 
-+ *控制流引发的幽灵指令泄露*：
-  在早期的测试中，由于流水线冲刷（Flush）信号未能在时钟边缘正确同步，导致本该被丢弃的指令泄露进了 EXU 改变了架构状态。
+解决方法是明确区分“可旁路的 GPR 相关数据冒险”和“必须等待提交的 CSR 状态冒险”。在实现上，前者继续交由 `forward_unit` 处理，后者由新增的 `hazard_detection_unit` 统一阻塞。这样一来，设计意图非常明确，也更利于后续扩展异常/中断功能。
 
-  *解决方法*：明确组合逻辑的时序。将 BU 产生的 `br_taken` 信号转化为全局冲刷信号，直接硬连线至 `if_id_reg` 与 `id_ex_reg` 的清空输入端。在下一个时钟上升沿到来时，硬件会直接舍弃错误数据并锁存一个合法的 NOP 指令。
+== 问题三：部分 CSR 不是全位可写
 
-+ *可变总线延迟（Dynamic Latency）违背地址稳定性规则*：
-  由于测试环境更新，引入了真实的 `ibus` 和 `dbus` 可变延迟。当 IFU 正在阻塞等待内存响应时，若 EXU 解析出分支跳转并立即修改了当前的 PC，会导致正在进行中的总线请求地址发生突变，直接引发测试框架的总线错误（Abort）。
-  
-  *解决方法*：引入信号暂存机制（Signal Slot）解耦控制流。将 IFU 保持为纯组合逻辑，新增一个同步的单深队列暂存器来捕获单周期的分支请求。IFU 在等待内存期间严格保持当前请求地址不变；当内存握手终于完成（`data_ok`）时，IFU 的组合逻辑检查暂存的跳转信号，若存在分支请求，则果断丢弃刚取到的失效指令（替换为 NOP），将下一周期的 PC 导向分支目标，并向暂存器发出 `ack` 信号清空队列。这一设计完美兼顾了总线时序协议与精准的控制流转移。
+CSR 的坑点之一在于很多寄存器只允许修改其中部分位，若直接整寄存器覆盖写回，会与参考模型不一致。
 
-+ *“内存墙”导致的 IPC 性能骤降*：
-  在顺利通过功能测试后，性能统计显示 Lab3 的 IPC 仅为 0.209 。起初怀疑是流水线气泡未能正确消除或分支预测惩罚过高。
+解决方法是在 `csr.sv` 中集中定义 mask，并在 `csr_file` 写入时显式按位过滤。对于 `sstatus` 这类逻辑子寄存器，则不单独存储，而是统一映射到 `mstatus` 的相应字段。这既减少了重复状态，也保证了读写行为与规范一致。
 
-  *解决方法*：经过波形与时序分析，确认这是真实的“内存墙（Memory Wall）”现象，而非硬件逻辑 Bug。由于每次取指（IF）和访存（LS）都必须原地等待内存长达 4~5 个周期的动态响应，导致 CPU 大部分时间处于 `stall` 冻结状态（1 条指令 / 5 个周期 = 0.2 IPC）。这一数据证明了流水线的互锁（Interlock）与阻塞信号正在绝对安全、正确地保护着数据流。这也明确了流水线设计的下一个重要迭代方向：引入 L1 Cache 以打破冯·诺依曼架构的内存瓶颈。
+== 问题四：Difftest 需要看到真实 CSR 状态
 
-= 性能测试
+CSR 做对并不代表 Difftest 一定能过，如果提交接口没有把 CSR 与 `coreid` 正确连接出去，仍然会在对拍时失败。
 
-本架构在仿真环境下的核心性能指标如下（开启动态访存延迟）：
+解决方法是在 `core.sv` 中统一调整 Difftest 接口连接，把 `coreid` 接到 `mhartid[7:0]`，并将关键 CSR 暴露给 `DifftestCSRState`。这样在调试时可以快速定位问题究竟来自执行逻辑、CSR 文件还是对拍接口本身。
 
-#table(
-  columns: 2,
-  [*Architecture*], [Pipeline],
-  [*IPC (Lab1)*], [0.272],
-  [*IPC (Lab1-Extra)*], [0.036],
-  [*IPC (Lab2)*], [0.203],
-  [*IPC (Lab3)*], [0.209],
-  [*IPC (Lab3-Extra)*], [0.125],
-  [*Critical Path Delay(ns)*], [4.800],
-  [*Estimated Frequency(MHz)*], [208.33],
-)
 
 = 项目总览与核心设计理念
 
 #figure(
-  image(height: 70%, "asset/pipeline.svg"),
+  image(height: 70%, "asset/pipeline.png"),
   caption: [流水线 CPU 架构总览图]
 ) <architecture_overview>
+
+本项目实现的是一个基于 RISC-V 的五级流水线 CPU。整体上由取指、译码、执行、访存、写回五个阶段串联而成，并以流水寄存器作为唯一的阶段边界。Lab1-Lab4 的工作并不是反复推翻重做，而是在这套骨架上持续增量扩展：先建立可工作的流水框架，再补充乘除法、前递与停顿机制，最后在 Lab4 引入 CSR 与特权相关状态。
+
+从模块划分上看，顶层 `core.sv` 负责把多个功能模块装配成一台完整处理器：
+
+- `pc` 与 `instr_fetch_unit` 负责程序计数器维护与指令获取；
+- `instr_decode_unit` 负责将原始指令翻译为统一的操作描述；
+- `execution_unit` 负责算术逻辑、乘除法以及分支目标计算；
+- `load_store_unit` 负责访存请求生成与访存结果整理；
+- `write_back_unit` 负责把结果提交到整数寄存器堆和 CSR 文件；
+- `forward_unit`、`hazard_detection_unit` 与 `branch_unit` 共同负责流水线控制。
+
+这样的组织方式使项目具有比较强的可扩展性。每个阶段都尽量只处理当前阶段必须完成的事情，而复杂控制则通过结构化总线在阶段之间传递，避免某个模块既做译码、又做执行、还要偷偷决定写回策略。
+
+== 总体架构
+
+整个 CPU 采用标准五级流水：
+
+- IF：依据当前 `pc` 从指令存储器取指，并接收来自分支单元的重定向；
+- ID：解析指令格式，生成 `ex_op`、`ls_op`、`wb_op` 等控制结构；
+- EX：完成整数 ALU、乘除法、分支比较、CSR 运算与地址计算；
+- LS：完成加载/存储请求，处理访存对齐后的数据搬运；
+- WB：统一完成对寄存器堆和 CSR 文件的提交。
+
+流水线阶段之间通过泛型化的 `pipeline_register` 隔离。每个阶段只观察上一级寄存器输出，并在当前周期内生成下一级寄存器输入。这种结构让 flush、stall 与异常位传递都保持统一，也使调试时可以直接按阶段追踪状态。
 
 == 设计理念
 
@@ -317,3 +303,30 @@ sudo screen /dev/ttyUSB1
 
 === Exception Handling (防御性与安全降级)
 本项目的代码遵行 Correct by Construction 原则，CPU 必须为任何未知的非法输入做好准备。当任何一个 Unit 遇到不支持的操作或发生异常时，它*必须*输出一个合法的“有效空指令（VALID NOP）”并附带异常标志传递下去，而不是在原地产生未定义行为或导致仿真器崩溃。这些异常标志会随着数据流向下传递，只会在流水线的最后阶段（Write-back 提交时）才决定是否触发中止（Abort）。这确保了流水线的脏数据或预测错误路径在被冲刷前，绝不会污染整个机器的架构状态。
+
+== 关键控制模块
+
+除了主数据通路外，本项目的另一个重点是控制通路的清晰拆分。当前版本中，较关键的控制模块主要有三类：
+
+- `forward_unit`：解决大多数 GPR 数据相关，使结果尽量不因等待写回而停顿；
+- `hazard_detection_unit`：处理无法通过前递消解的 load-use 与 CSR 冒险；
+- `branch_unit` 与分支信号槽：完成跳转决策、PC 重定向与前级冲刷。
+
+其中一个值得强调的点是：本项目并没有把所有控制都硬塞进顶层，而是倾向于把“转发”“停顿”“分支”拆成相对独立的小模块。这样做虽然在连线数量上稍微复杂一些，但模块职责清楚，后续继续扩展时也更容易定位问题。
+
+== 本阶段项目状态
+
+截至当前 Lab4 分支，项目已经具备以下核心能力：
+
+- 支持整数基本运算、访存、跳转、分支以及乘除法扩展；
+- 支持数据前递、load-use 停顿与分支冲刷；
+- 支持 CSR 指令、CSR 文件和 Difftest 相关 CSR 状态输出；
+- 在现有实验要求下已经可以通过对应测试。
+
+从整个项目演进的角度看，Lab4 的意义不是孤立地“多做了几个 CSR”，而是让这颗 CPU 第一次具备了较完整的架构状态管理能力。寄存器堆之外的系统级状态被正式纳入流水线，这为后续实现异常、中断、特权切换与更完整的操作系统支持打下了结构基础。
+
+#quote[
+  插图建议：现有的 [pipeline.png] 已适合放在本章开头。
+  如果还想补一张总结图，最推荐的是“顶层模块连接图”或“Lab1-Lab4 演进图”，
+  放在本章末尾，用来展示整个项目如何从基础流水线逐步扩展到当前状态。
+]
