@@ -49,7 +49,6 @@ always_comb begin: hazard_detection
   if (ls_wb.wb_op.wcsr) begin
     stall_til_lsu = 1'b1;
     `UNIT_LOG("HDU", $sformatf("Stall due to CSR hazard. ex_ls.wcsr=%b ls_wb.wcsr=%b", ex_ls.wb_op.wcsr, ls_wb.wb_op.wcsr))
-    $fatal(1, "STOP");
   end
 end
   

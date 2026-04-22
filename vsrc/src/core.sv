@@ -59,6 +59,7 @@ csr_rbus_resp_t csr_rbus_resp;
 csr_wbus_req_t csr_wbus_req;
 csr_trap_rbus_t csr_trap_rbus;
 csr_trap_wbus_t csr_trap_wbus;
+exc_op_t csr_exc_op;
 csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
@@ -68,7 +69,7 @@ csr_file csr_inst (
   .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
   .trap_wbus(csr_trap_wbus),
-  .exc_op   (ls_wb_out.exc_op),
+  .exc_op   (csr_exc_op),
   .wbus_req (csr_wbus_req)
 );
 /* IFU Stage */
@@ -272,6 +273,9 @@ redirection_signal rd_signal_inst (
 );
 
 /* Exception Unit */
+assign csr_exc_op = (ls_wb_state_out.valid & !ls_wb_state_out.suppress) ?
+                    ls_wb_out.exc_op : '0;
+
 exception_unit exc_inst (
   .exc_op       ((wb_cmt_state_in.valid & !wb_cmt_state_in.suppress) ?
                   wb_cmt_in.exc_op : '0),
@@ -317,7 +321,7 @@ u64 cycleCnt = 0;
 u64 instrCnt = 0;
 always_ff @(posedge clk) begin
   cycleCnt <= cycleCnt + 1;
-  if (wb_cmt_state_out.valid) begin
+  if (wb_cmt_state_out.valid && !wb_cmt_state_out.suppress) begin
     instrCnt <= instrCnt + 1;
   end
 
@@ -364,7 +368,7 @@ DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
     .coreid  (0),
     .index   (0),
-    .valid   (wb_cmt_state_out.valid),
+    .valid   (wb_cmt_state_out.valid & !wb_cmt_state_out.suppress),
     .pc      (wb_cmt_out.pc),
     .instr   (wb_cmt_out.instr),
     .skip    (wb_cmt_out.skip),
