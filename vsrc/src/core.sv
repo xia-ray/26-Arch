@@ -342,12 +342,14 @@ cycleCnt,
     log_queue.push_back(current_cycle_log);
     if (log_queue.size() > 20) void'(log_queue.pop_front());
 
-    if (cycleCnt == 100) begin
+    if (cycleCnt < 100) begin
+      $fwrite(log_fd, "%s", current_cycle_log);
+    end else begin
       $fclose(log_fd);
       log_fd = $fopen("cpu_state.log", "w");
-      foreach (log_queue[i]) $fwrite(log_fd, "%s", log_queue[i]);
-    end else begin
-      $fwrite(log_fd, "%s", current_cycle_log);
+      foreach (log_queue[i]) begin
+        $fwrite(log_fd, "%s", log_queue[i]);
+      end
     end
     $fflush(log_fd);
   end
@@ -423,8 +425,8 @@ DifftestCSRState DifftestCSRState (
     .priviledgeMode(csr_inst.priv), 
     .mstatus       (csr_inst.mstatus),
     .sstatus       (csr_inst.sstatus),
-    .mepc          ({csr_inst.mepc, 1'b0}),
-    .sepc          ({csr_inst.sepc, 1'b0}),
+    .mepc          (csr_inst.mepc),
+    .sepc          (csr_inst.sepc),
     .mtval         (csr_inst.mtval),
     .stval         (csr_inst.stval),
     .mtvec         (csr_inst.mtvec),
