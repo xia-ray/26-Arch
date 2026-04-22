@@ -29,6 +29,11 @@ typedef struct packed {
   logic exint;
 } csr_in_t;
 
+typedef struct packed {
+  logic delegate;
+  word_t cause;
+} interrupt_sig_t;
+
 /* Trap Bus */
 typedef struct packed {
   word_t mtvec, mepc, mstatus, mie, mip;

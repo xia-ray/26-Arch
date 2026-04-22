@@ -272,6 +272,20 @@ redirection_signal rd_signal_inst (
   .ack        (ack_rd_signal)
 );
 
+/* Interrupt Signal */
+interrupt_sig_t interrupt_info;
+logic has_interrupt;
+logic ack_interrupt;
+interrupt_signal interrupt_signal_inst (
+  .clk       (clk),
+  .rst       (reset),
+  .priv      (priv),
+  .csr_trap_rbus(csr_trap_rbus),
+  .dout      (interrupt_info),
+  .has_signal(has_interrupt),
+  .ack       (ack_interrupt)
+);
+
 /* Exception Unit */
 assign csr_exc_op = (ls_wb_state_out.valid & !ls_wb_state_out.suppress) ?
                     ls_wb_out.exc_op : '0;
@@ -285,6 +299,10 @@ exception_unit exc_inst (
                   ls_wb_in.exc : '0),
   .wb_eout      ((wb_cmt_state_in.valid & !wb_cmt_state_in.suppress) ?
                   wb_cmt_in.exc : '0),
+  .interrupt_in (interrupt_info),
+  .has_interrupt(has_interrupt),
+  .ack_interrupt(ack_interrupt),
+  .wb_state     (wb_cmt_state_in),
   .wb_pc_out    (wb_cmt_in.pc),
   .priv         (priv),
   .csr_trap_rbus(csr_trap_rbus),

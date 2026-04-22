@@ -13,6 +13,7 @@
 `include "src/preg.sv"
 `include "src/sig.sv"
 `include "src/rd_sig.sv"
+`include "src/int_sig.sv"
 `include "src/idu.sv"
 `include "src/rf.sv"
 `include "src/csrf.sv"
