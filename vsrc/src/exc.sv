@@ -33,12 +33,44 @@ module exception_unit(
 
 logic trap;
 logic ret;
+logic interrupt;
+logic interrupt_req;
+logic interrupt_delegate;
+word_t interrupt_cause;
+word_t trap_cause;
+word_t trap_tval;
+
+localparam int MSTATUS_SIE_BIT = 1;
+localparam int MSTATUS_MIE_BIT = 3;
+localparam u6 IRQ_S_SOFT = 6'd1;
+localparam u6 IRQ_M_SOFT = 6'd3;
+localparam u6 IRQ_S_TIMER = 6'd5;
+localparam u6 IRQ_M_TIMER = 6'd7;
+localparam u6 IRQ_S_EXT = 6'd9;
+localparam u6 IRQ_M_EXT = 6'd11;
+
 always_comb begin: top
+  word_t pending_m;
+  word_t pending_s;
+
   trap = 1'b0;
   ret = 1'b0;
+  interrupt_req = 1'b0;
   suppress_til_exu = 1'b0;
   suppress_til_lsu = 1'b0;
   suppress_til_wbu = 1'b0;
+
+  pending_m = csr_trap_rbus.mip & csr_trap_rbus.mie & ~csr_trap_rbus.mideleg;
+  pending_s = csr_trap_rbus.mip & csr_trap_rbus.mie & csr_trap_rbus.mideleg;
+
+  if ((((priv != PRIV_M) || csr_trap_rbus.mstatus[MSTATUS_MIE_BIT]) &&
+       (pending_m[IRQ_M_EXT] || pending_m[IRQ_M_SOFT] || pending_m[IRQ_M_TIMER])) ||
+      ((priv != PRIV_M) &&
+       ((priv == PRIV_U) || csr_trap_rbus.sstatus[MSTATUS_SIE_BIT]) &&
+       (pending_s[IRQ_S_EXT] || pending_s[IRQ_S_SOFT] || pending_s[IRQ_S_TIMER]))) begin
+    interrupt_req = 1'b1;
+  end
+
   /* Trap */
   if (wb_eout.present) begin
     suppress_til_wbu = 1'b1;
@@ -49,6 +81,10 @@ always_comb begin: top
     suppress_til_wbu = 1'b1;
     ret = 1'b1;
     /* mstatus write is handled by the csr file. */
+  end else if (interrupt_req) begin
+    suppress_til_wbu = 1'b1;
+    trap = 1'b1;
+    $info("Interrupt triggered at %x.", wb_pc_out);
   /* Flush for safety. */
   end else if (ls_eout.present) begin
     suppress_til_lsu = 1'b1;
@@ -57,15 +93,67 @@ always_comb begin: top
   end
 end
 
+function automatic word_t irq_cause(input u6 code);
+  irq_cause = (word_t'(1) << 63) | word_t'(code);
+endfunction
+
+always_comb begin
+  interrupt = interrupt_req;
+end
+
+always_comb begin: trap_payload_driver
+  trap_cause = '0;
+  trap_tval = '0;
+  if (wb_eout.present) begin
+    trap_cause = wb_eout.cause;
+    trap_tval = wb_eout.val;
+  end else if (interrupt) begin
+    trap_cause = interrupt_cause;
+  end
+end
+
+always_comb begin: interrupt_logic
+  word_t pending_m;
+  word_t pending_s;
+
+  interrupt_delegate = 1'b0;
+  interrupt_cause = '0;
+
+  pending_m = csr_trap_rbus.mip & csr_trap_rbus.mie & ~csr_trap_rbus.mideleg;
+  pending_s = csr_trap_rbus.mip & csr_trap_rbus.mie & csr_trap_rbus.mideleg;
+
+  if (interrupt && ((priv != PRIV_M) || csr_trap_rbus.mstatus[MSTATUS_MIE_BIT])) begin
+    if (pending_m[IRQ_M_EXT]) begin
+      interrupt_cause = irq_cause(IRQ_M_EXT);
+    end else if (pending_m[IRQ_M_SOFT]) begin
+      interrupt_cause = irq_cause(IRQ_M_SOFT);
+    end else if (pending_m[IRQ_M_TIMER]) begin
+      interrupt_cause = irq_cause(IRQ_M_TIMER);
+    end
+  end
+
+  if (interrupt_cause == '0 && interrupt && (priv != PRIV_M) &&
+      ((priv == PRIV_U) || csr_trap_rbus.sstatus[MSTATUS_SIE_BIT])) begin
+    if (pending_s[IRQ_S_EXT]) begin
+      interrupt_delegate = 1'b1;
+      interrupt_cause = irq_cause(IRQ_S_EXT);
+    end else if (pending_s[IRQ_S_SOFT]) begin
+      interrupt_delegate = 1'b1;
+      interrupt_cause = irq_cause(IRQ_S_SOFT);
+    end else if (pending_s[IRQ_S_TIMER]) begin
+      interrupt_delegate = 1'b1;
+      interrupt_cause = irq_cause(IRQ_S_TIMER);
+    end
+  end
+end
+
 logic delegate;
 always_comb begin: delegation_logic
   delegate = 1'b0;
-  if (priv <= PRIV_S) begin
-    if (wb_eout.cause[63]) begin // Interrupt
-      delegate = csr_trap_rbus.mideleg[wb_eout.cause[5:0]];
-    end else begin // Exception
-      delegate = csr_trap_rbus.medeleg[wb_eout.cause[5:0]];
-    end
+  if (interrupt) begin
+    delegate = interrupt_delegate;
+  end else if (wb_eout.present && (priv <= PRIV_S)) begin
+    delegate = csr_trap_rbus.medeleg[wb_eout.cause[5:0]];
   end
 end
 
@@ -75,8 +163,8 @@ always_comb begin: csr_trap_bus_driver
     csr_trap_wbus = '{
       priv:   delegate ? PRIV_S : PRIV_M,
       pc:     wb_pc_out,
-      cause:  wb_eout.cause,
-      tval:   wb_eout.val,
+      cause:  trap_cause,
+      tval:   trap_tval,
       wen:    1'b1
     };
   end

@@ -18,7 +18,6 @@ module hazard_detection_unit (
   output logic stall_til_exu, stall_til_lsu, stall_til_wbu
 );
 
-
 always_comb begin: hazard_detection
   stall_til_exu = 1'b0;
   stall_til_lsu = 1'b0;
