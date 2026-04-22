@@ -25,7 +25,7 @@ module core
 
 /********************************************** CPU Core Implementation Begin */
 logic ex_stall, ls_stall;
-logic flush_til_exu, flush_til_lsu, flush_til_wbu;
+logic suppress_til_exu, suppress_til_lsu, suppress_til_wbu;
 
 /* Register Modules */
 /* PC */
@@ -99,18 +99,19 @@ assign if_id_in = '{
 assign if_id_state_in = ifu_state;
 logic br;
 pipeline_register #(if_id_t, IFDEFAULT) if_id_reg (
-    .clk   (clk),
-    .rst   (reset),
-    .flush (br | flush_til_exu | flush_til_lsu | flush_til_wbu),
-    .stall (ex_stall
-        | ls_stall
-        | hdu_stall_til_exu
-        | hdu_stall_til_lsu
-        | hdu_stall_til_wbu),
-    .state_in(if_id_state_in),
+    .clk      (clk),
+    .rst      (reset),
+    .flush    (br),
+    .suppress (suppress_til_exu | suppress_til_lsu | suppress_til_wbu),
+    .stall    (ex_stall
+              | ls_stall
+              | hdu_stall_til_exu
+              | hdu_stall_til_lsu
+              | hdu_stall_til_wbu),
+    .state_in (if_id_state_in),
     .state_out(if_id_state_out),
-    .din   (if_id_in),
-    .dout  (if_id_out)
+    .din      (if_id_in),
+    .dout     (if_id_out)
 );
 /* IDU Stage */
 id_ex_t id_ex_in;
@@ -126,18 +127,19 @@ id_stage id_stage_inst (
 id_ex_t id_ex_out;
 instr_state_t id_ex_state_out;
 pipeline_register #(id_ex_t, IDDEFAULT) id_ex_reg (
-    .clk  (clk),
-    .rst  (reset),
-    .flush(br | flush_til_exu | flush_til_lsu | flush_til_wbu),
-    .stall(ex_stall
-        | ls_stall
-        | hdu_stall_til_exu
-        | hdu_stall_til_lsu
-        | hdu_stall_til_wbu),
-    .state_in(id_ex_state_in),
+    .clk      (clk),
+    .rst      (reset),
+    .flush    (br),
+    .suppress (suppress_til_exu | suppress_til_lsu | suppress_til_wbu),
+    .stall    (ex_stall
+              | ls_stall
+              | hdu_stall_til_exu
+              | hdu_stall_til_lsu
+              | hdu_stall_til_wbu),
+    .state_in (id_ex_state_in),
     .state_out(id_ex_state_out),
-    .din  (id_ex_in),
-    .dout (id_ex_out)
+    .din      (id_ex_in),
+    .dout     (id_ex_out)
 );
 /* EXU Stage */
 ex_ls_t ex_ls_in;
@@ -164,16 +166,15 @@ ex_stage ex_stage_inst (
 ex_ls_t ex_ls_out;
 instr_state_t ex_ls_state_out;
 pipeline_register #(ex_ls_t, EXDEFAULT) ex_ls_reg (
-    .clk  (clk),
-    .rst  (reset),
-    .flush(| flush_til_lsu
-           | flush_til_wbu
-           | ex_stall),
-    .stall(ls_stall | hdu_stall_til_lsu | hdu_stall_til_wbu),
-    .state_in(ex_ls_state_in),
+    .clk      (clk),
+    .rst      (reset),
+    .flush    (ex_stall),
+    .suppress (suppress_til_lsu | suppress_til_wbu),
+    .stall    (ls_stall | hdu_stall_til_lsu | hdu_stall_til_wbu),
+    .state_in (ex_ls_state_in),
     .state_out(ex_ls_state_out),
-    .din  (ex_ls_in),
-    .dout (ex_ls_out)
+    .din      (ex_ls_in),
+    .dout     (ex_ls_out)
 );
 /* LSU Stage */
 ls_wb_t ls_wb_in;
@@ -191,14 +192,15 @@ ls_stage ls_stage_inst (
 ls_wb_t ls_wb_out;
 instr_state_t ls_wb_state_out;
 pipeline_register #(ls_wb_t, LSDEFAULT) ls_wb_reg (
-    .clk  (clk),
-    .rst  (reset),
-    .flush(flush_til_wbu | ls_stall),
-    .stall(hdu_stall_til_wbu),
-    .state_in(ls_wb_state_in),
+    .clk      (clk),
+    .rst      (reset),
+    .flush    (ls_stall),
+    .suppress (suppress_til_wbu),
+    .stall    (hdu_stall_til_wbu),
+    .state_in (ls_wb_state_in),
     .state_out(ls_wb_state_out),
-    .din  (ls_wb_in),
-    .dout (ls_wb_out)
+    .din      (ls_wb_in),
+    .dout     (ls_wb_out)
 );
 /* WBU Stage */
 wb_cmt_t wb_cmt_in;
@@ -215,14 +217,15 @@ wb_stage wb_stage_inst (
 wb_cmt_t wb_cmt_out;
 instr_state_t wb_cmt_state_out;
 pipeline_register #(wb_cmt_t, WBDEFAULT) wb_cmt_reg (
-    .clk  (clk),
-    .rst  (reset),
-    .flush(1'b0),
-    .stall(1'b0),
-    .state_in(wb_cmt_state_in),
+    .clk      (clk),
+    .rst      (reset),
+    .flush    (1'b0),
+    .suppress ('0),
+    .stall    (1'b0),
+    .state_in (wb_cmt_state_in),
     .state_out(wb_cmt_state_out),
-    .din  (wb_cmt_in),
-    .dout (wb_cmt_out)
+    .din      (wb_cmt_in),
+    .dout     (wb_cmt_out)
 );
 
 /* FU */
@@ -282,9 +285,9 @@ exception_unit exc_inst (
   .priv         (priv),
   .csr_trap_rbus(csr_trap_rbus),
   .csr_trap_wbus(csr_trap_wbus),
-  .flush_til_exu(flush_til_exu),
-  .flush_til_lsu(flush_til_lsu),
-  .flush_til_wbu(flush_til_wbu),
+  .suppress_til_exu(suppress_til_exu),
+  .suppress_til_lsu(suppress_til_lsu),
+  .suppress_til_wbu(suppress_til_wbu),
   .nxt_pc       (trap_dst),
   .rd_pc        (take_trap)
 );
@@ -335,7 +338,7 @@ cycleCnt,
     `CPU_LOG(log_fd, cycleCnt, $sformatf("HDU:\tstall_til_exu=%b;\tstall_til_lsu=%b;\tstall_til_wbu=%b;\n", hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu))
     `CPU_LOG(log_fd, cycleCnt, $sformatf("BU:\tbr=%b\tdst=%x\n", br, br_dst))
     `CPU_LOG(log_fd, cycleCnt, $sformatf("RSU:\trd_sig=%b\trd_dst=%x\n", rd_signal, rd_dst_signal))
-    `CPU_LOG(log_fd, cycleCnt, $sformatf("EXC:\tflush={%b, %b, %b}\ttrap_dst=%x\ttake_trap=%b\n", flush_til_exu, flush_til_lsu, flush_til_wbu, trap_dst, take_trap))
+    `CPU_LOG(log_fd, cycleCnt, $sformatf("EXC:\tsuppress={%b, %b, %b}\ttrap_dst=%x\ttake_trap=%b\n", suppress_til_exu, suppress_til_lsu, suppress_til_wbu, trap_dst, take_trap))
     `CPU_LOG(log_fd, cycleCnt, $sformatf("Stalls:\tex=%b\tls=%b\thdu=%b\n", ex_stall, ls_stall, hdu_stall_til_exu | hdu_stall_til_lsu | hdu_stall_til_wbu))
     `CPU_LOG(log_fd, cycleCnt, $sformatf("Flush:\tbr=%b\ttrap=%b\n", br, take_trap))
     

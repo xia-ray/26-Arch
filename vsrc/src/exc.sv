@@ -24,8 +24,8 @@ module exception_unit(
   /* CSR Trap Bus */
   input csr_trap_rbus_t csr_trap_rbus,
   output csr_trap_wbus_t csr_trap_wbus,
-  /* Flush Signal */
-  output logic flush_til_exu, flush_til_lsu, flush_til_wbu,
+  /* Suppress Signal */
+  output logic suppress_til_exu, suppress_til_lsu, suppress_til_wbu,
   /* PC Redirection */
   output addr_t nxt_pc,
   output logic rd_pc
@@ -36,24 +36,24 @@ logic ret;
 always_comb begin: top
   trap = 1'b0;
   ret = 1'b0;
-  flush_til_exu = 1'b0;
-  flush_til_lsu = 1'b0;
-  flush_til_wbu = 1'b0;
+  suppress_til_exu = 1'b0;
+  suppress_til_lsu = 1'b0;
+  suppress_til_wbu = 1'b0;
   /* Trap */
   if (wb_eout.present) begin
-    flush_til_wbu = 1'b1;
+    suppress_til_wbu = 1'b1;
     trap = 1'b1;
     $info("Trap triggered at %x.", wb_pc_out);
   /* Handle RET */
   end else if (exc_op.ret) begin
-    flush_til_wbu = 1'b1;
+    suppress_til_wbu = 1'b1;
     ret = 1'b1;
     /* mstatus write is handled by the csr file. */
   /* Flush for safety. */
   end else if (ls_eout.present) begin
-    flush_til_lsu = 1'b1;
+    suppress_til_lsu = 1'b1;
   end else if (ex_eout.present) begin
-    flush_til_exu = 1'b1;
+    suppress_til_exu = 1'b1;
   end
 end
 

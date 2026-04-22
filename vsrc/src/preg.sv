@@ -18,6 +18,7 @@ module pipeline_register #(
   input logic clk,
   input logic rst,
   input logic flush,
+  input logic suppress,
   input logic stall,
   /* Instruction State */
   input  instr_state_t state_in,
@@ -37,6 +38,8 @@ module pipeline_register #(
       state <= '0;
     end else if (flush) begin
       state <= '0;
+    end else if (suppress) begin
+      state.suppress <= 1'b1;
     end else if (stall) begin
       /* Do nothing. */
     end else begin
