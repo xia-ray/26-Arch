@@ -72,6 +72,24 @@ csr_file csr_inst (
   .exc_op   (csr_exc_op),
   .wbus_req (csr_wbus_req)
 );
+/* MMU */
+logic mmu_busy;
+mmu_ireq_t mmu_ireq;
+mmu_iresp_t mmu_iresp;
+mmu_dreq_t mmu_dreq;
+mmu_dresp_t mmu_dresp;
+mmu mmu_inst(
+  .clk(clk),
+  .rst(reset),
+  .busy(mmu_busy),
+  .ireq(mmu_ireq),
+  .iresp(mmu_iresp),
+  .dreq(mmu_dreq),
+  .dresp(mmu_dresp),
+  .preq(dreq),
+  .presp(dresp)
+);
+
 /* IFU Stage */
 if_out_t if_out;
 instr_state_t ifu_state;
@@ -82,8 +100,8 @@ if_stage if_stage_inst (
     .curr_pc      (curr_pc),
     .next_pc      (next_pc),
     .state_out    (ifu_state),
-    .ibus_req     (ireq),
-    .ibus_resp    (iresp),
+    .ireq         (mmu_ireq),
+    .iresp        (mmu_iresp),
     .rd_signal    (rd_signal),
     .rd_dst_signal(rd_dst_signal),
     .ack_rd_signal(ack_rd_signal),
@@ -185,8 +203,8 @@ ls_stage ls_stage_inst (
     .out(ls_wb_in),
     .state_in(ex_ls_state_out),
     .state_out(ls_wb_state_in),
-    .dreq(dreq),
-    .dresp(dresp),
+    .dreq(mmu_dreq),
+    .dresp(mmu_dresp),
     .stall(ls_stall)
 );
 /* LS-WB Register */
@@ -322,12 +340,12 @@ int log_fd;
 string log_queue[$];
 string current_cycle_log;
 
-`undef CPU_LOG
-`define CPU_LOG(fd, cycle, msg) \
-  current_cycle_log = {current_cycle_log, $sformatf("[Cycle %0d] %s", cycle, msg)};
-
 initial begin
-  log_fd = $fopen("cpu_state.log", "w");
+  if (`LOG_ENABLED) begin
+    log_fd = $fopen("cpu_state.log", "w");
+  end else begin
+    log_fd = 0;
+  end
 end
 final begin
   if (log_fd != 0) begin
@@ -343,7 +361,7 @@ always_ff @(posedge clk) begin
     instrCnt <= instrCnt + 1;
   end
 
-  if (log_fd != 0) begin
+  if (`LOG_ENABLED && log_fd != 0) begin
     current_cycle_log = "";
     `CPU_LOG(
 log_fd,

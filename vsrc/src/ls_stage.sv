@@ -15,8 +15,8 @@ module ls_stage (
   input  instr_state_t state_in,
   output instr_state_t state_out,
   /* Additional IO */
-  output dbus_req_t dreq,
-  input  dbus_resp_t dresp,
+  output mmu_dreq_t dreq,
+  input  mmu_dresp_t dresp,
   output logic stall
 );
 

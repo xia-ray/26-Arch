@@ -15,9 +15,9 @@ module if_stage (
   output addr_t next_pc,
   /* Pipeline Register */
   output instr_state_t state_out,
-  /* IBus */
-  output ibus_req_t ibus_req,
-  input  ibus_resp_t ibus_resp,
+  /* Instruction Memory Access */
+  output mmu_ireq_t ireq,
+  input  mmu_iresp_t iresp,
   /* Redirection */
   input logic rd_signal,
   input addr_t rd_dst_signal,
@@ -26,14 +26,13 @@ module if_stage (
   output if_out_t out
 );
 
-  ibus_req_t ifu_ibus_req;
   logic ifu_valid;
 
   ifu ifu_inst(
     .curr_pc(curr_pc),
     .next_pc(next_pc),
-    .ibus_req(ifu_ibus_req),
-    .ibus_resp(ibus_resp),
+    .ireq(ireq),
+    .iresp(iresp),
     .rd_signal(rd_signal),
     .rd_dst_signal(rd_dst_signal),
     .ack_rd_signal(ack_rd_signal),
@@ -42,7 +41,6 @@ module if_stage (
   );
 
   always_comb begin
-    ibus_req = ifu_ibus_req;
     state_out = '{
       valid:    ifu_valid,
       suppress: 1'b0

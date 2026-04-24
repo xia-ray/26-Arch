@@ -48,6 +48,13 @@ typedef struct packed {
   logic wen;
 } csr_trap_wbus_t;
 
+/* MMU Bus */
+typedef struct packed {
+  priv_t priv;
+  word_t satp;
+  word_t mstatus;
+} csr_mmu_rbus_t;
+
 /* Priviledge Mode */
 typedef u2 priv_t;
 parameter priv_t PRIV_U = 2'b00;

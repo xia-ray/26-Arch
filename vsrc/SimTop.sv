@@ -3,6 +3,9 @@
 
 `include "include/core.sv"
 `include "src/pc.sv"
+`include "src/mmu_frontend.sv"
+`include "src/mmu_backend.sv"
+`include "src/mmu.sv"
 `include "src/ifu.sv"
 `include "src/if_stage.sv"
 `include "src/id_stage.sv"

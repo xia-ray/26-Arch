@@ -1,0 +1,70 @@
+direction: down
+
+Instr Request -> mmu.Instr Frontend.Addr Translation
+mmu.Instr Frontend.Addr Translation -> mmu.Instr Frontend.PMem Access -> mmu.Backend.PMem Bus
+mmu.Instr Frontend.Addr Translation <-> mmu.Instr Frontend.TLB
+Data Request -> mmu.Data Frontend.Addr Translation
+mmu.Data Frontend.Addr Translation -> mmu.Data Frontend.PMem Access -> mmu.Backend.PMem Bus
+mmu.Data Frontend.Addr Translation <-> mmu.Data Frontend.TLB
+mmu.Instr Frontend.Addr Translation -> mmu.Backend.PTW
+mmu.Data Frontend.Addr Translation -> mmu.Backend.PTW
+mmu.Backend.PMem Bus -> Physical Memory
+mmu.Backend.PTW -> Physical Memory
+
+classes: {
+  IO: {
+  }
+  External: {
+    style: {
+      3d: true
+    }
+  }
+  Registers: {
+    style: {
+      multiple: true
+    }
+  }
+  LogicalUnit: {
+    # shape: hexagon
+  }
+  Process: {
+    shape: parallelogram
+  }
+}
+
+Instr Request: {
+  class: IO
+  addr
+}
+
+Data Request: {
+  class: IO
+  addr
+  size
+  strobe
+}
+
+mmu: {
+  class: LogicalUnit
+  Instr Frontend: {
+    class: LogicalUnit
+    TLB.class: Registers
+    Addr Translation.class: Process
+    PMem Access.class: Process
+  }
+  Data Frontend: {
+    class: LogicalUnit
+    TLB.class: Registers
+    Addr Translation.class: Process
+    PMem Access.class: Process
+  }
+  Backend: {
+    class: LogicalUnit
+    PTW
+    PMem Bus
+  }
+}
+
+Physical Memory: {
+  class: External
+}

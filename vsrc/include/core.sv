@@ -21,14 +21,16 @@ package core_pkg;
 `include "include/core/mul.svh"
 `include "include/core/div.svh"
 `include "include/core/exu.svh"
-`include "include/core/exc.svh"
 
 `include "include/core/lsu.svh"
 
 `include "include/core/wbu.svh"
 
+`include "include/core/exc.svh"
+
 `include "include/core/fwd.svh"
 `include "include/core/bru.svh"
+`include "include/core/mmu.svh"
 `endif
 
 endpackage

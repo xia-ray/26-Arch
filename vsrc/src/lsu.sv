@@ -19,8 +19,8 @@ module load_store_unit (
   /* From EXU */
   input ls_in_t in,
   /* DBus */
-  output dbus_req_t  dreq,
-  input  dbus_resp_t dresp,
+  output mmu_dreq_t  dreq,
+  input  mmu_dresp_t dresp,
   /* Stall */
   output logic stall,
   /* Output */
@@ -63,18 +63,18 @@ always_comb begin: misaligned_check
 end
 
 always_comb begin : dbus_req_driver
-  dreq.valid = (in.ls_op.ls_type != LS_NONE) && !is_misaligned;
-  dreq.addr  = in.ls_addr;
-  dreq.size  = in.ls_op.size;
+  dreq.valid  = (in.ls_op.ls_type != LS_NONE) && !is_misaligned;
+  dreq.vaddr  = in.ls_addr;
+  dreq.size   = in.ls_op.size;
   dreq.strobe = strobe;
-  dreq.data = in.ls_data << (offset * 8);
+  dreq.data   = in.ls_data << (offset * 8);
 end
 
 logic done;
 word_t inter;
 word_t ldata;
 always_comb begin : dbus_resp_driver
-  done = dresp.addr_ok & dresp.data_ok;
+  done = dresp.done;
   ldata = '0;
   inter = dresp.data >> (offset * 8);
   if (in.ls_op.ls_type == LS_LOAD) begin
@@ -100,7 +100,7 @@ end
 
 always_comb begin : res_driver
   stall = 1'b0;
-  out.exc = '0;
+  out.exc = dresp.exc;
   if (in.ls_op.ls_type != LS_NONE) begin
     if (is_misaligned) begin
       out.exc.present = 1'b1;

@@ -13,9 +13,9 @@ module ifu (
   /* PC */
   input addr_t curr_pc,
   output addr_t next_pc,
-  /* IBus */
-  output ibus_req_t ibus_req,
-  input  ibus_resp_t ibus_resp,
+  /* Instrucion Memory Acess */
+  output mmu_ireq_t ireq,
+  input  mmu_iresp_t iresp,
   /* Redirection */
   input logic rd_signal,
   input addr_t rd_dst_signal,
@@ -26,13 +26,13 @@ module ifu (
 );
 
 always_comb begin: ibus_driver
-  ibus_req.valid = 1'b1;
-  ibus_req.addr  = curr_pc;
+  ireq.valid = 1'b1;
+  ireq.vaddr = curr_pc;
 end
 
 always_comb begin: pc_driver
   ack_rd_signal = 1'b0;
-  if (!ibus_resp.addr_ok || !ibus_resp.data_ok) // wait for ibus
+  if (!iresp.done & !iresp.exc.present) // wait for ibus
     next_pc = curr_pc;
   else if (rd_signal) begin
     next_pc = rd_dst_signal;
@@ -47,10 +47,15 @@ always_comb begin : output_driver
   out.exc = '0;
   valid = 1'b0;
   /* Discard instruction if branch. */
-  if (ibus_resp.addr_ok & ibus_resp.data_ok & !rd_signal) begin
-    out.instr = ibus_resp.data;
-    out.pc = curr_pc;
-    valid = 1'b1;
+  if (!rd_signal) begin
+    if (iresp.exc.present) begin
+      out.exc = iresp.exc;
+      valid = 1'b1;
+    end else if (iresp.done) begin
+      out.instr = iresp.instr;
+      out.pc = curr_pc;
+      valid = 1'b1;
+    end
   end
 end
 

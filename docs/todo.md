@@ -1,8 +1,8 @@
 # TODO
 
 ## Implementation Steps
-* Integrate exception into pipeline registers
-* External interupts & clock interupts
+* ~~Integrate exception into pipeline registers~~
+* ~~External interupts & clock interupts~~
 * MMU & Virtual memory
 * Page Fault
 
