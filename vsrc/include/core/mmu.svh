@@ -5,14 +5,16 @@
 `include "include/common.sv"
 `include "include/core/isa.svh"
 `include "include/core/exc.svh"
+`include "include/core/csrf.svh"
 `endif
 
 import common::*;
 
-typedef enum logic {
-  MMU_SRC_INSTR,
-  MMU_SRC_DATA
-} mmu_src_t;
+typedef enum u2 {
+  MEM_INSTR,
+  MEM_LOAD,
+  MEM_STORE
+} mem_usage_t;
 
 /* Instruction Frontend Interface */
 typedef struct packed {
@@ -41,39 +43,61 @@ typedef struct packed {
   exc_t exc;
 } mmu_dresp_t;
 
-/* Shared MMU Transaction Interface */
 typedef struct packed {
-  logic valid;
-  mmu_src_t src;
-  addr_t vaddr;
-  word_t data;
-  msize_t size;
-  strobe_t strobe;
-} mmu_req_t;
+  logic r, w, x, u, a, d;
+} pte_perm_t;
+
+/* TLB Interface */
+typedef enum u2 {
+  TLBE_EMPTY   = 2'b00,
+  TLBE_LEVEL0  = 2'b01,
+  TLBE_LEVEL1  = 2'b10,
+  TLBE_LEVEL2  = 2'b11
+} tlb_state_t;
+typedef struct packed {
+  tlb_state_t state;
+  logic [26:0] vpn;
+  logic [43:0] ppn;
+  pte_perm_t perm;
+} tlb_entry_t;
 
 typedef struct packed {
-  logic done;
-  mmu_src_t src;
-  exc_t exc;
-  instr_t instr;
-  word_t data;
-} mmu_resp_t;
+  logic[26:0] vpn;
+} tlb_rbus_req_t;
+typedef struct packed {
+  logic[43:0] ppn;
+  pte_perm_t perm;
+  tlb_state_t state;
+} tlb_rbus_resp_t;
+typedef struct packed {
+  tlb_state_t state;
+  logic[26:0] vpn;
+  logic[43:0] ppn;
+  pte_perm_t perm;
+} tlb_wbus_t;
+
+typedef struct packed {
+  addr_t vaddr;
+  logic valid;
+} tlb_rbus_t;
 
 /* Backend Helper Interfaces */
 typedef struct packed {
   logic valid;
   addr_t vaddr;
+  mem_usage_t usage;
 } ptw_req_t;
 
 typedef struct packed {
+  addr_t paddr;
+  pte_perm_t perm;
+  tlb_state_t state;
   logic done;
   exc_t exc;
-  addr_t paddr;
 } ptw_resp_t;
 
 typedef struct packed {
   logic valid;
-  mmu_src_t src;
   addr_t addr;
   word_t data;
   msize_t size;
@@ -82,9 +106,7 @@ typedef struct packed {
 
 typedef struct packed {
   logic done;
-  mmu_src_t src;
   exc_t exc;
-  instr_t instr;
   word_t data;
 } pmem_resp_t;
 

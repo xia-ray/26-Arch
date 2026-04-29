@@ -1,9 +1,12 @@
 `ifdef VERILATOR
 `include "include/common.sv"
+`include "include/csr.sv"
 
 `include "include/core.sv"
 `include "src/pc.sv"
+`include "src/mmu_tlb.sv"
 `include "src/mmu_frontend.sv"
+`include "src/mmu_ptw.sv"
 `include "src/mmu_backend.sv"
 `include "src/mmu.sv"
 `include "src/ifu.sv"

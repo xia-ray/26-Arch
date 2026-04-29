@@ -4,6 +4,10 @@
 * ~~Integrate exception into pipeline registers~~
 * ~~External interupts & clock interupts~~
 * MMU & Virtual memory
+  * ~~MMU Structure~~
+  * Page Table Walk
+  * satp bypass
+  * tlb
 * Page Fault
 
 ## Optimizations

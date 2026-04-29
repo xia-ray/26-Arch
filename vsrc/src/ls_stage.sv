@@ -22,6 +22,7 @@ module ls_stage (
 
   ls_in_t ls_in;
   ls_out_t ls_out;
+  exc_t final_exc;
 
   assign ls_in = (state_in.valid && !state_in.suppress) ? 
                  '{ls_addr: in.ls_addr, ls_data: in.ls_data, ls_op: in.ls_op} : LS_NOP;
@@ -35,17 +36,21 @@ module ls_stage (
   );
 
   always_comb begin
+    final_exc = in.exc.present ? in.exc : ls_out.exc;
+  end
+
+  always_comb begin
     state_out = state_in;
     out = '{
-      wb_data_rf:  ls_out.lflag ? ls_out.ldata : in.wb_data_rf,
-      wb_data_csr: in.wb_data_csr,
-      wb_op:       in.wb_op,
-      exc:         in.exc.present ? in.exc : ls_out.exc,
-      exc_op:      in.exc_op,
+      wb_data_rf:  final_exc.present ? '0 : (ls_out.lflag ? ls_out.ldata : in.wb_data_rf),
+      wb_data_csr: final_exc.present ? '0 : in.wb_data_csr,
+      wb_op:       final_exc.present ? NOP_WB_OP : in.wb_op,
+      exc:         final_exc,
+      exc_op:      final_exc.present ? NOP_EXC_OP : in.exc_op,
       pc:          in.pc,
       instr:       in.instr,
-      skip:        ls_out.skip,
-      trap:        in.trap
+      skip:        final_exc.present ? 1'b0 : ls_out.skip,
+      trap:        final_exc.present ? 1'b0 : in.trap
     };
   end
 

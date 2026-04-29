@@ -3,9 +3,11 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
+`include "include/csr.sv"
 `endif
 
 import common::*;
+import csr_pkg::*;
 
 /* Software Read Bus */
 typedef struct packed {
@@ -51,8 +53,8 @@ typedef struct packed {
 /* MMU Bus */
 typedef struct packed {
   priv_t priv;
-  word_t satp;
-  word_t mstatus;
+  satp_t satp;
+  mstatus_t mstatus;
 } csr_mmu_rbus_t;
 
 /* Priviledge Mode */

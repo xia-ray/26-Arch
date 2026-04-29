@@ -25,6 +25,8 @@ module csr_file (
   /* Trap Bus */
   output csr_trap_rbus_t trap_rbus,
   input csr_trap_wbus_t trap_wbus,
+  /* MMU Bus */
+  output csr_mmu_rbus_t mmu_rbus,
   /* Ret Bus */
   input exc_op_t exc_op
 );
@@ -110,6 +112,12 @@ always_comb begin: trap_rbus_driver
   trap_rbus.mideleg = mideleg;
 end
 
+always_comb begin: mmu_rbus_driver
+  mmu_rbus.priv = priv;
+  mmu_rbus.satp = satp;
+  mmu_rbus.mstatus = mstatus;
+end
+
 always_ff @(posedge clk) begin: wbus_driver
   /* Reset */
   if (rst) begin
@@ -181,7 +189,13 @@ always_ff @(posedge clk) begin: wbus_driver
         CSR_MTVEC:    mtvec <= wbus_req.data & csr_pkg::MTVEC_MASK;
         CSR_MIE:      mie <= wbus_req.data;
         CSR_MIP:      mip_sw <= wbus_req.data & MIP_MASK;
-        CSR_SATP:     satp <= satp_t'(wbus_req.data);
+        CSR_SATP: begin
+          // satp.MODE is WARL for this core: accept Bare and Sv39 only.
+          if (wbus_req.data[63:60] == SATP_MODE_BARE ||
+              wbus_req.data[63:60] == SATP_MODE_SV39) begin
+            satp <= satp_t'(wbus_req.data);
+          end
+        end
         CSR_MEDELEG:  medeleg <= wbus_req.data & csr_pkg::MEDELEG_MASK;
         CSR_MIDELEG:  mideleg <= wbus_req.data & csr_pkg::MIDELEG_MASK;
         CSR_STVEC:    stvec <= wbus_req.data & csr_pkg::MTVEC_MASK;

@@ -59,6 +59,7 @@ csr_rbus_resp_t csr_rbus_resp;
 csr_wbus_req_t csr_wbus_req;
 csr_trap_rbus_t csr_trap_rbus;
 csr_trap_wbus_t csr_trap_wbus;
+csr_mmu_rbus_t csr_mmu_rbus;
 exc_op_t csr_exc_op;
 csr_file csr_inst (
   .clk      (clk),
@@ -69,6 +70,7 @@ csr_file csr_inst (
   .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
   .trap_wbus(csr_trap_wbus),
+  .mmu_rbus (csr_mmu_rbus),
   .exc_op   (csr_exc_op),
   .wbus_req (csr_wbus_req)
 );
@@ -86,6 +88,7 @@ mmu mmu_inst(
   .iresp(mmu_iresp),
   .dreq(mmu_dreq),
   .dresp(mmu_dresp),
+  .csr_bus(csr_mmu_rbus),
   .preq(dreq),
   .presp(dresp)
 );
@@ -339,6 +342,27 @@ exception_unit exc_inst (
 int log_fd;
 string log_queue[$];
 string current_cycle_log;
+logic [31:0] difftest_intr_no;
+logic [31:0] difftest_exception_cause;
+addr_t difftest_exception_pc;
+logic difftest_has_exception;
+logic difftest_commit_valid;
+
+/*
+ * wb_cmt_out is the registered commit boundary. By this point the CSR trap
+ * write caused by wb_cmt_in has already landed, so DifftestArchEvent can be
+ * driven directly from the committed exception.
+ */
+assign difftest_has_exception = wb_cmt_state_out.valid &&
+                                !wb_cmt_state_out.suppress &&
+                                wb_cmt_out.exc.present;
+assign difftest_commit_valid = wb_cmt_state_out.valid &&
+                               !wb_cmt_state_out.suppress &&
+                               !wb_cmt_out.exc.present;
+assign difftest_intr_no = '0;
+assign difftest_exception_cause = difftest_has_exception ?
+                                  wb_cmt_out.exc.cause[31:0] : '0;
+assign difftest_exception_pc = difftest_has_exception ? wb_cmt_out.pc : '0;
 
 initial begin
   if (`LOG_ENABLED) begin
@@ -399,12 +423,19 @@ cycleCnt,
 end
 
 
+DifftestArchEvent DifftestArchEvent (
+    .clock      (clk),
+    .coreid     (0),
+    .intrNO     (difftest_intr_no),
+    .cause      (difftest_exception_cause),
+    .exceptionPC(difftest_exception_pc)
+);
 
 DifftestInstrCommit DifftestInstrCommit (
     .clock   (clk),
     .coreid  (0),
     .index   (0),
-    .valid   (wb_cmt_state_out.valid & !wb_cmt_state_out.suppress),
+    .valid   (difftest_commit_valid),
     .pc      (wb_cmt_out.pc),
     .instr   (wb_cmt_out.instr),
     .skip    (wb_cmt_out.skip),

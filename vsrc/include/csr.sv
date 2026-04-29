@@ -32,6 +32,9 @@ package csr_pkg;
   parameter u12 CSR_SIE = 12'h104;
   parameter u12 CSR_SIP = 12'h144;
 
+  parameter u4 SATP_MODE_BARE = 4'd0;
+  parameter u4 SATP_MODE_SV39 = 4'd8;
+
   parameter u64 MSTATUS_MASK = 64'h7e79bb;
   parameter u64 SSTATUS_MASK = 64'h80000003000de133;
   parameter u64 MIP_MASK = 64'h333;

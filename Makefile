@@ -64,6 +64,10 @@ test-csr: sim
 test-exc: sim
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/exc-test.bin $(VOPT) || true
 
+test-mmu: sim
+	$(MAKE) -C ./ready-to-run/custom mmu-test.bin
+	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/mmu-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 

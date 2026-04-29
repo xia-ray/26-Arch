@@ -22,7 +22,7 @@ module wb_stage (
   wb_in_t wb_in;
   wb_out_t wb_out;
 
-  assign wb_in = (state_in.valid && !state_in.suppress) ? 
+  assign wb_in = (state_in.valid && !state_in.suppress) ?
                  '{wb_data_rf: in.wb_data_rf, wb_data_csr: in.wb_data_csr, wb_op: in.wb_op} : WB_NOP;
 
   write_back_unit wbu_inst (
