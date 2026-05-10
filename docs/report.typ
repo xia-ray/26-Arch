@@ -1,4 +1,4 @@
-#import "TypstTemplate/template/casual.typ": casual
+#import "TypstTemplate/lib.typ": *
 
 #show: casual
 
