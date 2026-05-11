@@ -366,7 +366,7 @@ assign difftest_exception_pc = difftest_has_exception ? wb_cmt_out.pc : '0;
 
 initial begin
   if (`LOG_ENABLED) begin
-    log_fd = $fopen("cpu_state.log", "w");
+    log_fd = $fopen("./log/cpu_state.log", "w");
   end else begin
     log_fd = 0;
   end

@@ -241,6 +241,8 @@ module instr_decode_unit (
          info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b1, 1'b0}; // sret
       {12'h302, 3'b000, 7'b1110011}: 
          info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b1, 1'b0}; // mret
+      {12'b0001001?????, 3'b000, 7'b1110011}:
+         info = '{INSTR_I, 1'b0, 1'b0, 1'b0, BR_NONE, ARITH_ADD,  1'b0, 1'b0, LS_NONE,  MSIZE1, 1'b0, 1'b0, 1'b0, 1'b0}; // sfence.vma
 
       // Trap / Custom
       {12'b????????????, 3'b???, 7'b1101011}: 
@@ -347,7 +349,7 @@ module instr_decode_unit (
     if (info.illegal) begin
       out.exc = illegal_instr_except(in.instr);
     end else if (opcode == 7'b1110011 && funct3 == 3'b000) begin
-      case (imm12)
+      casez (imm12)
         12'h000: begin // ECALL
           case (priv)
             PRIV_U:  out.exc = '{present: 1'b1, cause: 64'd8,  val: '0};
@@ -359,6 +361,7 @@ module instr_decode_unit (
         12'h001: out.exc = '{present: 1'b1, cause: 64'd3,  val: in.pc}; // EBREAK
         12'h102: begin /* handled via info.exc_ret */ end
         12'h302: begin /* handled via info.exc_ret */ end
+        12'b0001001?????: begin /* SFENCE.VMA is a legal no-op for this core. */ end
         default: out.exc = illegal_instr_except(in.instr);
       endcase
     end

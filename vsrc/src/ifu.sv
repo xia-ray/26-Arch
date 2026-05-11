@@ -49,6 +49,7 @@ always_comb begin : output_driver
   /* Discard instruction if branch. */
   if (!rd_signal) begin
     if (iresp.exc.present) begin
+      out.pc = curr_pc;
       out.exc = iresp.exc;
       valid = 1'b1;
     end else if (iresp.done) begin

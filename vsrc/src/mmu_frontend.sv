@@ -179,9 +179,7 @@ always_comb begin : issue_driver
   end else if (issue_valid && issue_canonical && tlb_raw_hit) begin
     tlb_perm_fault =
         !permit_access(tlb_rresp.perm, issue_usage,
-            issue_data ? data_priv : instr_priv, mxr, sum) ||
-        !tlb_rresp.perm.a ||
-        (issue_usage == MEM_STORE && !tlb_rresp.perm.d);
+            issue_data ? data_priv : instr_priv, mxr, sum);
 
     if (tlb_perm_fault) begin
       issue_exc = '{
@@ -207,9 +205,7 @@ always_comb begin : ptw_result_driver
     end else if (ptw_resp.done) begin
       ptw_perm_fault =
           !permit_access(ptw_resp.perm, active_usage,
-              (active_usage == MEM_INSTR) ? instr_priv : data_priv, mxr, sum) ||
-          !ptw_resp.perm.a ||
-          (active_usage == MEM_STORE && !ptw_resp.perm.d);
+              (active_usage == MEM_INSTR) ? instr_priv : data_priv, mxr, sum);
 
       if (ptw_perm_fault) begin
         ptw_fault = 1'b1;
