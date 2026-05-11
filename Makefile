@@ -61,6 +61,9 @@ test-lab4: sim
 test-csr: sim
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/csr-test.bin $(VOPT) || true
 
+test-hello_world: sim
+	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/labhello_world-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 
