@@ -10,6 +10,8 @@ difftest/*
 
 vivado.*
 benchmark
+__pycache__
 docs/*.zip
-cpu_state.log
+log/*.log
+log/*.json
 .codex
