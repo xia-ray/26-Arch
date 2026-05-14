@@ -1,46 +1,42 @@
 direction: down
 
+**: {
+  &leaf: true
+  style.fill: white
+}
+
 classes: {
   condition: {
     shape: diamond
     style: {
-      fill: "#333333"
       stroke: "#FFD700"
-      font-color: "#eeeeee"
       stroke-width: 2
     }
   }
   payload: {
     shape: step
     style: {
-      fill: "#1a1a1a"
       stroke: "#00BFFF"
-      font-color: "#eeeeee"
       border-radius: 4
     }
   }
   delegation: {
     shape: hexagon
     style: {
-      fill: "#1a1a1a"
       stroke: "#ff4444"
-      font-color: "#eeeeee"
     }
   }
   terminal: {
     shape: parallelogram
     style: {
-      fill: "#004400"
       stroke: "#00FF00"
-      font-color: "#eeeeee"
     }
   }
 }
 
 # --- Inputs ---
 Inputs: {
-  style.fill: transparent
-  style.stroke: transparent
+  near: top-center
   
   SYNC: wb_eout.present
   ASYNC: take_interrupt
@@ -58,27 +54,37 @@ Priority_Arbiter: {
 
   sync_payload: |md
     **Sync Payload**
+
     cause = wb_eout.cause *(MSB=0)*
+
     tval  = wb_eout.val
+
     epc   = wb_pc_out *(Faulting PC)*
   | { class: payload }
 
   async_payload: |md
     **Async Payload**
+
     cause = interrupt_cause *(MSB=1)*
+
     tval  = 0
+
     epc   = nxt_valid_pc *(Next PC)*
   | { class: payload }
 
   ret_payload: |md
     **Return Payload**
+
     nxt_pc = *epc
+
     rd_pc  = 1
   | { class: terminal }
 
   normal_flow: |md
     **Normal Execution**
+
     csr_trap_wbus = 0
+
     flush = 0
   | { class: terminal }
 
@@ -92,8 +98,9 @@ Priority_Arbiter: {
   is_ret -> normal_flow: No
 }
 
+
 # --- Delegation Logic ---
-Delegation_Unit: {
+Delegation: {
   # style.fill: transparent
   # style.stroke: transparent
 
@@ -103,6 +110,7 @@ Delegation_Unit: {
   
   is_delegated: |md
     **(Bit == 1) AND**
+
     **(priv <= S-mode)?**
   | { class: condition; style.stroke: "#00FF00" }
 
@@ -113,8 +121,9 @@ Delegation_Unit: {
   read_medeleg -> is_delegated
 }
 
-Priority_Arbiter.sync_payload -> Delegation_Unit.check_msb
-Priority_Arbiter.async_payload -> Delegation_Unit.check_msb
+Priority_Arbiter.sync_payload -> Delegation.check_msb
+Priority_Arbiter.async_payload -> Delegation.check_msb
+Priority_Arbiter -> Delegation: {style.opacity: 0}
 
 # --- Output Resolvers ---
 Outputs: {
@@ -123,26 +132,33 @@ Outputs: {
 
   target_m: |md
     **Trap to M-Mode**
+
     target_priv = 2'b11
+
     nxt_pc = mtvec
-  | { class: terminal; style.stroke: "#FFD700"; style.fill: "#332200" }
+  | { class: terminal; style.stroke: "#FFD700" }
 
   target_s: |md
     **Trap to S-Mode**
+
     target_priv = 2'b01
+
     nxt_pc = stvec
-  | { class: terminal; style.stroke: "#00FF00"; style.fill: "#002200" }
+  | { class: terminal; style.stroke: "#00FF00"}
 
   flush: |md
     **Common Trap Actions**
+
     flush_til_wbu = 1
+
     rd_pc = 1
+
     csr_trap_wbus.wen = 1
   | { class: payload }
 }
 
-Delegation_Unit.is_delegated -> Outputs.target_s: Yes
-Delegation_Unit.is_delegated -> Outputs.target_m: No
+Delegation.is_delegated -> Outputs.target_s: Yes
+Delegation.is_delegated -> Outputs.target_m: No
 
 Outputs.target_s -> Outputs.flush
 Outputs.target_m -> Outputs.flush

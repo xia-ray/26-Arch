@@ -14,6 +14,14 @@
 
 = 添加新功能
 
+== 特权模式
+
+实现了`M`,`S`,`U`三种特权模式，具体模式转换如下：
+
+#figure(
+  image(width: 100%, "asset/privilege_mode.png")
+)
+
 == 异常处理
 
 === 异常抛出
@@ -34,39 +42,57 @@ typedef struct {
 接下来便是实现异常处理的重点部分：*Exception Unit的设计*
 
 #figure(
-  image("asset/pipeline.png"),
+  image("asset/exc_logic.png", height: 100%),
   caption: [Exception Unit Design]
 )
 
-为了保证异常的正确处理，我们使用了Early Flush/Late Commit的设计思路：
-  异常一旦到达EXU的输出，就必定会经过一定周期数到达流水线尾部，无论分支跳转或是还未实现的分支预测情况下。巧合的是，整个流水线中只有EXU后的LSU和WBU会对硬件状态进行操作。所以只需让Exception Unit对在EXU后的流水线寄存器进行监控就可以完全地捕捉所有异常。并且为了防止异常指令后的指令影响硬件状态，我们在发现异常指令后立刻flush前面的所有流水线寄存器（Early Flush）。并且为了确保异常指令的位置，我们在异常指令流出WBU后才触发Trap（Late Commit）。（详见遇到的问题1）
+为了保证异常的正确处理，我们使用了Early Suppress/Late Commit的设计思路：
+  异常一旦到达EXU的输出，就必定会经过一定周期数到达流水线尾部，无论分支跳转或是还未实现的分支预测情况下。巧合的是，整个流水线中只有EXU后的LSU和WBU会对硬件状态进行操作。所以只需让Exception Unit对在EXU后的流水线寄存器进行监控就可以完全地捕捉所有异常。并且为了防止异常指令后的指令影响硬件状态，我们在发现异常指令后立刻Suppress前面的所有流水线寄存器（Early Suppress）。并且为了确保异常指令的位置，我们在异常指令流出WBU后才触发Trap（Late Commit）。（详见遇到的问题1）
+
+== MMU
+
+#figure(
+  image("asset/mmu.png"),
+  caption: [MMU Architecture]
+)
+
+== 代码重构
+
+== Verilator测试日志
+
+= 仿真&上板
+
+== 仿真
 
 = 遇到的问题与解决方法
 
 1.
-  / 问题: 如果在Exception Unit发现异常后就立刻触发Trap，可能会漏掉前面指令先抛出异常的情况。E.g. ...
-  / 解决方法: 在异常指令到达流水线尾部才处罚Trap。
+  / 问题: 如果在Exception Unit发现异常后就立刻触发Trap，可能会漏掉前面指令先抛出异常的情况。
+    E.g.  `ECALL`指令到达`exu`尾部，被`exc`监测到，这时如果立刻触发Trap，则之前的指令都会被终止执行，如果流水线前面的指令本来要触发Page Fault，就会被错过。
+  / 解决方法: 在异常指令到达流水线尾部才触发Trap。
 
 = 性能测试
 
-本架构在仿真环境下的核心性能指标如下（开启动态访存延迟）：
+本架构在仿真环境下的核心性能指标如下：
 
 #table(
   columns: 2,
-  [*Architecture*], [Pipeline],
-  [*IPC (Lab1)*], [],
-  [*IPC (Lab1-Extra)*], [],
-  [*IPC (Lab2)*], [],
-  [*IPC (Lab3)*], [],
-  [*IPC (Lab3-Extra)*], [],
-  [*Critical Path Delay(ns)*], [],
-  [*Estimated Frequency(MHz)*], [],
+  table.header([Architecture], [Pipeline]),
+  [IPC (Lab1)], [0.214],
+  [IPC (Lab1-Extra)], [0.035],
+  [IPC (Lab2)], [0.152],
+  [IPC (Lab3)], [0.174],
+  [IPC (Lab3-Extra)], [0.110],
+  [IPC (Lab4)], [0.153],
+  [IPC (Lab5)], [0.107],
+  [Critical Path Delay(ns)], [15.409],
+  [Estimated Frequency(MHz)], [64.897],
 )
 
 = 项目总览与核心设计理念
 
 #figure(
-  image(height: 70%, "asset/pipeline.png"),
+  image(width: 100%, "asset/pipeline.png"),
   caption: [流水线 CPU 架构总览图]
 ) <architecture_overview>
 
@@ -80,3 +106,6 @@ typedef struct {
 
 === Exception Handling (防御性与安全降级)
 本项目的代码遵行 Correct by Construction 原则，CPU 必须为任何未知的非法输入做好准备。当任何一个 Unit 遇到不支持的操作或发生异常时，它*必须*输出一个合法的“有效空指令（VALID NOP）”并附带异常标志传递下去，而不是在原地产生未定义行为或导致仿真器崩溃。这些异常标志会随着数据流向下传递，只会在流水线的最后阶段（Write-back 提交时）才决定是否触发中止（Abort）。这确保了流水线的脏数据或预测错误路径在被冲刷前，绝不会污染整个机器的架构状态。
+
+== 日志分析工具
+

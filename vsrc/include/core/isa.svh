@@ -9,7 +9,6 @@ import common::*;
 
 typedef u32 instr_t;
 parameter instr_t NOP = 32'h0000013;
-typedef u12 csr_addr_t;
 
 /**
  * Sign extend the input bits to the desired width.
