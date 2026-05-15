@@ -1,6 +1,8 @@
 `ifndef CORE_SV
 `define CORE_SV
 
+`include "include/csr.sv"
+
 package core_pkg;
 
 `include "include/core/log.svh"

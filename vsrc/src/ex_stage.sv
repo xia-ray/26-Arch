@@ -28,8 +28,16 @@ module ex_stage (
   ex_in_t ex_in;
   ex_out_t ex_out;
 
-  assign ex_in = (state_in.valid && !state_in.suppress) ? 
-                 '{rs1: in.rs1, rs2: in.rs2, imm: in.imm, pc: in.pc, ex_op: in.ex_op} : EX_NOP;
+  always_comb begin
+    ex_in = EX_NOP;
+    if (state_in.valid && !state_in.suppress) begin
+      ex_in.rs1 = in.rs1;
+      ex_in.rs2 = in.rs2;
+      ex_in.imm = in.imm;
+      ex_in.pc = in.pc;
+      ex_in.ex_op = in.ex_op;
+    end
+  end
 
   execution_unit exu_inst (
     .clk(clk),
@@ -48,19 +56,18 @@ module ex_stage (
 
   always_comb begin
     state_out = state_in;
-    out = '{
-      ls_addr:     ex_out.ls_addr,
-      ls_data:     ex_out.ls_data,
-      ls_op:       in.ls_op,
-      wb_data_rf:  ex_out.wb_data_rf,
-      wb_data_csr: ex_out.wb_data_csr,
-      wb_op:       in.wb_op,
-      exc:         in.exc.present ? in.exc : ex_out.exc,
-      exc_op:      in.exc_op,
-      pc:          in.pc,
-      instr:       in.instr,
-      trap:        in.trap
-    };
+    out = EXDEFAULT;
+    out.ls_addr = ex_out.ls_addr;
+    out.ls_data = ex_out.ls_data;
+    out.ls_op = in.ls_op;
+    out.wb_data_rf = ex_out.wb_data_rf;
+    out.wb_data_csr = ex_out.wb_data_csr;
+    out.wb_op = in.wb_op;
+    out.exc = in.exc.present ? in.exc : ex_out.exc;
+    out.exc_op = in.exc_op;
+    out.pc = in.pc;
+    out.instr = in.instr;
+    out.trap = in.trap;
   end
 
 endmodule

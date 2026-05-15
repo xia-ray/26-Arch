@@ -24,8 +24,14 @@ module ls_stage (
   ls_out_t ls_out;
   exc_t final_exc;
 
-  assign ls_in = (state_in.valid && !state_in.suppress) ? 
-                 '{ls_addr: in.ls_addr, ls_data: in.ls_data, ls_op: in.ls_op} : LS_NOP;
+  always_comb begin
+    ls_in = LS_NOP;
+    if (state_in.valid && !state_in.suppress) begin
+      ls_in.ls_addr = in.ls_addr;
+      ls_in.ls_data = in.ls_data;
+      ls_in.ls_op = in.ls_op;
+    end
+  end
 
   load_store_unit lsu_inst (
     .in(ls_in),
@@ -41,17 +47,16 @@ module ls_stage (
 
   always_comb begin
     state_out = state_in;
-    out = '{
-      wb_data_rf:  final_exc.present ? '0 : (ls_out.lflag ? ls_out.ldata : in.wb_data_rf),
-      wb_data_csr: final_exc.present ? '0 : in.wb_data_csr,
-      wb_op:       final_exc.present ? NOP_WB_OP : in.wb_op,
-      exc:         final_exc,
-      exc_op:      final_exc.present ? NOP_EXC_OP : in.exc_op,
-      pc:          in.pc,
-      instr:       in.instr,
-      skip:        final_exc.present ? 1'b0 : ls_out.skip,
-      trap:        final_exc.present ? 1'b0 : in.trap
-    };
+    out = LSDEFAULT;
+    out.wb_data_rf = final_exc.present ? '0 : (ls_out.lflag ? ls_out.ldata : in.wb_data_rf);
+    out.wb_data_csr = final_exc.present ? '0 : in.wb_data_csr;
+    out.wb_op = final_exc.present ? NOP_WB_OP : in.wb_op;
+    out.exc = final_exc;
+    out.exc_op = final_exc.present ? NOP_EXC_OP : in.exc_op;
+    out.pc = in.pc;
+    out.instr = in.instr;
+    out.skip = final_exc.present ? 1'b0 : ls_out.skip;
+    out.trap = final_exc.present ? 1'b0 : in.trap;
   end
 
 endmodule

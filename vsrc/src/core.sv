@@ -26,6 +26,7 @@ module core
 /********************************************** CPU Core Implementation Begin */
 logic ex_stall, ls_stall;
 logic suppress_til_exu, suppress_til_lsu, suppress_til_wbu;
+logic hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu;
 
 /* Register Modules */
 /* PC */
@@ -260,7 +261,6 @@ forward_unit fu_inst (
 );
 
 /* HDU */
-logic hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu;
 hazard_detection_unit hdu_inst (
   .id_ex(id_ex_out),
   .ex_ls(ex_ls_out),

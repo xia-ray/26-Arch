@@ -22,8 +22,14 @@ module wb_stage (
   wb_in_t wb_in;
   wb_out_t wb_out;
 
-  assign wb_in = (state_in.valid && !state_in.suppress) ?
-                 '{wb_data_rf: in.wb_data_rf, wb_data_csr: in.wb_data_csr, wb_op: in.wb_op} : WB_NOP;
+  always_comb begin
+    wb_in = WB_NOP;
+    if (state_in.valid && !state_in.suppress) begin
+      wb_in.wb_data_rf = in.wb_data_rf;
+      wb_in.wb_data_csr = in.wb_data_csr;
+      wb_in.wb_op = in.wb_op;
+    end
+  end
 
   write_back_unit wbu_inst (
     .in(wb_in),
@@ -34,17 +40,16 @@ module wb_stage (
 
   always_comb begin
     state_out = state_in;
-    out = '{
-      exc:   in.exc,
-      exc_op:in.exc_op,
-      pc:    in.pc,
-      instr: in.instr,
-      wen:   wb_out.wen,
-      wdest: wb_out.wdest,
-      wdata: wb_out.wdata,
-      skip:  in.skip,
-      trap:  in.trap
-    };
+    out = WBDEFAULT;
+    out.exc = in.exc;
+    out.exc_op = in.exc_op;
+    out.pc = in.pc;
+    out.instr = in.instr;
+    out.wen = wb_out.wen;
+    out.wdest = wb_out.wdest;
+    out.wdata = wb_out.wdata;
+    out.skip = in.skip;
+    out.trap = in.trap;
   end
 
 endmodule

@@ -20,7 +20,7 @@ module signal_slot #(
 always_ff @(posedge clk) begin: input_driver
   /* Reset. */
   if (rst) begin
-    has_signal <= 0'b0;
+    has_signal <= 1'b0;
   end else begin
     if (ack & push) begin // this is valid
       if (!has_signal)
