@@ -71,6 +71,12 @@ test-mmu: sim
 	$(MAKE) -C ./ready-to-run/custom mmu-test.bin
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/mmu-test.bin $(VOPT) || true
 
+test-lab5-nodiff: sim
+	TEST=$(TEST) ./build/emu --no-diff -i ./ready-to-run/lab5/kernel.bin $(VOPT) || true
+
+test-lab6: sim
+	TEST=sys ./build/emu --no-diff -i ./ready-to-run/lab6/lab6-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 
