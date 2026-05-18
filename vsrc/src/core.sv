@@ -66,7 +66,8 @@ csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
   .priv     (priv),
-  .csr_in   ('{trint: trint, swint: swint, exint: exint}),
+  // Lab5 does not use interrupts; tie them off to avoid floating board inputs.
+  .csr_in   ('{trint: 1'b0, swint: 1'b0, exint: 1'b0}),
   .rbus_req (csr_rbus_req),
   .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
