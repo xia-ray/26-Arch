@@ -116,7 +116,7 @@ always_comb begin: alu_logic
     default: begin
       out.res = 64'b0;
 `ifndef SYNTHESIS
-      $fatal("Unrecongnized alu operation: %b.", in.op.op);
+      $error(1, "Unrecongnized alu operation: %b.", in.op.op);
 `endif
     end
   endcase
@@ -128,4 +128,3 @@ end
 endmodule
 
 `endif
-

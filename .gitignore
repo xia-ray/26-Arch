@@ -8,8 +8,11 @@ difftest/*
 .vscode/
 .DS_Store
 
-vivado.*
+vivado*.log
+vivado*.jou
 benchmark
+__pycache__
 docs/*.zip
-cpu_state.log
+log/*.log
+log/*.json
 .codex

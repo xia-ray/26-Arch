@@ -31,12 +31,19 @@ module instr_decode_unit (
   /* ----------------------------------------------------------------80-- */
   /* 1. Extract raw bits */
   /* ----------------------------------------------------------------80-- */
-  u7  opcode = in.instr[6:0];
-  u3  funct3 = in.instr[14:12];
-  u12 imm12  = in.instr[31:20];
-  creg_addr_t rd  = in.instr[11:7];
-  creg_addr_t rs1 = in.instr[19:15];
-  creg_addr_t rs2 = in.instr[24:20];
+  u7  opcode;
+  u3  funct3;
+  u12 imm12;
+  creg_addr_t rd;
+  creg_addr_t rs1;
+  creg_addr_t rs2;
+
+  assign opcode = in.instr[6:0];
+  assign funct3 = in.instr[14:12];
+  assign imm12  = in.instr[31:20];
+  assign rd     = in.instr[11:7];
+  assign rs1    = in.instr[19:15];
+  assign rs2    = in.instr[24:20];
 
   /* ----------------------------------------------------------------80-- */
   /* 2. Decode Table */

@@ -22,8 +22,13 @@ module id_stage (
   id_out_t id_out;
 
   /* Decide whether to activate internal module */
-  assign id_in = (state_in.valid && !state_in.suppress) ? 
-                 '{pc: in.pc, instr: in.instr} : ID_NOP;
+  always_comb begin
+    id_in = ID_NOP;
+    if (state_in.valid && !state_in.suppress) begin
+      id_in.pc = in.pc;
+      id_in.instr = in.instr;
+    end
+  end
 
   instr_decode_unit idu_inst (
     .in(id_in),
@@ -33,19 +38,18 @@ module id_stage (
 
   always_comb begin
     state_out = state_in;
-    out = '{
-      rs1:    id_out.rs1,
-      rs2:    id_out.rs2,
-      imm:    id_out.imm,
-      pc:     in.pc,
-      ex_op:  id_out.ex_op,
-      ls_op:  id_out.ls_op,
-      wb_op:  id_out.wb_op,
-      exc:    in.exc.present ? in.exc : id_out.exc,
-      exc_op: id_out.exc_op,
-      instr:  in.instr,
-      trap:   id_out.trap
-    };
+    out = IDDEFAULT;
+    out.rs1 = id_out.rs1;
+    out.rs2 = id_out.rs2;
+    out.imm = id_out.imm;
+    out.pc = in.pc;
+    out.ex_op = id_out.ex_op;
+    out.ls_op = id_out.ls_op;
+    out.wb_op = id_out.wb_op;
+    out.exc = in.exc.present ? in.exc : id_out.exc;
+    out.exc_op = id_out.exc_op;
+    out.instr = in.instr;
+    out.trap = id_out.trap;
   end
 
 endmodule

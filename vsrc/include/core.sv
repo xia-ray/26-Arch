@@ -1,9 +1,10 @@
 `ifndef CORE_SV
 `define CORE_SV
 
+`include "include/csr.sv"
+
 package core_pkg;
 
-`ifdef VERILATOR
 `include "include/core/log.svh"
 `include "include/core/isa.svh"
 
@@ -31,7 +32,6 @@ package core_pkg;
 `include "include/core/fwd.svh"
 `include "include/core/bru.svh"
 `include "include/core/mmu.svh"
-`endif
 
 endpackage
 

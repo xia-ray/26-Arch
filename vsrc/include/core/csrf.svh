@@ -36,6 +36,12 @@ typedef struct packed {
   word_t cause;
 } interrupt_sig_t;
 
+/* Priviledge Mode */
+typedef u2 priv_t;
+parameter priv_t PRIV_U = 2'b00;
+parameter priv_t PRIV_S = 2'b01;
+parameter priv_t PRIV_M = 2'b11;
+
 /* Trap Bus */
 typedef struct packed {
   word_t mtvec, mepc, mstatus, mie, mip;
@@ -56,11 +62,5 @@ typedef struct packed {
   satp_t satp;
   mstatus_t mstatus;
 } csr_mmu_rbus_t;
-
-/* Priviledge Mode */
-typedef u2 priv_t;
-parameter priv_t PRIV_U = 2'b00;
-parameter priv_t PRIV_S = 2'b01;
-parameter priv_t PRIV_M = 2'b11;
 
 `endif

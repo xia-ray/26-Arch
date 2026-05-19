@@ -26,6 +26,7 @@ module core
 /********************************************** CPU Core Implementation Begin */
 logic ex_stall, ls_stall;
 logic suppress_til_exu, suppress_til_lsu, suppress_til_wbu;
+logic hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu;
 
 /* Register Modules */
 /* PC */
@@ -65,7 +66,8 @@ csr_file csr_inst (
   .clk      (clk),
   .rst      (reset),
   .priv     (priv),
-  .csr_in   ('{trint: trint, swint: swint, exint: exint}),
+  // Lab5 does not use interrupts; tie them off to avoid floating board inputs.
+  .csr_in   ('{trint: 1'b0, swint: 1'b0, exint: 1'b0}),
   .rbus_req (csr_rbus_req),
   .rbus_resp(csr_rbus_resp),
   .trap_rbus(csr_trap_rbus),
@@ -260,7 +262,6 @@ forward_unit fu_inst (
 );
 
 /* HDU */
-logic hdu_stall_til_exu, hdu_stall_til_lsu, hdu_stall_til_wbu;
 hazard_detection_unit hdu_inst (
   .id_ex(id_ex_out),
   .ex_ls(ex_ls_out),
