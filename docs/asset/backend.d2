@@ -1,0 +1,70 @@
+grid-columns: 3
+grid-rows: 4
+grid-gap: 100
+
+RegisterMap
+IssueQueue: "" {
+  grid-rows: 1
+  grid-gap: 0
+  IssueQueue: {
+    Entry: {
+      grid-rows: 1
+      grid-gap: 0
+      Register Path
+      Instr
+      ROBIdx
+    }
+  }
+  Scheduler: {
+    Entry: {
+      grid-rows: 1
+      grid-gap: 0
+      Ready
+      Order
+    }
+  }
+}
+RegisterRead
+FunctionalUnits: {
+  ALU
+  Multiplication
+  Division
+}
+ReorderBuffer: {
+  Entry: {
+    grid-rows: 1
+    grid-gap: 0
+    Complete
+    InstrWord
+    pc
+    Arch rd
+    Physical rd
+  }
+}
+WriteBack
+CompletionBuffer: {
+  Entry: {
+    grid-rows: 1
+    grid-gap: 0
+    Physical rd
+    Value
+    ROBIdx
+  }
+}
+placeholder.style.opacity: 0
+Commit
+
+
+RegisterMap <-> ReorderBuffer: Physical\nRegister
+RegisterMap -> IssueQueue: IssuePacket
+ReorderBuffer -> IssueQueue.IssueQueue: ROBIdx
+ReorderBuffer -> IssueQueue.Scheduler: ROBHead
+IssueQueue -> RegisterRead: Scheduler
+RegisterRead -> FunctionalUnits: ExecutionPacket
+
+FunctionalUnits -> CompletionBuffer: CompletionPacket
+CompletionBuffer -> WriteBack
+WriteBack -> ReorderBuffer: Update
+WriteBack -> IssueQueue.Scheduler: Update
+
+ReorderBuffer <-> Commit: Watch

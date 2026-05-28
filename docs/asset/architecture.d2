@@ -1,0 +1,22 @@
+grid-columns: 1
+
+classes: {
+  Data: {
+    style.border-radius: 1000
+  }
+}
+
+ExternalResources: {
+  IBus
+  DBus
+}
+
+Pipeline: {
+  grid-columns: 1
+
+  Frontend: @frontend.d2
+  Backend: @backend.d2
+
+  Frontend.InstrDecode -> Backend.RegisterRename: DecodePacket
+  Frontend.InstrDecode -> Backend.ReorderBuffer: DecodePacket
+}

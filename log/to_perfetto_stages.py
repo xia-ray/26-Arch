@@ -11,8 +11,8 @@ from cpu_state_perfetto import add_common_args, build_stage_trace, parse_log, wr
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert cpu_state.log to a Perfetto JSON trace where cycles are "
-            "the x axis and pipeline stages/control units are the y axis."
+            "Convert cpu_log.log to a Perfetto JSON trace where time is the "
+            "x axis and OoO pipeline units/queues/register files are the y axis."
         )
     )
     add_common_args(parser, "stages")

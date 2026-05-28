@@ -1,0 +1,135 @@
+`ifndef CORE_CORE_BACKEND_PKG
+`define CORE_CORE_BACKEND_PKG
+
+`include "include/core/core_common_pkg.sv"
+`include "include/core/core_conf_pkg.sv"
+
+package core_backend_pkg;
+
+/* Trivial Types */
+typedef logic [core_conf_pkg::PREG_LOG_SIZE - 1:0] preg_addr_t;
+typedef logic[core_conf_pkg::ROB_LOG_SIZE - 1:0] reorder_buffer_idx_t;
+
+/* Physical Register & Data Path */
+typedef struct packed {
+  preg_addr_t rs1, rs2;
+  logic use_imm;
+  common::word_t imm;
+} preg_src_t;
+typedef struct packed {
+  logic wen;
+  preg_addr_t rd;
+} preg_dst_t;
+typedef struct packed {
+  preg_src_t src;
+  preg_dst_t dst;
+} preg_path_t;
+typedef struct packed {
+  common::word_t data1, data2;
+} pdata_src_t;
+typedef common::word_t pdata_dst_t;
+
+/* Issue Packet */
+typedef struct packed {
+  preg_path_t reg_path;
+  logic rs1_ready, rs2_ready;
+  core_common_pkg::generic_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} issue_packet_t;
+
+/* Functional Unit Issue Packets */
+typedef struct packed {
+  preg_path_t reg_path;
+  core_common_pkg::alu_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} alu_issue_packet_t;
+typedef struct packed {
+  preg_path_t reg_path;
+  core_common_pkg::mul_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} mul_issue_packet_t;
+typedef struct packed {
+  preg_path_t reg_path;
+  core_common_pkg::div_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} div_issue_packet_t;
+
+/* Execution Packet */
+typedef struct packed {
+  pdata_src_t src_data;
+  preg_dst_t dst_reg;
+  core_common_pkg::alu_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} alu_exec_packet_t;
+typedef struct packed {
+  pdata_src_t src_data;
+  preg_dst_t dst_reg;
+  core_common_pkg::mul_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} mul_exec_packet_t;
+typedef struct packed {
+  pdata_src_t src_data;
+  preg_dst_t dst_reg;
+  core_common_pkg::div_instr_t instr;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} div_exec_packet_t;
+
+/* Completion Packet */
+typedef struct packed {
+  preg_dst_t dst_reg;
+  pdata_dst_t dst_data;
+  reorder_buffer_idx_t reorder_buffer_idx;
+} completion_packet_t;
+
+/* Physical Register File */
+/* Status */
+typedef struct packed {
+  logic valid;
+} preg_status_t [core_conf_pkg::PREG_SIZE - 1 : 0];
+/* Read Request */
+typedef struct packed {
+  preg_addr_t rs1, rs2;
+} preg_rreq_t;
+typedef struct packed {
+  common::word_t data1, data2;
+} preg_rresp_t;
+/* Write Request */
+typedef struct packed {
+  logic en;
+  preg_addr_t rd;
+  common::word_t data;
+} preg_wreq_t;
+/* Free Request */
+typedef struct packed {
+  logic en;
+  preg_addr_t addr;
+} preg_freq_t;
+
+/* Reorder Buffer */
+typedef struct packed {
+  logic complete;
+  core_common_pkg::instr_word_t instr_word;
+  common::addr_t pc;
+  core_common_pkg::creg_dst_t creg_dst;
+  preg_dst_t preg_dst;
+  preg_dst_t stale_preg_dst;
+  core_backend_pkg::pdata_dst_t dst_data;
+} reorder_buffer_entry_t;
+
+/* Issue Queue */
+typedef core_backend_pkg::reorder_buffer_idx_t issue_queue_order_t;
+typedef struct packed {
+  logic valid;
+  core_backend_pkg::issue_packet_t packet;
+} issue_queue_entry_t;
+
+/* Core Register File */
+typedef struct packed {
+  logic en;
+  common::creg_addr_t rd;
+  common::word_t data;
+} creg_wreq_t;
+
+endpackage;
+
+`endif

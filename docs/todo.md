@@ -39,17 +39,6 @@
   * [ ] Allow loads when older stores are resolved.
   * [ ] Forward from older matching stores when possible.
   * [ ] Stall loads behind ambiguous older stores.
-* [ ] Implement precise recovery and architectural state.
-  * [ ] Apply register, CSR, memory, exception, and interrupt effects only at commit.
-  * [ ] Restore rename state on flush.
-  * [ ] Ensure wrong-path instructions never commit or update architectural state.
-* [ ] Verify base OoO core.
-  * [ ] Verilator compile/syntax check.
-  * [ ] Arithmetic dependency tests.
-  * [ ] Branch redirect and flush tests.
-  * [ ] Load/store ordering and forwarding tests.
-  * [ ] CSR, exception, trap, and MMU tests.
-  * [ ] Existing lab tests from lab1 through lab5.
 
 ### Optimizations
 

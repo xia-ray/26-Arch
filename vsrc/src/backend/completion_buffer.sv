@@ -1,0 +1,136 @@
+`ifndef BACKEND_COMPLETION_BUFFER_SV
+`define BACKEND_COMPLETION_BUFFER_SV
+
+`include "include/common.sv"
+`include "include/core/core_conf_pkg.sv"
+`include "include/core/core_common_pkg.sv"
+`include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
+
+module completion_buffer
+import core_conf_pkg::COMPLETION_BUFFER_LOG_SIZE;
+import core_conf_pkg::COMPLETION_BUFFER_SIZE;
+import core_backend_pkg::completion_packet_t;
+import core_conf_pkg::ALU_CNT;
+import core_conf_pkg::MUL_CNT;
+import core_conf_pkg::DIV_CNT;
+(
+  input logic clk, rst,
+  // status
+  output logic full,
+  // concurrent inputs
+  input completion_packet_t alu_completion_packets[ALU_CNT - 1 : 0],
+  input logic alu_completion_valid[ALU_CNT - 1 : 0],
+  output logic alu_completion_ack[ALU_CNT - 1 : 0],
+  input completion_packet_t mul_completion_packets[MUL_CNT - 1 : 0],
+  input logic mul_completion_valid[MUL_CNT - 1 : 0],
+  output logic mul_completion_ack[MUL_CNT - 1 : 0],
+  input completion_packet_t div_completion_packets[DIV_CNT - 1 : 0],
+  input logic div_completion_valid[DIV_CNT - 1 : 0],
+  output logic div_completion_ack[DIV_CNT - 1 : 0],
+  // single output
+  output completion_packet_t head,
+  output logic head_valid,
+  input logic head_ack
+);
+
+localparam int COMPLETION_PORT_CNT = ALU_CNT + MUL_CNT + DIV_CNT;
+typedef logic[COMPLETION_BUFFER_LOG_SIZE : 0] completion_buffer_count_t;
+
+completion_packet_t entries[COMPLETION_BUFFER_SIZE - 1 : 0];
+completion_packet_t write_packet[COMPLETION_BUFFER_SIZE - 1 : 0];
+logic write_valid[COMPLETION_BUFFER_SIZE - 1 : 0];
+completion_buffer_count_t head_ptr, tail_ptr, count;
+completion_buffer_count_t push_count, pop_count;
+completion_buffer_count_t free_count;
+completion_buffer_count_t write_tail;
+
+assign head = head_valid ? entries[head_ptr[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] : '0;
+assign head_valid = count != '0;
+assign pop_count = completion_buffer_count_t'(head_valid && head_ack);
+assign free_count = COMPLETION_BUFFER_SIZE[COMPLETION_BUFFER_LOG_SIZE : 0] -
+  count + pop_count;
+assign full = free_count < COMPLETION_PORT_CNT[COMPLETION_BUFFER_LOG_SIZE : 0];
+
+always_comb begin : push_count_driver
+  push_count = '0;
+  for (int i = 0; i < ALU_CNT; i++)
+    push_count += completion_buffer_count_t'(alu_completion_valid[i]);
+  for (int i = 0; i < MUL_CNT; i++)
+    push_count += completion_buffer_count_t'(mul_completion_valid[i]);
+  for (int i = 0; i < DIV_CNT; i++)
+    push_count += completion_buffer_count_t'(div_completion_valid[i]);
+end
+
+always_comb begin : write_driver
+  for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
+    write_valid[i] = 1'b0;
+    write_packet[i] = '0;
+  end
+  for (int i = 0; i < ALU_CNT; i++)
+    alu_completion_ack[i] = push_count <= free_count;
+  for (int i = 0; i < MUL_CNT; i++)
+    mul_completion_ack[i] = push_count <= free_count;
+  for (int i = 0; i < DIV_CNT; i++)
+    div_completion_ack[i] = push_count <= free_count;
+
+  write_tail = tail_ptr;
+  if (push_count <= free_count) begin
+    for (int i = 0; i < ALU_CNT; i++) begin
+      if (alu_completion_valid[i]) begin
+        write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] = 1'b1;
+        write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] =
+          alu_completion_packets[i];
+        write_tail = write_tail + 1;
+      end
+    end
+    for (int i = 0; i < MUL_CNT; i++) begin
+      if (mul_completion_valid[i]) begin
+        write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] = 1'b1;
+        write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] =
+          mul_completion_packets[i];
+        write_tail = write_tail + 1;
+      end
+    end
+    for (int i = 0; i < DIV_CNT; i++) begin
+      if (div_completion_valid[i]) begin
+        write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] = 1'b1;
+        write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] =
+          div_completion_packets[i];
+        write_tail = write_tail + 1;
+      end
+    end
+  end
+end
+
+always_ff @(posedge clk) begin : completion_buffer_driver
+  core_log_pkg::file_log("completion_buffer", $sformatf(
+    "rst=%0b full=%0b head_valid=%0b head_ack=%0b head_ptr=%0d tail_ptr=%0d count=%0d push=%0d pop=%0d free=%0d\n",
+    rst, full, head_valid, head_ack, head_ptr, tail_ptr, count,
+    push_count, pop_count, free_count));
+  for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++)
+    core_log_pkg::file_log("completion_buffer", $sformatf(
+      "entry[%0d] dst_wen=%0b dst=%0d data=%016h rob=%0d write_valid=%0b\n",
+      i, entries[i].dst_reg.wen, entries[i].dst_reg.rd, entries[i].dst_data,
+      entries[i].reorder_buffer_idx, write_valid[i]));
+  if (rst) begin
+    head_ptr <= '0;
+    tail_ptr <= '0;
+    count <= '0;
+  end else begin
+    if (push_count > free_count)
+      $error("Trying to register completions into a full completion buffer.");
+
+    for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++)
+      if (write_valid[i])
+        entries[i] <= write_packet[i];
+
+    head_ptr <= head_ptr + pop_count;
+    tail_ptr <= tail_ptr + push_count;
+    count <= count + push_count - pop_count;
+  end
+end
+  
+endmodule
+
+`endif

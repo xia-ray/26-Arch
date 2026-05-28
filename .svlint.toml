@@ -1,0 +1,14 @@
+# RTL checks based on svlint's bundled simsynth ruleset.
+[syntaxrules]
+blocking_assignment_in_always_ff = true
+blocking_assignment_in_always_latch = true
+non_blocking_assignment_in_always_comb = true
+case_default = true
+enum_with_type = true
+function_with_automatic = true
+keyword_forbidden_priority = true
+keyword_forbidden_unique = true
+keyword_forbidden_unique0 = true
+general_always_no_edge = true
+operator_case_equality = true
+procedural_continuous_assignment = true

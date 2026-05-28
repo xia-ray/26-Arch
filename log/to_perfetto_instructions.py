@@ -11,8 +11,8 @@ from cpu_state_perfetto import add_common_args, build_instruction_trace, parse_l
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert cpu_state.log to a Perfetto JSON trace where cycles are "
-            "the x axis and dynamic instructions are the y axis."
+            "Convert cpu_log.log to a Perfetto JSON trace where time is the "
+            "x axis and ROB-tracked dynamic instructions are the y axis."
         )
     )
     add_common_args(parser, "instructions")

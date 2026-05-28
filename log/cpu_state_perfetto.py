@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
-"""Convert the CPU snapshot log into Perfetto-compatible JSON traces."""
+"""Convert CPU log snapshots into Perfetto-compatible JSON traces.
+
+The original scripts were written for the old in-order pipeline log:
+
+    [Cycle 12] IF-ID: ...
+
+The OoO core now emits generic tagged records:
+
+    [120] [rob] entry[0] complete=1 pc=...
+
+This module accepts both formats.  For the OoO format it builds:
+
+* a stage/unit view with rows for frontend, queues, RAT/PRF/ARF, FUs, ROB,
+  completion, writeback, and commit;
+* an instruction view that follows ROB-resident instructions through IQ,
+  register read, FU paths, ROB, and commit when enough fields are present.
+"""
 
 from __future__ import annotations
 
@@ -11,16 +27,53 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-PIPELINE_STAGES = ("IF-ID", "ID-EX", "EX-LS", "LS-WB", "WB-CMT")
-PIPELINE_STAGE_NAMES = {
-    "IF-ID": "IF-ID",
-    "ID-EX": "ID-EX",
-    "EX-LS": "EX-LS",
-    "LS-WB": "LS-WB",
-    "WB-CMT": "WB-CMT",
+OOO_ROWS = (
+    "Core",
+    "PC",
+    "Fetch",
+    "Decode",
+    "Dispatch",
+    "RAT",
+    "Issue Queue",
+    "Register Read",
+    "ALU Pipe",
+    "MUL Pipe",
+    "DIV Pipe",
+    "ALU",
+    "MUL",
+    "DIV",
+    "Completion Buffer",
+    "Write Back",
+    "ROB",
+    "Commit",
+    "Physical Registers",
+    "Architectural Registers",
+)
+
+TAG_TO_ROW = {
+    "core": "Core",
+    "pc": "PC",
+    "instr_fetch": "Fetch",
+    "instr_decode": "Decode",
+    "rat": "RAT",
+    "issue_queue_storage": "Issue Queue",
+    "reg_read": "Register Read",
+    "backend_alu_pipe": "ALU Pipe",
+    "backend_mul_pipe": "MUL Pipe",
+    "backend_div_pipe": "DIV Pipe",
+    "alu": "ALU",
+    "mul": "MUL",
+    "div": "DIV",
+    "completion_buffer": "Completion Buffer",
+    "write_back": "Write Back",
+    "rob": "ROB",
+    "commit": "Commit",
+    "preg_file": "Physical Registers",
+    "creg_file": "Architectural Registers",
 }
 
-CONTROL_ROWS = (
+PIPELINE_STAGES = ("IF-ID", "ID-EX", "EX-LS", "LS-WB", "WB-CMT")
+OLD_CONTROL_ROWS = (
     "PC",
     "Forwarding Unit",
     "Hazard Detection Unit",
@@ -31,50 +84,45 @@ CONTROL_ROWS = (
     "Flush Signals",
 )
 
-LINE_RE = re.compile(r"^\[Cycle\s+(\d+)\]\s+([^:]+):\s*(.*)$")
-KEY_VALUE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=({[^}]*}|[^\s;]+)")
+OLD_LINE_RE = re.compile(r"^\[Cycle\s+(\d+)\]\s+([^:]+):\s*(.*)$")
+OOO_LINE_RE = re.compile(r"^\[(\d+)\]\s+\[([^\]]+)\]\s*(.*)$")
+KEY_VALUE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_.\[\]]*)=({[^}]*}|[^\s;]+)")
+INDEXED_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\[(\d+)\]\s*(.*)$")
 PIPELINE_STATE_RE = re.compile(r"\[(\d+),\s*(\d+)\]")
 
 
-@dataclass(frozen=True)
-class StageEntry:
-    cycle: int
-    stage: str
-    valid: int
-    suppress: int
-    pc: str
-    instr: str
-    fields: dict[str, str] = field(default_factory=dict)
-    instance_id: int | None = None
-
-    @property
-    def short_pc(self) -> str:
-        return hex_value(self.pc)
-
-    @property
-    def short_instr(self) -> str:
-        return f"0x{self.instr[-8:]}"
-
-
-@dataclass(frozen=True)
-class UnitEntry:
-    cycle: int
-    unit: str
+@dataclass
+class LogEvent:
+    time: int
+    tag: str
     row: str
     name: str
     active: bool
-    fields: dict[str, str]
+    fields: dict[str, str] = field(default_factory=dict)
+    raw: str = ""
+    index_name: str | None = None
+    index: int | None = None
+
+
+@dataclass
+class InstrEvent:
+    time: int
+    instance: int
+    stage: str
+    name: str
+    fields: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class CycleSnapshot:
     cycle: int
-    stages: dict[str, StageEntry] = field(default_factory=dict)
-    units: dict[str, UnitEntry] = field(default_factory=dict)
+    events: list[LogEvent] = field(default_factory=list)
+    instr_events: list[InstrEvent] = field(default_factory=list)
+    legacy_stages: dict[str, LogEvent] = field(default_factory=dict)
 
 
 def default_input_path() -> Path:
-    return Path(__file__).with_name("cpu_state.log")
+    return Path(__file__).with_name("cpu_log.log")
 
 
 def default_output_path(kind: str) -> Path:
@@ -87,7 +135,7 @@ def add_common_args(parser: argparse.ArgumentParser, kind: str) -> None:
         nargs="?",
         type=Path,
         default=default_input_path(),
-        help="CPU snapshot log to convert. Defaults to log/cpu_state.log.",
+        help="CPU log to convert. Defaults to log/cpu_log.log.",
     )
     parser.add_argument(
         "-o",
@@ -96,291 +144,358 @@ def add_common_args(parser: argparse.ArgumentParser, kind: str) -> None:
         default=default_output_path(kind),
         help=f"Output JSON path. Defaults to log/cpu_state_{kind}.perfetto.json.",
     )
-    parser.add_argument(
-        "--pretty",
-        action="store_true",
-        help="Pretty-print the JSON output.",
-    )
+    parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON.")
 
 
 def parse_log(path: Path) -> list[CycleSnapshot]:
     snapshots: dict[int, CycleSnapshot] = {}
+    rob_headers: dict[int, dict[str, str]] = {}
+    rob_instance_ids: dict[tuple[int, str, str], int] = {}
+    next_instance = 0
 
-    with path.open("r", encoding="utf-8") as log_file:
+    with path.open("r", encoding="utf-8", errors="replace") as log_file:
         for raw_line in log_file:
             line = raw_line.rstrip("\n")
-            match = LINE_RE.match(line)
-            if not match:
+            if not line:
                 continue
 
-            cycle = int(match.group(1))
-            unit = match.group(2).strip()
-            payload = match.group(3).strip()
-            snapshot = snapshots.setdefault(cycle, CycleSnapshot(cycle))
+            ooo_match = OOO_LINE_RE.match(line)
+            if ooo_match:
+                time = int(ooo_match.group(1))
+                tag = ooo_match.group(2).strip()
+                payload = ooo_match.group(3).strip()
+                if tag == "core" and payload.startswith("trace_gpr["):
+                    continue
+                snapshot = snapshots.setdefault(time, CycleSnapshot(time))
+                event = parse_ooo_event(time, tag, payload)
+                snapshot.events.append(event)
 
-            if unit in PIPELINE_STAGES:
-                snapshot.stages[unit] = parse_stage_entry(cycle, unit, payload)
-            elif unit == "PC":
-                snapshot.units[unit] = parse_pc_entry(cycle, payload)
-            elif unit == "FU":
-                snapshot.units[unit] = parse_fu_entry(cycle, payload)
-            elif unit == "HDU":
-                snapshot.units[unit] = parse_hdu_entry(cycle, payload)
-            elif unit == "BU":
-                snapshot.units[unit] = parse_bu_entry(cycle, payload)
-            elif unit == "RSU":
-                snapshot.units[unit] = parse_rsu_entry(cycle, payload)
-            elif unit == "EXC":
-                snapshot.units[unit] = parse_exc_entry(cycle, payload)
-            elif unit == "Stalls":
-                snapshot.units[unit] = parse_stalls_entry(cycle, payload)
-            elif unit == "Flush":
-                snapshot.units[unit] = parse_flush_entry(cycle, payload)
+                if tag == "rob" and event.index_name is None:
+                    rob_headers[time] = event.fields
+                elif tag == "rob" and event.index_name == "entry":
+                    maybe = rob_instr_event(
+                        time, event, rob_headers.get(time, {}), rob_instance_ids, next_instance
+                    )
+                    if maybe is not None:
+                        instr_event, allocated = maybe
+                        snapshot.instr_events.append(instr_event)
+                        next_instance += allocated
+                else:
+                    instr_event = non_rob_instr_event(time, event, rob_instance_ids)
+                    if instr_event is not None:
+                        snapshot.instr_events.append(instr_event)
+                continue
 
-    snapshots_list = [snapshots[cycle] for cycle in sorted(snapshots)]
-    assign_instruction_instances(snapshots_list)
-    return snapshots_list
+            old_match = OLD_LINE_RE.match(line)
+            if old_match:
+                cycle = int(old_match.group(1))
+                unit = old_match.group(2).strip()
+                payload = old_match.group(3).strip()
+                snapshot = snapshots.setdefault(cycle, CycleSnapshot(cycle))
+                event = parse_legacy_event(cycle, unit, payload)
+                snapshot.events.append(event)
+                if unit in PIPELINE_STAGES:
+                    snapshot.legacy_stages[unit] = event
+
+    return trim_leading_reset_snapshots([snapshots[cycle] for cycle in sorted(snapshots)])
 
 
-def parse_stage_entry(cycle: int, stage: str, payload: str) -> StageEntry:
-    state_match = PIPELINE_STATE_RE.search(payload)
-    valid = int(state_match.group(1)) if state_match else 0
-    suppress = int(state_match.group(2)) if state_match else 0
+def parse_ooo_event(time: int, tag: str, payload: str) -> LogEvent:
+    index_name: str | None = None
+    index: int | None = None
+    index_match = INDEXED_RE.match(payload)
+    if index_match:
+        index_name = index_match.group(1)
+        index = int(index_match.group(2))
+
     fields = parse_fields(payload)
+    row = TAG_TO_ROW.get(tag, tag)
+    active = event_is_active(tag, fields, index_name)
+    name = ooo_event_name(tag, fields, payload, index_name, index, active)
+    return LogEvent(time, tag, row, name, active, fields, payload, index_name, index)
 
-    return StageEntry(
-        cycle=cycle,
-        stage=stage,
-        valid=valid,
-        suppress=suppress,
-        pc=fields.get("pc", "0"),
-        instr=fields.get("instr", "0"),
-        fields={key: value for key, value in fields.items() if key not in {"pc", "instr"}},
+
+def parse_legacy_event(cycle: int, unit: str, payload: str) -> LogEvent:
+    fields = parse_fields(payload)
+    row = unit if unit in PIPELINE_STAGES else legacy_unit_row(unit)
+    active = any(value != "0" for value in fields.values())
+    name = unit
+    state_match = PIPELINE_STATE_RE.search(payload)
+    if unit in PIPELINE_STAGES:
+        valid = state_match.group(1) if state_match else "0"
+        pc = fields.get("pc", "0")
+        instr = fields.get("instr", "0")
+        active = valid != "0"
+        name = f"{unit} {hex_value(pc)} 0x{instr[-8:]}" if active else "bubble"
+    return LogEvent(cycle, unit, row, name, active, fields, payload)
+
+
+def legacy_unit_row(unit: str) -> str:
+    return {
+        "FU": "Forwarding Unit",
+        "HDU": "Hazard Detection Unit",
+        "BU": "Branch Unit",
+        "RSU": "Redirect Unit",
+        "EXC": "Exception Unit",
+        "Stalls": "Stall Signals",
+        "Flush": "Flush Signals",
+    }.get(unit, unit)
+
+
+def event_is_active(tag: str, fields: dict[str, str], index_name: str | None) -> bool:
+    if fields.get("rst", "0") != "0" or fields.get("reset", "0") != "0":
+        return False
+    if tag == "pc":
+        return fields.get("ack", "0") != "0"
+    if tag == "core":
+        return (
+            fields.get("decode_valid", "0") != "0"
+            or fields.get("backend_busy", "0") != "0"
+            or fields.get("trace_valid", "0") != "0"
+        )
+    if tag == "instr_fetch":
+        return fields.get("ready", "0") != "0" or fields.get("ibus_valid", "0") != "0"
+    if tag == "instr_decode":
+        return fields.get("ready", "0") != "0" or fields.get("matched", "0") != "0"
+    if tag in {"backend_alu_pipe", "backend_mul_pipe", "backend_div_pipe"}:
+        return fields.get("issue_valid", "0") != "0" or fields.get("exec_valid", "0") != "0"
+    if tag in {"alu", "mul", "div"}:
+        return fields.get("valid", "0") != "0" or fields.get("ready", "0") != "0"
+    if tag == "issue_queue_storage" and index_name == "entry":
+        return fields.get("valid", "0") != "0"
+    if tag == "issue_queue_storage":
+        return fields.get("regist", "0") != "0" or fields.get("full", "0") != "0"
+    if tag == "rob" and index_name == "entry":
+        return fields.get("pc", "0").strip("0") != "" or fields.get("complete", "0") != "0"
+    if tag == "rob":
+        return (
+            fields.get("regist", "0") != "0"
+            or fields.get("complete", "0") != "0"
+            or fields.get("head_ack", "0") != "0"
+            or fields.get("full", "0") != "0"
+        )
+    if tag == "completion_buffer" and index_name == "entry":
+        return fields.get("dst_wen", "0") != "0" or fields.get("write_valid", "0") != "0"
+    if tag == "completion_buffer":
+        return (
+            fields.get("head_valid", "0") != "0"
+            or fields.get("full", "0") != "0"
+            or fields.get("push", "0") != "0"
+            or fields.get("pop", "0") != "0"
+        )
+    if tag == "write_back":
+        return fields.get("valid", "0") != "0" or fields.get("preg_wreq.en", "0") != "0"
+    if tag == "commit":
+        return fields.get("rob_ack", "0") != "0"
+    if tag == "creg_file":
+        return fields.get("w_en", "0") != "0"
+    if tag == "preg_file":
+        return fields.get("w_en", "0") != "0" or fields.get("f_en", "0") != "0"
+    if tag == "rat":
+        return fields.get("regist", "0") != "0" or fields.get("free", "0") != "0"
+    return any(value not in {"0", "0000000000000000", "00000000"} for value in fields.values())
+
+
+def trim_leading_reset_snapshots(snapshots: list[CycleSnapshot]) -> list[CycleSnapshot]:
+    first_non_reset = 0
+    while first_non_reset < len(snapshots) and snapshot_is_reset(snapshots[first_non_reset]):
+        first_non_reset += 1
+    return snapshots[first_non_reset:]
+
+
+def snapshot_is_reset(snapshot: CycleSnapshot) -> bool:
+    return any(
+        event.fields.get("rst", "0") != "0" or event.fields.get("reset", "0") != "0"
+        for event in snapshot.events
     )
 
 
-def parse_pc_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    curr = fields.get("curr", "0")
-    next_pc = fields.get("next", "0")
-    active = curr != next_pc
-    name = f"PC {hex_value(curr)} -> {hex_value(next_pc)}"
-    return UnitEntry(cycle, "PC", "PC", name, active, fields)
+def ooo_event_name(
+    tag: str,
+    fields: dict[str, str],
+    payload: str,
+    index_name: str | None,
+    index: int | None,
+    active: bool,
+) -> str:
+    if tag == "pc":
+        return f"PC {hex_value(fields.get('curr_pc', '0'))} -> {hex_value(fields.get('next_pc', '0'))}"
+    if tag == "instr_fetch":
+        return f"fetch {hex_value(fields.get('ibus_addr', '0'))}"
+    if tag == "instr_decode":
+        return f"decode {hex_value(fields.get('pc', '0'))} 0x{fields.get('instr', '0')[-8:]}"
+    if tag == "issue_queue_storage" and index_name == "entry":
+        return f"IQ[{index}] rob={fields.get('rob', '?')} type={fields.get('type', '?')}"
+    if tag == "rob" and index_name == "entry":
+        suffix = "C" if fields.get("complete", "0") != "0" else "P"
+        return f"ROB[{index}] {suffix} {hex_value(fields.get('pc', '0'))} 0x{fields.get('instr', '0')[-8:]}"
+    if tag in {"backend_alu_pipe", "backend_mul_pipe", "backend_div_pipe"}:
+        return f"{tag.removeprefix('backend_').replace('_', ' ')} rob={fields.get('rob', '?')}"
+    if tag in {"alu", "mul", "div"}:
+        return f"{tag.upper()} rob={fields.get('rob', '?')} res={hex_value(fields.get('res', '0'))}"
+    if tag == "completion_buffer" and index_name == "entry":
+        return f"CB[{index}] rob={fields.get('rob', '?')} dst=p{fields.get('dst', '?')}"
+    if tag == "write_back":
+        return f"WB rob={fields.get('cp.rob', '?')} p{fields.get('preg_wreq.rd', '?')}"
+    if tag == "commit":
+        return f"commit {hex_value(fields.get('pc', '0'))} x{fields.get('creg_rd', '?')}"
+    if tag == "rat":
+        return f"RAT alloc=p{fields.get('alloc', '?')} free_count={fields.get('free_count', '?')}"
+    if index_name is not None:
+        return f"{tag} {index_name}[{index}]"
+    return tag if active else f"{tag} idle"
 
 
-def parse_fu_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    fwd1 = parse_braced_pair(fields.get("fwd1", "{0, 0}"))
-    fwd2 = parse_braced_pair(fields.get("fwd2", "{0, 0}"))
-    active = fwd1[0] != "0" or fwd2[0] != "0"
+def rob_instr_event(
+    time: int,
+    event: LogEvent,
+    header: dict[str, str],
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    next_instance: int,
+) -> tuple[InstrEvent, int] | None:
+    if event.index is None:
+        return None
+    pc = event.fields.get("pc", "0")
+    instr = event.fields.get("instr", "0")
+    if int_value(pc) == 0 and int_value(instr) == 0:
+        return None
+    if not rob_slot_live(event.index, header):
+        return None
 
-    pieces: list[str] = []
-    if fwd1[0] != "0":
-        pieces.append(f"fwd1={hex_value(fwd1[1])}")
-    if fwd2[0] != "0":
-        pieces.append(f"fwd2={hex_value(fwd2[1])}")
-
-    name = "Forward" if pieces else "idle"
-    if pieces:
-        name += " " + " ".join(pieces)
-
-    return UnitEntry(cycle, "FU", "Forwarding Unit", name, active, fields)
-
-
-def parse_hdu_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    active_keys = [key for key, value in fields.items() if value != "0"]
-    active = bool(active_keys)
-    name = "HDU stall " + ",".join(active_keys) if active else "idle"
-    return UnitEntry(cycle, "HDU", "Hazard Detection Unit", name, active, fields)
-
-
-def parse_bu_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    active = fields.get("br", "0") != "0"
-    name = f"branch -> {hex_value(fields.get('dst', '0'))}" if active else "idle"
-    return UnitEntry(cycle, "BU", "Branch Unit", name, active, fields)
+    key = (event.index, pc, instr)
+    allocated = 0
+    if key not in rob_instance_ids:
+        rob_instance_ids[key] = next_instance
+        allocated = 1
+    instance = rob_instance_ids[key]
+    name = f"ROB[{event.index}]"
+    if event.fields.get("complete", "0") != "0":
+        name += " complete"
+    return InstrEvent(time, instance, name, event.name, event.fields), allocated
 
 
-def parse_rsu_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    active = fields.get("rd_sig", "0") != "0"
-    name = f"redirect -> {hex_value(fields.get('rd_dst', '0'))}" if active else "idle"
-    return UnitEntry(cycle, "RSU", "Redirect Unit", name, active, fields)
+def non_rob_instr_event(
+    time: int,
+    event: LogEvent,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+) -> InstrEvent | None:
+    rob = event.fields.get("rob")
+    if rob is None:
+        rob = event.fields.get("cp.rob")
+    if rob is None:
+        return None
+
+    rob_idx = dec_value(rob)
+    candidates = [
+        (key, instance)
+        for key, instance in rob_instance_ids.items()
+        if key[0] == rob_idx
+    ]
+    if not candidates:
+        return None
+    key, instance = max(candidates, key=lambda item: item[1])
+
+    stage = {
+        "issue_queue_storage": f"IQ[{event.index}]",
+        "backend_alu_pipe": "ALU Pipe",
+        "backend_mul_pipe": "MUL Pipe",
+        "backend_div_pipe": "DIV Pipe",
+        "alu": "ALU",
+        "mul": "MUL",
+        "div": "DIV",
+        "completion_buffer": f"CB[{event.index}]",
+        "write_back": "Write Back",
+    }.get(event.tag)
+    if stage is None:
+        return None
+    return InstrEvent(time, instance, stage, event.name, event.fields)
 
 
-def parse_exc_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    suppress = parse_braced_list(fields.get("suppress", "{0, 0, 0}"))
-    take_trap = fields.get("take_trap", "0") != "0"
-    active = take_trap or any(value != "0" for value in suppress)
-
-    if take_trap:
-        name = f"trap -> {hex_value(fields.get('trap_dst', '0'))}"
-    elif active:
-        name = "suppress " + ",".join(suppress)
-    else:
-        name = "idle"
-
-    return UnitEntry(cycle, "EXC", "Exception Unit", name, active, fields)
-
-
-def parse_stalls_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    active_keys = [key for key, value in fields.items() if value != "0"]
-    active = bool(active_keys)
-    name = "stall " + ",".join(active_keys) if active else "idle"
-    return UnitEntry(cycle, "Stalls", "Stall Signals", name, active, fields)
-
-
-def parse_flush_entry(cycle: int, payload: str) -> UnitEntry:
-    fields = parse_fields(payload)
-    active_keys = [key for key, value in fields.items() if value != "0"]
-    active = bool(active_keys)
-    name = "flush " + ",".join(active_keys) if active else "idle"
-    return UnitEntry(cycle, "Flush", "Flush Signals", name, active, fields)
+def rob_slot_live(index: int, header: dict[str, str]) -> bool:
+    head = dec_value(header.get("head_idx", "0"))
+    tail = dec_value(header.get("tail_idx", "0"))
+    full = header.get("full", "0") != "0"
+    size = 8
+    if full:
+        return True
+    head_slot = head % size
+    tail_slot = tail % size
+    if head == tail:
+        return False
+    if head_slot < tail_slot:
+        return head_slot <= index < tail_slot
+    return index >= head_slot or index < tail_slot
 
 
 def parse_fields(payload: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for match in KEY_VALUE_RE.finditer(payload):
-        fields[match.group(1)] = match.group(2).strip()
-    return fields
-
-
-def parse_braced_pair(value: str) -> tuple[str, str]:
-    parts = parse_braced_list(value)
-    if len(parts) >= 2:
-        return parts[0], parts[1]
-    if len(parts) == 1:
-        return parts[0], "0"
-    return "0", "0"
-
-
-def parse_braced_list(value: str) -> list[str]:
-    return [part.strip() for part in value.strip("{}").split(",") if part.strip()]
-
-
-def assign_instruction_instances(snapshots: list[CycleSnapshot]) -> None:
-    next_instance = 0
-    previous_slots: dict[str, StageEntry] = {}
-
-    for snapshot in snapshots:
-        current_slots: dict[str, StageEntry] = {}
-        used_previous: set[int] = set()
-
-        for stage in reversed(PIPELINE_STAGES):
-            entry = snapshot.stages.get(stage)
-            if entry is None or entry.valid == 0:
-                continue
-
-            instance_id = find_previous_instance(entry, previous_slots, used_previous)
-            if instance_id is None:
-                instance_id = next_instance
-                next_instance += 1
-
-            used_previous.add(instance_id)
-            current_slots[stage] = replace_instance_id(entry, instance_id)
-
-        for stage, entry in current_slots.items():
-            snapshot.stages[stage] = entry
-        previous_slots = current_slots
-
-
-def find_previous_instance(
-    entry: StageEntry,
-    previous_slots: dict[str, StageEntry],
-    used_previous: set[int],
-) -> int | None:
-    candidate_stages: list[str] = []
-    stage_index = PIPELINE_STAGES.index(entry.stage)
-    if stage_index > 0:
-        candidate_stages.append(PIPELINE_STAGES[stage_index - 1])
-    candidate_stages.append(entry.stage)
-
-    for candidate_stage in candidate_stages:
-        previous = previous_slots.get(candidate_stage)
-        if previous is None or previous.instance_id is None:
-            continue
-        if previous.instance_id in used_previous:
-            continue
-        if previous.pc == entry.pc and previous.instr == entry.instr:
-            return previous.instance_id
-
-    return None
-
-
-def replace_instance_id(entry: StageEntry, instance_id: int) -> StageEntry:
-    return StageEntry(
-        cycle=entry.cycle,
-        stage=entry.stage,
-        valid=entry.valid,
-        suppress=entry.suppress,
-        pc=entry.pc,
-        instr=entry.instr,
-        fields=entry.fields,
-        instance_id=instance_id,
-    )
+    return {match.group(1): match.group(2).strip() for match in KEY_VALUE_RE.finditer(payload)}
 
 
 def build_stage_trace(snapshots: list[CycleSnapshot], include_idle: bool = True) -> dict[str, Any]:
-    rows = list(PIPELINE_STAGES) + list(CONTROL_ROWS)
+    rows = infer_rows(snapshots)
     row_to_tid = {row: index + 1 for index, row in enumerate(rows)}
-    events = metadata_events("CPU State by Stage/Unit", rows, row_to_tid)
+    events = metadata_events("OoO CPU State by Unit", rows, row_to_tid)
 
     for snapshot in snapshots:
-        for stage in PIPELINE_STAGES:
-            entry = snapshot.stages.get(stage)
-            if entry is None:
+        row_counts: dict[str, int] = {}
+        for event in snapshot.events:
+            if not include_idle and not event.active:
                 continue
-            if entry.valid == 0 and not include_idle:
-                continue
-            events.append(stage_view_event(entry, row_to_tid[stage]))
+            row_counts[event.row] = row_counts.get(event.row, 0) + 1
+            events.append(
+                complete_event(
+                    name=event.name,
+                    category="active" if event.active else "idle",
+                    tid=row_to_tid[event.row],
+                    cycle=snapshot.cycle,
+                    args={
+                        "time": event.time,
+                        "tag": event.tag,
+                        "row_event": row_counts[event.row],
+                        "raw": event.raw,
+                        **event.fields,
+                    },
+                )
+            )
 
-        for unit_key in ("PC", "FU", "HDU", "BU", "RSU", "EXC", "Stalls", "Flush"):
-            unit = snapshot.units.get(unit_key)
-            if unit is None:
-                continue
-            if not unit.active and not include_idle:
-                continue
-            events.append(unit_view_event(unit, row_to_tid[unit.row]))
-
-    return {
-        "displayTimeUnit": "ns",
-        "traceEvents": events,
-    }
+    return {"displayTimeUnit": "ns", "traceEvents": events}
 
 
 def build_instruction_trace(snapshots: list[CycleSnapshot]) -> dict[str, Any]:
-    instance_rows = collect_instruction_rows(snapshots)
-    row_to_tid = {instance_id: index + 1 for index, instance_id in enumerate(instance_rows)}
+    first_seen: dict[int, InstrEvent] = {}
+    for snapshot in snapshots:
+        for event in snapshot.instr_events:
+            first_seen.setdefault(event.instance, event)
+
+    row_to_tid = {instance: index + 1 for index, instance in enumerate(sorted(first_seen))}
     row_names = {
-        instance_id: instruction_row_name(index, first_entry)
-        for index, (instance_id, first_entry) in enumerate(instance_rows.items())
+        instance: instruction_row_name(instance, event)
+        for instance, event in sorted(first_seen.items())
     }
-    events = metadata_events("CPU State by Instruction", row_names, row_to_tid)
+    events = metadata_events("OoO CPU State by Instruction", row_names, row_to_tid)
 
     for snapshot in snapshots:
-        for stage in PIPELINE_STAGES:
-            entry = snapshot.stages.get(stage)
-            if entry is None or entry.valid == 0 or entry.instance_id is None:
-                continue
-            events.append(instruction_view_event(entry, row_to_tid[entry.instance_id]))
+        for event in snapshot.instr_events:
+            events.append(
+                complete_event(
+                    name=event.stage,
+                    category="instruction",
+                    tid=row_to_tid[event.instance],
+                    cycle=snapshot.cycle,
+                    args={"time": event.time, "instance": event.instance, **event.fields},
+                )
+            )
 
-    return {
-        "displayTimeUnit": "ns",
-        "traceEvents": events,
-    }
+    return {"displayTimeUnit": "ns", "traceEvents": events}
 
 
-def collect_instruction_rows(snapshots: list[CycleSnapshot]) -> dict[int, StageEntry]:
-    rows: dict[int, StageEntry] = {}
-    for snapshot in snapshots:
-        for stage in PIPELINE_STAGES:
-            entry = snapshot.stages.get(stage)
-            if entry is not None and entry.valid and entry.instance_id is not None:
-                rows.setdefault(entry.instance_id, entry)
-    return dict(sorted(rows.items()))
+def infer_rows(snapshots: list[CycleSnapshot]) -> list[str]:
+    seen = {event.row for snapshot in snapshots for event in snapshot.events}
+    if any(stage in seen for stage in PIPELINE_STAGES):
+        preferred = list(PIPELINE_STAGES) + list(OLD_CONTROL_ROWS)
+    else:
+        preferred = list(OOO_ROWS)
+    return [row for row in preferred if row in seen] + sorted(seen - set(preferred))
 
 
 def metadata_events(
@@ -389,31 +504,13 @@ def metadata_events(
     row_to_tid: dict[Any, int],
 ) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = [
-        {
-            "name": "process_name",
-            "ph": "M",
-            "pid": 1,
-            "tid": 0,
-            "args": {"name": process_name},
-        }
+        {"name": "process_name", "ph": "M", "pid": 1, "tid": 0, "args": {"name": process_name}}
     ]
 
-    if isinstance(rows, dict):
-        row_items = rows.items()
-    else:
-        row_items = ((row, row) for row in rows)
-
+    row_items = rows.items() if isinstance(rows, dict) else ((row, row) for row in rows)
     for sort_index, (row_key, row_name) in enumerate(row_items):
         tid = row_to_tid[row_key]
-        events.append(
-            {
-                "name": "thread_name",
-                "ph": "M",
-                "pid": 1,
-                "tid": tid,
-                "args": {"name": row_name},
-            }
-        )
+        events.append({"name": "thread_name", "ph": "M", "pid": 1, "tid": tid, "args": {"name": row_name}})
         events.append(
             {
                 "name": "thread_sort_index",
@@ -423,87 +520,19 @@ def metadata_events(
                 "args": {"sort_index": sort_index},
             }
         )
-
     return events
 
 
-def stage_view_event(entry: StageEntry, tid: int) -> dict[str, Any]:
-    if entry.valid:
-        name = instruction_name(entry)
-    else:
-        name = "bubble"
-
-    return complete_event(
-        name=name,
-        category="pipeline",
-        tid=tid,
-        cycle=entry.cycle,
-        args=stage_args(entry),
-    )
+def complete_event(name: str, category: str, tid: int, cycle: int, args: dict[str, Any]) -> dict[str, Any]:
+    return {"name": name, "cat": category, "ph": "X", "pid": 1, "tid": tid, "ts": cycle, "dur": 1, "args": args}
 
 
-def unit_view_event(unit: UnitEntry, tid: int) -> dict[str, Any]:
-    return complete_event(
-        name=unit.name,
-        category="unit" if unit.active else "idle",
-        tid=tid,
-        cycle=unit.cycle,
-        args={"cycle": unit.cycle, "unit": unit.unit, "active": int(unit.active), **unit.fields},
-    )
-
-
-def instruction_view_event(entry: StageEntry, tid: int) -> dict[str, Any]:
-    return complete_event(
-        name=PIPELINE_STAGE_NAMES[entry.stage],
-        category="pipeline",
-        tid=tid,
-        cycle=entry.cycle,
-        args=stage_args(entry),
-    )
-
-
-def complete_event(
-    name: str,
-    category: str,
-    tid: int,
-    cycle: int,
-    args: dict[str, Any],
-) -> dict[str, Any]:
-    return {
-        "name": name,
-        "cat": category,
-        "ph": "X",
-        "pid": 1,
-        "tid": tid,
-        "ts": cycle,
-        "dur": 1,
-        "args": args,
-    }
-
-
-def stage_args(entry: StageEntry) -> dict[str, Any]:
-    return {
-        "cycle": entry.cycle,
-        "stage": entry.stage,
-        "valid": entry.valid,
-        "suppress": entry.suppress,
-        "pc": hex_value(entry.pc),
-        "instr": f"0x{entry.instr[-8:]}",
-        "instance": entry.instance_id,
-        **entry.fields,
-    }
-
-
-def instruction_name(entry: StageEntry) -> str:
-    if entry.instance_id is None:
-        prefix = "I?"
-    else:
-        prefix = f"I{entry.instance_id:04d}"
-    return f"{prefix} {entry.short_pc} {entry.short_instr}"
-
-
-def instruction_row_name(index: int, entry: StageEntry) -> str:
-    return f"I{index:04d} {entry.short_pc} {entry.short_instr}"
+def instruction_row_name(instance: int, event: InstrEvent) -> str:
+    pc = hex_value(event.fields.get("pc", "0"))
+    instr = event.fields.get("instr", "0")
+    if instr:
+        return f"I{instance:04d} {pc} 0x{instr[-8:]}"
+    return f"I{instance:04d}"
 
 
 def hex_value(value: str) -> str:
@@ -513,7 +542,33 @@ def hex_value(value: str) -> str:
     try:
         return f"0x{int(value, 16):x}"
     except ValueError:
-        return value
+        try:
+            return f"0x{int(value, 10):x}"
+        except ValueError:
+            return value
+
+
+def int_value(value: str) -> int:
+    value = value.strip()
+    if not value:
+        return 0
+    try:
+        return int(value, 16)
+    except ValueError:
+        try:
+            return int(value, 10)
+        except ValueError:
+            return 0
+
+
+def dec_value(value: str) -> int:
+    value = value.strip()
+    if not value:
+        return 0
+    try:
+        return int(value, 10)
+    except ValueError:
+        return int_value(value)
 
 
 def write_trace(trace: dict[str, Any], output_path: Path, pretty: bool = False) -> None:

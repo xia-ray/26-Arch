@@ -1,0 +1,17 @@
+grid-columns: 2
+grid-rows: 2
+
+classes: {
+  state: {
+    shape: circle
+  }
+}
+
+InstrFetch
+InstrDecode
+# DecodeQueue
+PC
+
+InstrFetch <-> PC
+InstrFetch -> InstrDecode: FetchPacket
+# InstrDecode -> DecodeQueue: DecodePacket
