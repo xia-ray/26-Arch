@@ -3,7 +3,7 @@
 
 package core_log_pkg;
 
-localparam logic ENABLE_LOG = 1'b1;
+localparam logic ENABLE_LOG = 1'b0;
 
 function automatic void simtime_log(input string tag, input string msg);
 if (!ENABLE_LOG) return;

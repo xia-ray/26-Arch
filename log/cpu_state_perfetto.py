@@ -253,6 +253,10 @@ def annotate_instruction_events(snapshots: list[CycleSnapshot]) -> None:
     rob_instance_ids: dict[tuple[int, str, str], int] = {}
     rob_slot_instances: dict[int, int] = {}
     pc_instr_instance_ids: dict[tuple[str, str], int] = {}
+    fu_pending_events: dict[str, list[LogEvent]] = {"mul": [], "div": []}
+    fu_active_rob: dict[str, str | None] = {"mul": None, "div": None}
+    fu_active_instance: dict[str, int | None] = {"mul": None, "div": None}
+    snapshots_by_cycle = {snapshot.cycle: snapshot for snapshot in snapshots}
     next_instance = 0
 
     for snapshot in snapshots:
@@ -291,10 +295,102 @@ def annotate_instruction_events(snapshots: list[CycleSnapshot]) -> None:
             if instr_event is not None:
                 snapshot.instr_events.append(instr_event)
                 next_instance += allocated
+            if event.tag in fu_pending_events:
+                annotate_iterative_fu_event(
+                    event,
+                    rob_instance_ids,
+                    rob_slot_instances,
+                    fu_pending_events,
+                    fu_active_rob,
+                    fu_active_instance,
+                    snapshots_by_cycle,
+                )
+                continue
             for instr_event in non_rob_instr_events(
                 snapshot.cycle, event, rob_instance_ids, rob_slot_instances
             ):
                 snapshot.instr_events.append(instr_event)
+
+
+def annotate_iterative_fu_event(
+    event: LogEvent,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+    fu_pending_events: dict[str, list[LogEvent]],
+    fu_active_rob: dict[str, str | None],
+    fu_active_instance: dict[str, int | None],
+    snapshots_by_cycle: dict[int, CycleSnapshot],
+) -> None:
+    stage = event.tag.upper()
+
+    if event.fields.get("valid", "0") != "0" and event.fields.get("ack", "0") != "0":
+        rob = event.fields.get("rob")
+        fu_active_rob[event.tag] = rob
+        fu_active_instance[event.tag] = rob_slot_instance(
+            rob, rob_instance_ids, rob_slot_instances
+        )
+
+    if event.fields.get("busy", "0") != "0":
+        instance = fu_active_instance[event.tag]
+        active_rob = fu_active_rob[event.tag] or event.fields.get("rob", "?")
+        if instance is None:
+            fu_pending_events[event.tag].append(event)
+            return
+        fields = dict(event.fields)
+        fields["active_rob"] = active_rob
+        snapshots_by_cycle[event.time].instr_events.append(
+            InstrEvent(
+                event.time,
+                instance,
+                stage,
+                f"{stage} busy rob={active_rob}",
+                fields,
+            )
+        )
+        return
+
+    if event.fields.get("completion_valid", "0") == "0":
+        return
+
+    instance = rob_slot_instance(
+        event.fields.get("completion_rob"), rob_instance_ids, rob_slot_instances
+    )
+    if instance is None:
+        instance = fu_active_instance[event.tag]
+    if instance is None:
+        fu_pending_events[event.tag].clear()
+        fu_active_rob[event.tag] = None
+        fu_active_instance[event.tag] = None
+        return
+
+    completion_rob = (
+        event.fields.get("completion_rob")
+        or fu_active_rob[event.tag]
+        or "?"
+    )
+    pending_events = fu_pending_events[event.tag]
+    fu_pending_events[event.tag] = []
+
+    for pending_event in pending_events:
+        fields = dict(pending_event.fields)
+        fields["active_rob"] = completion_rob
+        snapshots_by_cycle[pending_event.time].instr_events.append(
+            InstrEvent(
+                pending_event.time,
+                instance,
+                stage,
+                f"{stage} busy rob={completion_rob}",
+                fields,
+            )
+        )
+
+    fields = dict(event.fields)
+    fields["active_rob"] = completion_rob
+    snapshots_by_cycle[event.time].instr_events.append(
+        InstrEvent(event.time, instance, stage, event.name, fields)
+    )
+    fu_active_rob[event.tag] = None
+    fu_active_instance[event.tag] = None
 
 
 def parse_ooo_event(time: int, tag: str, payload: str) -> LogEvent:
@@ -357,7 +453,11 @@ def event_is_active(tag: str, fields: dict[str, str], index_name: str | None) ->
     if tag in {"backend_alu_pipe", "backend_mul_pipe", "backend_div_pipe"}:
         return fields.get("issue_valid", "0") != "0" or fields.get("exec_valid", "0") != "0"
     if tag in {"alu", "mul", "div"}:
-        return fields.get("valid", "0") != "0" or fields.get("ready", "0") != "0"
+        return (
+            fields.get("valid", "0") != "0"
+            or fields.get("ready", "0") != "0"
+            or fields.get("busy", "0") != "0"
+        )
     if tag == "issue_queue_storage" and index_name == "entry":
         return fields.get("valid", "0") != "0"
     if tag == "issue_queue_storage":
@@ -558,8 +658,10 @@ def non_rob_instr_event(
     if not instruction_event_is_valid(event):
         return None
 
-    if event.tag in {"alu", "mul", "div"}:
+    if event.tag == "alu":
         rob = event.fields.get("completion_rob")
+    elif event.tag in {"mul", "div"}:
+        return None
     elif event.tag == "completion_buffer" and event.fields.get("write_valid", "0") != "0":
         rob = event.fields.get("write_rob")
     else:
@@ -668,8 +770,13 @@ def instruction_event_is_valid(event: LogEvent) -> bool:
             event.fields.get("issue_valid", "0") != "0"
             or event.fields.get("exec_valid", "0") != "0"
         )
-    if event.tag in {"alu", "mul", "div"}:
+    if event.tag == "alu":
         return event.fields.get("completion_valid", "0") != "0"
+    if event.tag in {"mul", "div"}:
+        return (
+            event.fields.get("busy", "0") != "0"
+            or event.fields.get("completion_valid", "0") != "0"
+        )
     if event.tag == "completion_buffer":
         return event.index_name == "entry" and (
             event.fields.get("write_valid", "0") != "0"

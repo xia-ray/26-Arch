@@ -12,6 +12,7 @@
 `include "src/backend/issue_queue.sv"
 `include "src/backend/preg_file.sv"
 `include "src/backend/reg_read.sv"
+`include "src/backend/exec_buffer.sv"
 `include "src/backend/fn_unit/alu.sv"
 `include "src/backend/fn_unit/mul.sv"
 `include "src/backend/fn_unit/div.sv"
@@ -25,9 +26,6 @@ import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
 import core_backend_pkg::issue_packet_t;
-import core_backend_pkg::alu_issue_packet_t;
-import core_backend_pkg::mul_issue_packet_t;
-import core_backend_pkg::div_issue_packet_t;
 import core_backend_pkg::alu_exec_packet_t;
 import core_backend_pkg::mul_exec_packet_t;
 import core_backend_pkg::div_exec_packet_t;
@@ -58,27 +56,27 @@ core_backend_pkg::reorder_buffer_idx_t reorder_buffer_head;
 core_backend_pkg::reorder_buffer_entry_t rob_head;
 logic rob_head_valid, rob_head_ack;
 core_backend_pkg::creg_wreq_t creg_wreq;
-
-alu_issue_packet_t alu_issue_packet[ALU_CNT - 1 : 0];
-logic alu_issue_packet_valid[ALU_CNT - 1 : 0];
-mul_issue_packet_t mul_issue_packet[MUL_CNT - 1 : 0];
-logic mul_issue_packet_valid[MUL_CNT - 1 : 0];
-div_issue_packet_t div_issue_packet[DIV_CNT - 1 : 0];
-logic div_issue_packet_valid[DIV_CNT - 1 : 0];
-
-logic alu_issue_packet_ack[ALU_CNT - 1 : 0];
-logic mul_issue_packet_ack[MUL_CNT - 1 : 0];
-logic div_issue_packet_ack[DIV_CNT - 1 : 0];
+issue_packet_t selected_issue_packet;
+logic selected_issue_packet_valid, selected_issue_packet_ack;
 
 preg_rreq_t preg_rreq;
 preg_rresp_t preg_rresp;
 
 logic alu_exec_valid[ALU_CNT - 1 : 0];
 alu_exec_packet_t alu_exec_packet[ALU_CNT - 1 : 0];
+logic alu_exec_buffer_ack[ALU_CNT - 1 : 0];
+logic alu_buffered_exec_valid[ALU_CNT - 1 : 0];
+alu_exec_packet_t alu_buffered_exec_packet[ALU_CNT - 1 : 0];
 logic mul_exec_valid[MUL_CNT - 1 : 0];
 mul_exec_packet_t mul_exec_packet[MUL_CNT - 1 : 0];
+logic mul_exec_buffer_ack[MUL_CNT - 1 : 0];
+logic mul_buffered_exec_valid[MUL_CNT - 1 : 0];
+mul_exec_packet_t mul_buffered_exec_packet[MUL_CNT - 1 : 0];
 logic div_exec_valid[DIV_CNT - 1 : 0];
 div_exec_packet_t div_exec_packet[DIV_CNT - 1 : 0];
+logic div_exec_buffer_ack[DIV_CNT - 1 : 0];
+logic div_buffered_exec_valid[DIV_CNT - 1 : 0];
+div_exec_packet_t div_buffered_exec_packet[DIV_CNT - 1 : 0];
 
 completion_packet_t alu_completion_packet[ALU_CNT - 1 : 0];
 logic alu_completion_valid[ALU_CNT - 1 : 0];
@@ -155,38 +153,29 @@ issue_queue issue_queue_inst(
   .full(issue_queue_full),
   .regist(dispatch_valid),
   .new_packet(issue_packet),
-  .alu_issue_packet_ack(alu_issue_packet_ack),
-  .alu_issue_packet(alu_issue_packet),
-  .alu_issue_packet_valid(alu_issue_packet_valid),
-  .mul_issue_packet_ack(mul_issue_packet_ack),
-  .mul_issue_packet(mul_issue_packet),
-  .mul_issue_packet_valid(mul_issue_packet_valid),
-  .div_issue_packet_ack(div_issue_packet_ack),
-  .div_issue_packet(div_issue_packet),
-  .div_issue_packet_valid(div_issue_packet_valid)
+  .issue_packet_ack(selected_issue_packet_ack),
+  .issue_packet(selected_issue_packet),
+  .issue_packet_valid(selected_issue_packet_valid),
+  .alu_available(alu_exec_buffer_ack),
+  .mul_available(mul_exec_buffer_ack),
+  .div_available(div_exec_buffer_ack)
 );
 
 reg_read reg_read_inst(
   .clk(clk),
   .rst(rst),
-  .alu_issue_packet(alu_issue_packet),
-  .alu_issue_packet_valid(alu_issue_packet_valid),
-  .alu_issue_packet_ack(alu_issue_packet_ack),
-  .mul_issue_packet(mul_issue_packet),
-  .mul_issue_packet_valid(mul_issue_packet_valid),
-  .mul_issue_packet_ack(mul_issue_packet_ack),
-  .div_issue_packet(div_issue_packet),
-  .div_issue_packet_valid(div_issue_packet_valid),
-  .div_issue_packet_ack(div_issue_packet_ack),
+  .issue_packet(selected_issue_packet),
+  .issue_packet_valid(selected_issue_packet_valid),
+  .issue_packet_ack(selected_issue_packet_ack),
   .alu_exec_valid(alu_exec_valid),
   .alu_exec_packet(alu_exec_packet),
-  .alu_exec_ack(alu_exec_ack),
+  .alu_exec_ack(alu_exec_buffer_ack),
   .mul_exec_valid(mul_exec_valid),
   .mul_exec_packet(mul_exec_packet),
-  .mul_exec_ack(mul_exec_ack),
+  .mul_exec_ack(mul_exec_buffer_ack),
   .div_exec_valid(div_exec_valid),
   .div_exec_packet(div_exec_packet),
-  .div_exec_ack(div_exec_ack),
+  .div_exec_ack(div_exec_buffer_ack),
   .rreq(preg_rreq),
   .rresp(preg_rresp)
 );
@@ -202,12 +191,25 @@ preg_file preg_file_inst(
 );
 
 for (genvar i = 0; i < ALU_CNT; i++) begin : alu_path
+  exec_buffer #(
+    .exec_packet_t(alu_exec_packet_t)
+  ) alu_exec_buffer_inst(
+    .clk(clk),
+    .rst(rst),
+    .packet_in(alu_exec_packet[i]),
+    .valid(alu_exec_valid[i]),
+    .ack_in(alu_exec_buffer_ack[i]),
+    .packet_out(alu_buffered_exec_packet[i]),
+    .ready(alu_buffered_exec_valid[i]),
+    .ack(alu_exec_ack[i])
+  );
+
   alu alu_inst(
     .clk(clk),
     .rst(rst),
-    .valid(alu_exec_valid[i]),
+    .valid(alu_buffered_exec_valid[i]),
     .ack(alu_exec_ack[i]),
-    .exec_packet(alu_exec_packet[i]),
+    .exec_packet(alu_buffered_exec_packet[i]),
     .completion_packet_ack(alu_completion_ack[i]),
     .ready(alu_completion_valid[i]),
     .completion_packet(alu_completion_packet[i])
@@ -215,12 +217,25 @@ for (genvar i = 0; i < ALU_CNT; i++) begin : alu_path
 end
 
 for (genvar i = 0; i < MUL_CNT; i++) begin : mul_path
+  exec_buffer #(
+    .exec_packet_t(mul_exec_packet_t)
+  ) mul_exec_buffer_inst(
+    .clk(clk),
+    .rst(rst),
+    .packet_in(mul_exec_packet[i]),
+    .valid(mul_exec_valid[i]),
+    .ack_in(mul_exec_buffer_ack[i]),
+    .packet_out(mul_buffered_exec_packet[i]),
+    .ready(mul_buffered_exec_valid[i]),
+    .ack(mul_exec_ack[i])
+  );
+
   mul mul_inst(
     .clk(clk),
     .rst(rst),
-    .valid(mul_exec_valid[i]),
+    .valid(mul_buffered_exec_valid[i]),
     .ack(mul_exec_ack[i]),
-    .exec_packet(mul_exec_packet[i]),
+    .exec_packet(mul_buffered_exec_packet[i]),
     .completion_packet_ack(mul_completion_ack[i]),
     .ready(mul_completion_valid[i]),
     .completion_packet(mul_completion_packet[i])
@@ -228,12 +243,25 @@ for (genvar i = 0; i < MUL_CNT; i++) begin : mul_path
 end
 
 for (genvar i = 0; i < DIV_CNT; i++) begin : div_path
+  exec_buffer #(
+    .exec_packet_t(div_exec_packet_t)
+  ) div_exec_buffer_inst(
+    .clk(clk),
+    .rst(rst),
+    .packet_in(div_exec_packet[i]),
+    .valid(div_exec_valid[i]),
+    .ack_in(div_exec_buffer_ack[i]),
+    .packet_out(div_buffered_exec_packet[i]),
+    .ready(div_buffered_exec_valid[i]),
+    .ack(div_exec_ack[i])
+  );
+
   div div_inst(
     .clk(clk),
     .rst(rst),
-    .valid(div_exec_valid[i]),
+    .valid(div_buffered_exec_valid[i]),
     .ack(div_exec_ack[i]),
-    .exec_packet(div_exec_packet[i]),
+    .exec_packet(div_buffered_exec_packet[i]),
     .completion_packet_ack(div_completion_ack[i]),
     .ready(div_completion_valid[i]),
     .completion_packet(div_completion_packet[i])

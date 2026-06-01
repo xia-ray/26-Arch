@@ -18,9 +18,6 @@ import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
 import core_backend_pkg::issue_packet_t;
 import core_backend_pkg::issue_queue_entry_t;
-import core_backend_pkg::alu_issue_packet_t;
-import core_backend_pkg::mul_issue_packet_t;
-import core_backend_pkg::div_issue_packet_t;
 (
   input logic clk, rst,
   // physical register file status (for register source ready bits)
@@ -34,18 +31,14 @@ import core_backend_pkg::div_issue_packet_t;
   // register new packet
   input logic regist,
   input issue_packet_t new_packet,
-  // alu
-  input logic alu_issue_packet_ack[ALU_CNT - 1 : 0],
-  output alu_issue_packet_t alu_issue_packet[ALU_CNT - 1 : 0],
-  output logic alu_issue_packet_valid[ALU_CNT - 1 : 0],
-  // mul
-  input logic mul_issue_packet_ack[MUL_CNT - 1 : 0],
-  output mul_issue_packet_t mul_issue_packet[MUL_CNT - 1 : 0],
-  output logic mul_issue_packet_valid[MUL_CNT - 1 : 0],
-  // div
-  input logic div_issue_packet_ack[DIV_CNT - 1 : 0],
-  output div_issue_packet_t div_issue_packet[DIV_CNT - 1 : 0],
-  output logic div_issue_packet_valid[DIV_CNT - 1 : 0]
+  // register read
+  input logic issue_packet_ack,
+  output issue_packet_t issue_packet,
+  output logic issue_packet_valid,
+  // execution buffers
+  input logic alu_available[ALU_CNT - 1 : 0],
+  input logic mul_available[MUL_CNT - 1 : 0],
+  input logic div_available[DIV_CNT - 1 : 0]
 );
 
 issue_packet_t new_packet_with_ready;
@@ -92,15 +85,12 @@ issue_queue_select issue_queue_select_inst(
   .entries(entries),
   .reorder_buffer_head(reorder_buffer_head),
   .select(select),
-  .alu_issue_packet_ack(alu_issue_packet_ack),
-  .alu_issue_packet(alu_issue_packet),
-  .alu_issue_packet_valid(alu_issue_packet_valid),
-  .mul_issue_packet_ack(mul_issue_packet_ack),
-  .mul_issue_packet(mul_issue_packet),
-  .mul_issue_packet_valid(mul_issue_packet_valid),
-  .div_issue_packet_ack(div_issue_packet_ack),
-  .div_issue_packet(div_issue_packet),
-  .div_issue_packet_valid(div_issue_packet_valid)
+  .issue_packet_ack(issue_packet_ack),
+  .issue_packet(issue_packet),
+  .issue_packet_valid(issue_packet_valid),
+  .alu_available(alu_available),
+  .mul_available(mul_available),
+  .div_available(div_available)
 );
   
 endmodule

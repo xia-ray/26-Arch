@@ -1,34 +1,38 @@
 grid-columns: 3
-grid-rows: 4
+grid-rows: 3
 grid-gap: 100
 
 RegisterMap
 IssueQueue: "" {
-  grid-rows: 1
+  grid-rows: 2
   grid-gap: 0
   IssueQueue: {
     Entry: {
       grid-rows: 1
       grid-gap: 0
+      Ready
+      Order
       Register Path
       Instr
       ROBIdx
     }
   }
-  Scheduler: {
-    Entry: {
-      grid-rows: 1
-      grid-gap: 0
-      Ready
-      Order
-    }
-  }
+  Scheduler
+  WakeUp
 }
 RegisterRead
 FunctionalUnits: {
+  grid-rows: 1
+  near: bottom-center
+  *.grid-columns: 1
+  *.grid-gap: 0
+  *.PacketBuffer
+  *.label.near: bottom-center
   ALU
   Multiplication
   Division
+  Branch
+  LoadStore
 }
 ReorderBuffer: {
   Entry: {
@@ -51,7 +55,6 @@ CompletionBuffer: {
     ROBIdx
   }
 }
-placeholder.style.opacity: 0
 Commit
 
 
@@ -59,12 +62,12 @@ RegisterMap <-> ReorderBuffer: Physical\nRegister
 RegisterMap -> IssueQueue: IssuePacket
 ReorderBuffer -> IssueQueue.IssueQueue: ROBIdx
 ReorderBuffer -> IssueQueue.Scheduler: ROBHead
-IssueQueue -> RegisterRead: Scheduler
-RegisterRead -> FunctionalUnits: ExecutionPacket
+IssueQueue.Scheduler -> RegisterRead: IssuePacket
+RegisterRead -> FunctionalUnits.*.PacketBuffer
 
-FunctionalUnits -> CompletionBuffer: CompletionPacket
+FunctionalUnits.* -> CompletionBuffer
 CompletionBuffer -> WriteBack
 WriteBack -> ReorderBuffer: Update
-WriteBack -> IssueQueue.Scheduler: Update
+WriteBack -> IssueQueue.WakeUp: Update
 
 ReorderBuffer <-> Commit: Watch
