@@ -26,6 +26,7 @@ import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
 import core_backend_pkg::issue_packet_t;
+import core_backend_pkg::fu_lane_t;
 import core_backend_pkg::alu_exec_packet_t;
 import core_backend_pkg::mul_exec_packet_t;
 import core_backend_pkg::div_exec_packet_t;
@@ -57,6 +58,7 @@ core_backend_pkg::reorder_buffer_entry_t rob_head;
 logic rob_head_valid, rob_head_ack;
 core_backend_pkg::creg_wreq_t creg_wreq;
 issue_packet_t selected_issue_packet;
+fu_lane_t selected_issue_packet_lane;
 logic selected_issue_packet_valid, selected_issue_packet_ack;
 
 preg_rreq_t preg_rreq;
@@ -155,6 +157,7 @@ issue_queue issue_queue_inst(
   .new_packet(issue_packet),
   .issue_packet_ack(selected_issue_packet_ack),
   .issue_packet(selected_issue_packet),
+  .issue_packet_lane(selected_issue_packet_lane),
   .issue_packet_valid(selected_issue_packet_valid),
   .alu_available(alu_exec_buffer_ack),
   .mul_available(mul_exec_buffer_ack),
@@ -165,6 +168,7 @@ reg_read reg_read_inst(
   .clk(clk),
   .rst(rst),
   .issue_packet(selected_issue_packet),
+  .issue_packet_lane(selected_issue_packet_lane),
   .issue_packet_valid(selected_issue_packet_valid),
   .issue_packet_ack(selected_issue_packet_ack),
   .alu_exec_valid(alu_exec_valid),

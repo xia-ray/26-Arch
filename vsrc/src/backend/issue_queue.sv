@@ -16,6 +16,7 @@ import core_conf_pkg::ISSUE_QUEUE_SIZE;
 import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
+import core_backend_pkg::fu_lane_t;
 import core_backend_pkg::issue_packet_t;
 import core_backend_pkg::issue_queue_entry_t;
 (
@@ -34,6 +35,7 @@ import core_backend_pkg::issue_queue_entry_t;
   // register read
   input logic issue_packet_ack,
   output issue_packet_t issue_packet,
+  output fu_lane_t issue_packet_lane,
   output logic issue_packet_valid,
   // execution buffers
   input logic alu_available[ALU_CNT - 1 : 0],
@@ -87,6 +89,7 @@ issue_queue_select issue_queue_select_inst(
   .select(select),
   .issue_packet_ack(issue_packet_ack),
   .issue_packet(issue_packet),
+  .issue_packet_lane(issue_packet_lane),
   .issue_packet_valid(issue_packet_valid),
   .alu_available(alu_available),
   .mul_available(mul_available),

@@ -11,6 +11,10 @@ module reg_read
 import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
+import core_backend_pkg::alu_lane_t;
+import core_backend_pkg::mul_lane_t;
+import core_backend_pkg::div_lane_t;
+import core_backend_pkg::fu_lane_t;
 import core_backend_pkg::issue_packet_t;
 import core_backend_pkg::alu_exec_packet_t;
 import core_backend_pkg::mul_exec_packet_t;
@@ -19,6 +23,7 @@ import core_backend_pkg::div_exec_packet_t;
   input logic clk, rst,
   // issue queue input
   input issue_packet_t issue_packet,
+  input fu_lane_t issue_packet_lane,
   input logic issue_packet_valid,
   output logic issue_packet_ack,
   // functional unit output
@@ -40,17 +45,27 @@ core_backend_pkg::preg_src_t req_src;
 core_backend_pkg::preg_src_t resp_src;
 core_backend_pkg::pdata_src_t resp_data;
 issue_packet_t read_packet;
+fu_lane_t read_lane;
+alu_lane_t alu_read_lane;
+mul_lane_t mul_read_lane;
+div_lane_t div_read_lane;
 logic read_valid, read_ack;
 
 assign issue_packet_ack = !read_valid || read_ack;
+assign alu_read_lane = alu_lane_t'(read_lane);
+assign mul_read_lane = mul_lane_t'(read_lane);
+assign div_read_lane = div_lane_t'(read_lane);
 
 always_comb begin : read_ack_driver
   read_ack = 1'b1;
   if (read_valid) begin
     case (read_packet.instr.instr_type)
-      core_common_pkg::INSTR_ALU: read_ack = alu_exec_ack[0];
-      core_common_pkg::INSTR_MUL: read_ack = mul_exec_ack[0];
-      core_common_pkg::INSTR_DIV: read_ack = div_exec_ack[0];
+      core_common_pkg::INSTR_ALU:
+        read_ack = alu_exec_ack[alu_read_lane];
+      core_common_pkg::INSTR_MUL:
+        read_ack = mul_exec_ack[mul_read_lane];
+      core_common_pkg::INSTR_DIV:
+        read_ack = div_exec_ack[div_read_lane];
       default: read_ack = 1'b1;
     endcase
   end
@@ -89,8 +104,8 @@ always_comb begin : exec_driver
   if (read_valid) begin
     case (read_packet.instr.instr_type)
       core_common_pkg::INSTR_ALU: begin
-        alu_exec_valid[0] = 1'b1;
-        alu_exec_packet[0] = '{
+        alu_exec_valid[alu_read_lane] = 1'b1;
+        alu_exec_packet[alu_read_lane] = '{
           src_data:           resp_data,
           dst_reg:            read_packet.reg_path.dst,
           instr:              read_packet.instr.instr.alu_instr,
@@ -98,8 +113,8 @@ always_comb begin : exec_driver
         };
       end
       core_common_pkg::INSTR_MUL: begin
-        mul_exec_valid[0] = 1'b1;
-        mul_exec_packet[0] = '{
+        mul_exec_valid[mul_read_lane] = 1'b1;
+        mul_exec_packet[mul_read_lane] = '{
           src_data:           resp_data,
           dst_reg:            read_packet.reg_path.dst,
           instr:              read_packet.instr.instr.mul_instr,
@@ -107,8 +122,8 @@ always_comb begin : exec_driver
         };
       end
       core_common_pkg::INSTR_DIV: begin
-        div_exec_valid[0] = 1'b1;
-        div_exec_packet[0] = '{
+        div_exec_valid[div_read_lane] = 1'b1;
+        div_exec_packet[div_read_lane] = '{
           src_data:           resp_data,
           dst_reg:            read_packet.reg_path.dst,
           instr:              read_packet.instr.instr.div_instr,
@@ -125,10 +140,12 @@ always_ff @(posedge clk) begin : reg_read_driver
   if (rst) begin
     read_valid <= 1'b0;
     read_packet <= '0;
+    read_lane <= '0;
   end else begin
     if (issue_packet_ack) begin
       read_valid <= issue_packet_valid;
       read_packet <= issue_packet;
+      read_lane <= issue_packet_lane;
     end
   end
 end
@@ -136,10 +153,11 @@ end
 /* Log */
 always_ff @(posedge clk) begin : log_driver
   core_log_pkg::file_log("reg_read", $sformatf(
-    "rst=%0b issue_valid=%0b issue_ack=%0b read_accept=%0b read_accept_rob=%0d read_valid=%0b read_ack=%0b issue_rob=%0d read_rob=%0d req.rs1=%0d req.rs2=%0d resp.rs1=%0d resp.rs2=%0d use_imm=%0b imm=%016h rresp.data1=%016h rresp.data2=%016h resp.data1=%016h resp.data2=%016h\n",
+    "rst=%0b issue_valid=%0b issue_ack=%0b issue_lane=%0d read_accept=%0b read_accept_rob=%0d read_valid=%0b read_ack=%0b read_lane=%0d issue_rob=%0d read_rob=%0d req.rs1=%0d req.rs2=%0d resp.rs1=%0d resp.rs2=%0d use_imm=%0b imm=%016h rresp.data1=%016h rresp.data2=%016h resp.data1=%016h resp.data2=%016h\n",
     rst, issue_packet_valid, issue_packet_ack,
+    issue_packet_lane,
     issue_packet_valid & issue_packet_ack, issue_packet.reorder_buffer_idx,
-    read_valid, read_ack,
+    read_valid, read_ack, read_lane,
     issue_packet.reorder_buffer_idx, read_packet.reorder_buffer_idx,
     req_src.rs1, req_src.rs2, resp_src.rs1, resp_src.rs2,
     resp_src.use_imm, resp_src.imm, rresp.data1, rresp.data2,

@@ -9,6 +9,29 @@ package core_backend_pkg;
 /* Trivial Types */
 typedef logic [core_conf_pkg::PREG_LOG_SIZE - 1:0] preg_addr_t;
 typedef logic[core_conf_pkg::ROB_LOG_SIZE - 1:0] reorder_buffer_idx_t;
+localparam int ALU_LANE_WIDTH =
+  core_conf_pkg::ALU_CNT <= 1 ? 1 : $clog2(core_conf_pkg::ALU_CNT);
+localparam int MUL_LANE_WIDTH =
+  core_conf_pkg::MUL_CNT <= 1 ? 1 : $clog2(core_conf_pkg::MUL_CNT);
+localparam int DIV_LANE_WIDTH =
+  core_conf_pkg::DIV_CNT <= 1 ? 1 : $clog2(core_conf_pkg::DIV_CNT);
+localparam int BRU_LANE_WIDTH =
+  core_conf_pkg::BRU_CNT <= 1 ? 1 : $clog2(core_conf_pkg::BRU_CNT);
+localparam int LSU_LANE_WIDTH =
+  core_conf_pkg::LSU_CNT <= 1 ? 1 : $clog2(core_conf_pkg::LSU_CNT);
+localparam int FU_MAX_CNT =
+  core_conf_pkg::ALU_CNT > core_conf_pkg::MUL_CNT ?
+    (core_conf_pkg::ALU_CNT > core_conf_pkg::DIV_CNT ?
+      core_conf_pkg::ALU_CNT : core_conf_pkg::DIV_CNT) :
+    (core_conf_pkg::MUL_CNT > core_conf_pkg::DIV_CNT ?
+      core_conf_pkg::MUL_CNT : core_conf_pkg::DIV_CNT);
+localparam int FU_LANE_WIDTH = FU_MAX_CNT <= 1 ? 1 : $clog2(FU_MAX_CNT);
+typedef logic[ALU_LANE_WIDTH - 1 : 0] alu_lane_t;
+typedef logic[MUL_LANE_WIDTH - 1 : 0] mul_lane_t;
+typedef logic[DIV_LANE_WIDTH - 1 : 0] div_lane_t;
+typedef logic[BRU_LANE_WIDTH - 1 : 0] bru_lane_t;
+typedef logic[LSU_LANE_WIDTH - 1 : 0] lsu_lane_t;
+typedef logic[FU_LANE_WIDTH - 1 : 0] fu_lane_t;
 
 /* Physical Register & Data Path */
 typedef struct packed {
