@@ -21,11 +21,6 @@ module commit
 assign rob_head_ack = rob_head_valid & rob_head.complete;
 
 always_ff @(posedge clk) begin : commit_driver
-  core_log_pkg::file_log("commit", $sformatf(
-    "rst=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq.en=%0b creg_wreq.rd=%0d creg_wreq.data=%016h\n",
-    rst, rob_head_valid, rob_head.complete, rob_head_ack, rob_head.pc,
-    rob_head.instr_word, rob_head.creg_dst.wen, rob_head.creg_dst.rd,
-    rob_head.dst_data, creg_wreq.en, creg_wreq.rd, creg_wreq.data));
   if (rst) begin
     creg_wreq <= '0;
   end else begin
@@ -38,6 +33,15 @@ always_ff @(posedge clk) begin : commit_driver
     end else
       creg_wreq <= '0;
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("commit", $sformatf(
+    "rst=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq.en=%0b creg_wreq.rd=%0d creg_wreq.data=%016h\n",
+    rst, rob_head_valid, rob_head.complete, rob_head_ack, rob_head.pc,
+    rob_head.instr_word, rob_head.creg_dst.wen, rob_head.creg_dst.rd,
+    rob_head.dst_data, creg_wreq.en, creg_wreq.rd, creg_wreq.data));
 end
 
 endmodule;

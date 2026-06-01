@@ -49,13 +49,6 @@ always_comb begin : status_driver
     status[i].valid = regs[i].valid;
 end
 always_ff @(posedge clk) begin : action_driver
-  core_log_pkg::file_log("preg_file", $sformatf(
-    "rst=%0b rreq.rs1=%0d rreq.rs2=%0d rresp.data1=%016h rresp.data2=%016h w_en=%0b w_rd=%0d w_data=%016h f_en=%0b f_addr=%0d\n",
-    rst, rreq.rs1, rreq.rs2, rresp.data1, rresp.data2,
-    wreq.en, wreq.rd, wreq.data, freq.en, freq.addr));
-  for (int i = 0; i < PREG_SIZE; i++)
-    core_log_pkg::file_log("preg_file", $sformatf(
-      "preg[%0d] valid=%0b value=%016h\n", i, regs[i].valid, regs[i].value));
   if (rst) begin
     rresp <= '0;
     for (int i = 1; i < PREG_SIZE; i++) begin
@@ -76,6 +69,17 @@ always_ff @(posedge clk) begin : action_driver
     if (freq.en && freq.addr != 0)
       var_regs[freq.addr - 1].valid <= 1'b0;
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("preg_file", $sformatf(
+    "rst=%0b rreq.rs1=%0d rreq.rs2=%0d rresp.data1=%016h rresp.data2=%016h w_en=%0b w_rd=%0d w_data=%016h f_en=%0b f_addr=%0d\n",
+    rst, rreq.rs1, rreq.rs2, rresp.data1, rresp.data2,
+    wreq.en, wreq.rd, wreq.data, freq.en, freq.addr));
+  for (int i = 0; i < PREG_SIZE; i++)
+    core_log_pkg::file_log("preg_file", $sformatf(
+      "preg[%0d] valid=%0b value=%016h\n", i, regs[i].valid, regs[i].value));
 end
 
 endmodule;

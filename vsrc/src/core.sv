@@ -64,11 +64,6 @@ logic unused_core_inputs;
 assign unused_core_inputs = &{1'b0, dresp, trint, swint, exint, backend_busy, 1'b0};
 
 always_ff @(posedge clk) begin : difftest_trace_driver
-	core_log_pkg::file_log("core", $sformatf(
-		"reset=%0b decode_valid=%0b decode_ack=%0b backend_busy=%0b trace_valid=%0b trace_pc=%016h trace_instr=%08h trace_wen=%0b trace_wdest=%0d trace_wdata=%016h\n",
-		reset, decode_packet_valid, decode_packet_ack, backend_busy,
-		trace_commit_valid, trace_commit_pc, trace_commit_instr_word,
-		trace_commit_wen, trace_commit_wdest, trace_commit_wdata));
 	if (reset) begin
 		trace_commit_valid <= 1'b0;
 		trace_commit_pc <= '0;
@@ -103,6 +98,15 @@ always_ff @(posedge clk) begin : difftest_trace_driver
 				backend_inst.rob_head.dst_data;
 		trace_gpr[0] <= '0;
 	end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+	core_log_pkg::file_log("core", $sformatf(
+		"reset=%0b decode_valid=%0b decode_ack=%0b backend_busy=%0b trace_valid=%0b trace_pc=%016h trace_instr=%08h trace_wen=%0b trace_wdest=%0d trace_wdata=%016h\n",
+		reset, decode_packet_valid, decode_packet_ack, backend_busy,
+		trace_commit_valid, trace_commit_pc, trace_commit_instr_word,
+		trace_commit_wen, trace_commit_wdest, trace_commit_wdata));
 end
 
 /***************************************************** CPU Implementation End */

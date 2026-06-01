@@ -44,18 +44,6 @@ assign full = head_idx[ROB_LOG_SIZE] != tail_idx[ROB_LOG_SIZE] &&
   head_idx[ROB_LOG_SIZE - 1 : 0] == tail_idx[ROB_LOG_SIZE - 1 : 0];
 
 always_ff @(posedge clk) begin : rob_driver
-  core_log_pkg::file_log("rob", $sformatf(
-    "rst=%0b regist=%0b complete=%0b head_ack=%0b full=%0b head_idx=%0d tail_idx=%0d head_valid=%0b head=%0d next=%0d\n",
-    rst, regist, complete, head_ack, full, head_idx, tail_idx,
-    head_valid, reorder_buffer_head, nxt_rob_idx));
-  for (int i = 0; i < ROB_SIZE; i++)
-    core_log_pkg::file_log("rob", $sformatf(
-      "entry[%0d] complete=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d preg_wen=%0b preg_rd=%0d stale_wen=%0b stale_rd=%0d data=%016h\n",
-      i, entries[i].complete, entries[i].pc, entries[i].instr_word,
-      entries[i].creg_dst.wen, entries[i].creg_dst.rd,
-      entries[i].preg_dst.wen, entries[i].preg_dst.rd,
-      entries[i].stale_preg_dst.wen, entries[i].stale_preg_dst.rd,
-      entries[i].dst_data));
   if (rst) begin
     head_idx <= '0;
     tail_idx <= '0;
@@ -83,6 +71,22 @@ always_ff @(posedge clk) begin : rob_driver
     if (head_ack)
       head_idx <= head_idx + 1;
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("rob", $sformatf(
+    "rst=%0b regist=%0b complete=%0b head_ack=%0b full=%0b head_idx=%0d tail_idx=%0d head_valid=%0b head=%0d next=%0d\n",
+    rst, regist, complete, head_ack, full, head_idx, tail_idx,
+    head_valid, reorder_buffer_head, nxt_rob_idx));
+  for (int i = 0; i < ROB_SIZE; i++)
+    core_log_pkg::file_log("rob", $sformatf(
+      "entry[%0d] complete=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d preg_wen=%0b preg_rd=%0d stale_wen=%0b stale_rd=%0d data=%016h\n",
+      i, entries[i].complete, entries[i].pc, entries[i].instr_word,
+      entries[i].creg_dst.wen, entries[i].creg_dst.rd,
+      entries[i].preg_dst.wen, entries[i].preg_dst.rd,
+      entries[i].stale_preg_dst.wen, entries[i].stale_preg_dst.rd,
+      entries[i].dst_data));
 end
 
 endmodule

@@ -26,6 +26,7 @@ assign preg_wreq = '{
   data: completion_packet.dst_data
 };
 
+/* Log */
 always_ff @(posedge clk) begin : log_driver
   core_log_pkg::file_log("write_back", $sformatf(
     "rst=%0b valid=%0b ack=%0b cp.dst_wen=%0b cp.dst=%0d cp.data=%016h cp.rob=%0d preg_wreq.en=%0b preg_wreq.rd=%0d preg_wreq.data=%016h rob_complete=%0b\n",

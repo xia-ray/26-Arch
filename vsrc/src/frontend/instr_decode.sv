@@ -298,14 +298,6 @@ always_comb begin : decode_driver
 end
 
 always_ff @(posedge clk) begin : decode_packet_driver
-  core_log_pkg::file_log("instr_decode", $sformatf(
-    "rst=%0b ready=%0b ack=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_imm=%0b imm=%016h\n",
-    rst, ready, ack, fetch_packet_valid, fetch_packet_ack, can_update,
-    matched, decode_packet.pc, decode_packet.instr_word,
-    decode_packet.generic_instr.instr_type, decode_packet.reg_path.dst.wen,
-    decode_packet.reg_path.dst.rd, decode_packet.reg_path.src.rs1,
-    decode_packet.reg_path.src.rs2, decode_packet.reg_path.src.use_imm,
-    decode_packet.reg_path.src.imm));
   if (rst) begin
     ready <= 1'b0;
     decode_packet <= '0;
@@ -322,6 +314,18 @@ always_ff @(posedge clk) begin : decode_packet_driver
           fetch_packet.pc, instr_word, opcode, funct3, funct7);
     end
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("instr_decode", $sformatf(
+    "rst=%0b ready=%0b ack=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_imm=%0b imm=%016h\n",
+    rst, ready, ack, fetch_packet_valid, fetch_packet_ack, can_update,
+    matched, decode_packet.pc, decode_packet.instr_word,
+    decode_packet.generic_instr.instr_type, decode_packet.reg_path.dst.wen,
+    decode_packet.reg_path.dst.rd, decode_packet.reg_path.src.rs1,
+    decode_packet.reg_path.src.rs2, decode_packet.reg_path.src.use_imm,
+    decode_packet.reg_path.src.imm));
 end
 
 endmodule

@@ -119,18 +119,6 @@ always_comb begin : entry_valid_driver
 end
 
 always_ff @(posedge clk) begin : completion_buffer_driver
-  core_log_pkg::file_log("completion_buffer", $sformatf(
-    "rst=%0b full=%0b head_valid=%0b head_ack=%0b head_ptr=%0d tail_ptr=%0d count=%0d push=%0d pop=%0d free=%0d\n",
-    rst, full, head_valid, head_ack, head_ptr, tail_ptr, count,
-    push_count, pop_count, free_count));
-  for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++)
-    core_log_pkg::file_log("completion_buffer", $sformatf(
-      "entry[%0d] valid=%0b dst_wen=%0b dst=%0d data=%016h rob=%0d write_valid=%0b write_dst_wen=%0b write_dst=%0d write_data=%016h write_rob=%0d\n",
-      i, entry_valid[i],
-      entries[i].dst_reg.wen, entries[i].dst_reg.rd, entries[i].dst_data,
-      entries[i].reorder_buffer_idx, write_valid[i],
-      write_packet[i].dst_reg.wen, write_packet[i].dst_reg.rd,
-      write_packet[i].dst_data, write_packet[i].reorder_buffer_idx));
   if (rst) begin
     head_ptr <= '0;
     tail_ptr <= '0;
@@ -147,6 +135,22 @@ always_ff @(posedge clk) begin : completion_buffer_driver
     tail_ptr <= tail_ptr + push_count;
     count <= count + push_count - pop_count;
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("completion_buffer", $sformatf(
+    "rst=%0b full=%0b head_valid=%0b head_ack=%0b head_ptr=%0d tail_ptr=%0d count=%0d push=%0d pop=%0d free=%0d\n",
+    rst, full, head_valid, head_ack, head_ptr, tail_ptr, count,
+    push_count, pop_count, free_count));
+  for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++)
+    core_log_pkg::file_log("completion_buffer", $sformatf(
+      "entry[%0d] valid=%0b dst_wen=%0b dst=%0d data=%016h rob=%0d write_valid=%0b write_dst_wen=%0b write_dst=%0d write_data=%016h write_rob=%0d\n",
+      i, entry_valid[i],
+      entries[i].dst_reg.wen, entries[i].dst_reg.rd, entries[i].dst_data,
+      entries[i].reorder_buffer_idx, write_valid[i],
+      write_packet[i].dst_reg.wen, write_packet[i].dst_reg.rd,
+      write_packet[i].dst_data, write_packet[i].reorder_buffer_idx));
 end
   
 endmodule

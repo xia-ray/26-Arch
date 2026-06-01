@@ -74,14 +74,6 @@ always_comb begin : res_driver
 end
 
 always_ff @(posedge clk) begin : output_driver
-  core_log_pkg::file_log("div", $sformatf(
-    "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b op1=%016h op2=%016h div0=%0b ovf=%0b quot=%016h rem=%016h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
-    rst, valid, ack, ready, completion_packet_ack, op1, op2,
-    divide_by_zero, signed_overflow, quotient, remainder, res,
-    exec_packet.dst_reg.wen, exec_packet.dst_reg.rd,
-    exec_packet.reorder_buffer_idx, ready, completion_packet.reorder_buffer_idx,
-    completion_packet.dst_reg.wen, completion_packet.dst_reg.rd,
-    completion_packet.dst_data));
   if (rst) begin
     ready <= 1'b0;
     completion_packet <= '0;
@@ -93,6 +85,18 @@ always_ff @(posedge clk) begin : output_driver
       reorder_buffer_idx: exec_packet.reorder_buffer_idx
     } : '0;
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("div", $sformatf(
+    "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b op1=%016h op2=%016h div0=%0b ovf=%0b quot=%016h rem=%016h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
+    rst, valid, ack, ready, completion_packet_ack, op1, op2,
+    divide_by_zero, signed_overflow, quotient, remainder, res,
+    exec_packet.dst_reg.wen, exec_packet.dst_reg.rd,
+    exec_packet.reorder_buffer_idx, ready, completion_packet.reorder_buffer_idx,
+    completion_packet.dst_reg.wen, completion_packet.dst_reg.rd,
+    completion_packet.dst_data));
 end
 
 endmodule

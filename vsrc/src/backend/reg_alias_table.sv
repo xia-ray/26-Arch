@@ -70,14 +70,6 @@ always_comb begin : alias_driver
 end
 
 always_ff @(posedge clk) begin : table_driver
-  core_log_pkg::file_log("rat", $sformatf(
-    "rst=%0b regist=%0b free=%0b full=%0b free_head=%0d free_tail=%0d free_count=%0d alloc=%0d stale=%0d dst_wen=%0b free_wen=%0b\n",
-    rst, regist, free, full, free_head, free_tail, free_count, alloc_preg,
-    regist_stale_preg_dst.rd, dst_wen, free_wen));
-  for (int i = 0; i < CREG_SIZE; i++)
-    core_log_pkg::file_log("rat", $sformatf("map x%0d -> p%0d\n", i, rat[i]));
-  for (int i = 0; i < FREE_LIST_SIZE; i++)
-    core_log_pkg::file_log("rat", $sformatf("free_list[%0d]=p%0d\n", i, free_list[i]));
   if (rst) begin
     for (int i = 0; i < CREG_SIZE; i++)
       rat[i] <= preg_addr_t'(i);
@@ -106,6 +98,18 @@ always_ff @(posedge clk) begin : table_driver
       default: free_count <= free_count;
     endcase
   end
+end
+
+/* Log */
+always_ff @(posedge clk) begin : log_driver
+  core_log_pkg::file_log("rat", $sformatf(
+    "rst=%0b regist=%0b free=%0b full=%0b free_head=%0d free_tail=%0d free_count=%0d alloc=%0d stale=%0d dst_wen=%0b free_wen=%0b\n",
+    rst, regist, free, full, free_head, free_tail, free_count, alloc_preg,
+    regist_stale_preg_dst.rd, dst_wen, free_wen));
+  for (int i = 0; i < CREG_SIZE; i++)
+    core_log_pkg::file_log("rat", $sformatf("map x%0d -> p%0d\n", i, rat[i]));
+  for (int i = 0; i < FREE_LIST_SIZE; i++)
+    core_log_pkg::file_log("rat", $sformatf("free_list[%0d]=p%0d\n", i, free_list[i]));
 end
 
 endmodule
