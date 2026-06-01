@@ -145,13 +145,65 @@ def add_common_args(parser: argparse.ArgumentParser, kind: str) -> None:
         help=f"Output JSON path. Defaults to log/cpu_state_{kind}.perfetto.json.",
     )
     parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON.")
+    parser.add_argument(
+        "--start-cycle",
+        type=int,
+        default=None,
+        help="Keep snapshots at or after this cycle.",
+    )
+    parser.add_argument(
+        "--end-cycle",
+        type=int,
+        default=None,
+        help="Keep snapshots at or before this cycle.",
+    )
+    parser.add_argument(
+        "--max-cycles",
+        type=int,
+        default=None,
+        help="Keep at most this many cycles after start/end filtering.",
+    )
 
 
-def parse_log(path: Path) -> list[CycleSnapshot]:
+def limit_snapshots(
+    snapshots: list[CycleSnapshot],
+    start_cycle: int | None = None,
+    end_cycle: int | None = None,
+    max_cycles: int | None = None,
+) -> list[CycleSnapshot]:
+    if start_cycle is not None:
+        snapshots = [snapshot for snapshot in snapshots if snapshot.cycle >= start_cycle]
+    if end_cycle is not None:
+        snapshots = [snapshot for snapshot in snapshots if snapshot.cycle <= end_cycle]
+    if max_cycles is not None:
+        snapshots = snapshots[:max(0, max_cycles)]
+    return snapshots
+
+
+def parse_log(
+    path: Path,
+    start_cycle: int | None = None,
+    end_cycle: int | None = None,
+    max_cycles: int | None = None,
+) -> list[CycleSnapshot]:
     snapshots: dict[int, CycleSnapshot] = {}
-    rob_headers: dict[int, dict[str, str]] = {}
-    rob_instance_ids: dict[tuple[int, str, str], int] = {}
-    next_instance = 0
+    max_cycles = None if max_cycles is None else max(0, max_cycles)
+
+    def cycle_in_window(cycle: int) -> bool:
+        return (
+            (start_cycle is None or cycle >= start_cycle)
+            and (end_cycle is None or cycle <= end_cycle)
+        )
+
+    def past_window(cycle: int) -> bool:
+        return end_cycle is not None and cycle > end_cycle
+
+    def max_cycles_reached(cycle: int) -> bool:
+        return (
+            max_cycles is not None
+            and cycle not in snapshots
+            and len(snapshots) >= max_cycles
+        )
 
     with path.open("r", encoding="utf-8", errors="replace") as log_file:
         for raw_line in log_file:
@@ -162,6 +214,10 @@ def parse_log(path: Path) -> list[CycleSnapshot]:
             ooo_match = OOO_LINE_RE.match(line)
             if ooo_match:
                 time = int(ooo_match.group(1))
+                if past_window(time) or max_cycles_reached(time):
+                    break
+                if not cycle_in_window(time):
+                    continue
                 tag = ooo_match.group(2).strip()
                 payload = ooo_match.group(3).strip()
                 if tag == "core" and payload.startswith("trace_gpr["):
@@ -169,26 +225,15 @@ def parse_log(path: Path) -> list[CycleSnapshot]:
                 snapshot = snapshots.setdefault(time, CycleSnapshot(time))
                 event = parse_ooo_event(time, tag, payload)
                 snapshot.events.append(event)
-
-                if tag == "rob" and event.index_name is None:
-                    rob_headers[time] = event.fields
-                elif tag == "rob" and event.index_name == "entry":
-                    maybe = rob_instr_event(
-                        time, event, rob_headers.get(time, {}), rob_instance_ids, next_instance
-                    )
-                    if maybe is not None:
-                        instr_event, allocated = maybe
-                        snapshot.instr_events.append(instr_event)
-                        next_instance += allocated
-                else:
-                    instr_event = non_rob_instr_event(time, event, rob_instance_ids)
-                    if instr_event is not None:
-                        snapshot.instr_events.append(instr_event)
                 continue
 
             old_match = OLD_LINE_RE.match(line)
             if old_match:
                 cycle = int(old_match.group(1))
+                if past_window(cycle) or max_cycles_reached(cycle):
+                    break
+                if not cycle_in_window(cycle):
+                    continue
                 unit = old_match.group(2).strip()
                 payload = old_match.group(3).strip()
                 snapshot = snapshots.setdefault(cycle, CycleSnapshot(cycle))
@@ -197,7 +242,59 @@ def parse_log(path: Path) -> list[CycleSnapshot]:
                 if unit in PIPELINE_STAGES:
                     snapshot.legacy_stages[unit] = event
 
-    return trim_leading_reset_snapshots([snapshots[cycle] for cycle in sorted(snapshots)])
+    ordered_snapshots = trim_leading_reset_snapshots(
+        [snapshots[cycle] for cycle in sorted(snapshots)]
+    )
+    annotate_instruction_events(ordered_snapshots)
+    return ordered_snapshots
+
+
+def annotate_instruction_events(snapshots: list[CycleSnapshot]) -> None:
+    rob_instance_ids: dict[tuple[int, str, str], int] = {}
+    rob_slot_instances: dict[int, int] = {}
+    pc_instr_instance_ids: dict[tuple[str, str], int] = {}
+    next_instance = 0
+
+    for snapshot in snapshots:
+        snapshot.instr_events.clear()
+        rob_header = next(
+            (
+                event.fields
+                for event in snapshot.events
+                if event.tag == "rob" and event.index_name is None
+            ),
+            {},
+        )
+
+        for event in snapshot.events:
+            if event.tag == "rob" and event.index_name == "entry":
+                maybe = rob_instr_event(
+                    snapshot.cycle,
+                    event,
+                    rob_header,
+                    rob_instance_ids,
+                    rob_slot_instances,
+                    pc_instr_instance_ids,
+                    next_instance,
+                )
+                if maybe is not None:
+                    instr_event, allocated = maybe
+                    snapshot.instr_events.append(instr_event)
+                    next_instance += allocated
+
+        for event in snapshot.events:
+            if event.tag == "rob" and event.index_name == "entry":
+                continue
+            instr_event, allocated = pc_instr_event(
+                snapshot.cycle, event, pc_instr_instance_ids, next_instance
+            )
+            if instr_event is not None:
+                snapshot.instr_events.append(instr_event)
+                next_instance += allocated
+            for instr_event in non_rob_instr_events(
+                snapshot.cycle, event, rob_instance_ids, rob_slot_instances
+            ):
+                snapshot.instr_events.append(instr_event)
 
 
 def parse_ooo_event(time: int, tag: str, payload: str) -> LogEvent:
@@ -275,7 +372,7 @@ def event_is_active(tag: str, fields: dict[str, str], index_name: str | None) ->
             or fields.get("full", "0") != "0"
         )
     if tag == "completion_buffer" and index_name == "entry":
-        return fields.get("dst_wen", "0") != "0" or fields.get("write_valid", "0") != "0"
+        return fields.get("valid", "0") != "0" or fields.get("write_valid", "0") != "0"
     if tag == "completion_buffer":
         return (
             fields.get("head_valid", "0") != "0"
@@ -332,9 +429,19 @@ def ooo_event_name(
     if tag in {"backend_alu_pipe", "backend_mul_pipe", "backend_div_pipe"}:
         return f"{tag.removeprefix('backend_').replace('_', ' ')} rob={fields.get('rob', '?')}"
     if tag in {"alu", "mul", "div"}:
-        return f"{tag.upper()} rob={fields.get('rob', '?')} res={hex_value(fields.get('res', '0'))}"
+        return (
+            f"{tag.upper()} rob={fields.get('completion_rob', '?')} "
+            f"res={hex_value(fields.get('completion_data', fields.get('res', '0')))}"
+        )
     if tag == "completion_buffer" and index_name == "entry":
-        return f"CB[{index}] rob={fields.get('rob', '?')} dst=p{fields.get('dst', '?')}"
+        if fields.get("write_valid", "0") != "0":
+            return (
+                f"CB[{index}] write rob={fields.get('write_rob', '?')} "
+                f"dst=p{fields.get('write_dst', '?')}"
+            )
+        if fields.get("valid", "0") != "0":
+            return f"CB[{index}] rob={fields.get('rob', '?')} dst=p{fields.get('dst', '?')}"
+        return f"CB[{index}] idle"
     if tag == "write_back":
         return f"WB rob={fields.get('cp.rob', '?')} p{fields.get('preg_wreq.rd', '?')}"
     if tag == "commit":
@@ -351,49 +458,120 @@ def rob_instr_event(
     event: LogEvent,
     header: dict[str, str],
     rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+    pc_instr_instance_ids: dict[tuple[str, str], int],
     next_instance: int,
 ) -> tuple[InstrEvent, int] | None:
     if event.index is None:
         return None
     pc = event.fields.get("pc", "0")
     instr = event.fields.get("instr", "0")
-    if int_value(pc) == 0 and int_value(instr) == 0:
+    if int_value(instr) == 0:
         return None
     if not rob_slot_live(event.index, header):
+        rob_slot_instances.pop(event.index, None)
         return None
 
     key = (event.index, pc, instr)
     allocated = 0
-    if key not in rob_instance_ids:
+    pc_key = (pc, instr)
+    if pc_key in pc_instr_instance_ids:
+        rob_instance_ids[key] = pc_instr_instance_ids[pc_key]
+    elif key not in rob_instance_ids:
         rob_instance_ids[key] = next_instance
+        pc_instr_instance_ids[pc_key] = next_instance
         allocated = 1
     instance = rob_instance_ids[key]
+    rob_slot_instances[event.index] = instance
     name = f"ROB[{event.index}]"
     if event.fields.get("complete", "0") != "0":
         name += " complete"
     return InstrEvent(time, instance, name, event.name, event.fields), allocated
 
 
+def pc_instr_event(
+    time: int,
+    event: LogEvent,
+    pc_instr_instance_ids: dict[tuple[str, str], int],
+    next_instance: int,
+) -> tuple[InstrEvent | None, int]:
+    pc_instr = event_pc_instr(event)
+    if pc_instr is None:
+        return None, 0
+    pc, instr, stage = pc_instr
+    key = (pc, instr)
+    allocated = 0
+    if key not in pc_instr_instance_ids:
+        pc_instr_instance_ids[key] = next_instance
+        allocated = 1
+    fields = dict(event.fields)
+    fields["pc"] = pc
+    fields["instr"] = instr
+    return InstrEvent(time, pc_instr_instance_ids[key], stage, event.name, fields), allocated
+
+
+def event_pc_instr(event: LogEvent) -> tuple[str, str, str] | None:
+    if event.tag == "instr_fetch":
+        if event.fields.get("ready", "0") == "0":
+            return None
+        pc = event.fields.get("fetch_pc", "0")
+        instr = event.fields.get("fetch_instr", "0")
+        stage = "Fetch"
+    elif event.tag == "instr_decode":
+        if event.fields.get("ready", "0") == "0":
+            return None
+        pc = event.fields.get("pc", "0")
+        instr = event.fields.get("instr", "0")
+        stage = "Decode"
+    elif event.tag == "commit":
+        if event.fields.get("rob_ack", "0") == "0":
+            return None
+        pc = event.fields.get("pc", "0")
+        instr = event.fields.get("instr", "0")
+        stage = "Commit"
+    else:
+        return None
+
+    if int_value(instr) == 0:
+        return None
+    return pc, instr, stage
+
+
+def non_rob_instr_events(
+    time: int,
+    event: LogEvent,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+) -> list[InstrEvent]:
+    if event.tag == "reg_read":
+        return reg_read_instr_events(time, event, rob_instance_ids, rob_slot_instances)
+    maybe = non_rob_instr_event(time, event, rob_instance_ids, rob_slot_instances)
+    return [] if maybe is None else [maybe]
+
+
 def non_rob_instr_event(
     time: int,
     event: LogEvent,
     rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
 ) -> InstrEvent | None:
-    rob = event.fields.get("rob")
+    if not instruction_event_is_valid(event):
+        return None
+
+    if event.tag in {"alu", "mul", "div"}:
+        rob = event.fields.get("completion_rob")
+    elif event.tag == "completion_buffer" and event.fields.get("write_valid", "0") != "0":
+        rob = event.fields.get("write_rob")
+    else:
+        rob = event.fields.get("rob")
     if rob is None:
         rob = event.fields.get("cp.rob")
     if rob is None:
         return None
 
-    rob_idx = dec_value(rob)
-    candidates = [
-        (key, instance)
-        for key, instance in rob_instance_ids.items()
-        if key[0] == rob_idx
-    ]
-    if not candidates:
+    instance = rob_slot_instance(rob, rob_instance_ids, rob_slot_instances)
+    if instance is None:
         return None
-    key, instance = max(candidates, key=lambda item: item[1])
 
     stage = {
         "issue_queue_storage": f"IQ[{event.index}]",
@@ -409,6 +587,97 @@ def non_rob_instr_event(
     if stage is None:
         return None
     return InstrEvent(time, instance, stage, event.name, event.fields)
+
+
+def reg_read_instr_events(
+    time: int,
+    event: LogEvent,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+) -> list[InstrEvent]:
+    if event.index_name not in {"alu", "mul", "div"}:
+        return []
+
+    events: list[InstrEvent] = []
+    if event.fields.get("read_accept", "0") != "0":
+        instr_event = rob_index_instr_event(
+            time,
+            event,
+            rob_instance_ids,
+            rob_slot_instances,
+            event.fields.get("read_accept_rob"),
+            "Reg Read",
+        )
+        if instr_event is not None:
+            events.append(instr_event)
+
+    if event.fields.get("exec_valid", "0") != "0":
+        instr_event = rob_index_instr_event(
+            time,
+            event,
+            rob_instance_ids,
+            rob_slot_instances,
+            event.fields.get("exec_rob"),
+            "Reg Read Out",
+        )
+        if instr_event is not None:
+            events.append(instr_event)
+    return events
+
+
+def rob_index_instr_event(
+    time: int,
+    event: LogEvent,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+    rob: str | None,
+    stage: str,
+) -> InstrEvent | None:
+    instance = rob_slot_instance(rob, rob_instance_ids, rob_slot_instances)
+    if instance is None:
+        return None
+    return InstrEvent(time, instance, stage, event.name, event.fields)
+
+
+def rob_slot_instance(
+    rob: str | None,
+    rob_instance_ids: dict[tuple[int, str, str], int],
+    rob_slot_instances: dict[int, int],
+) -> int | None:
+    if rob is None:
+        return None
+    rob_idx = dec_value(rob)
+    if rob_idx in rob_slot_instances:
+        return rob_slot_instances[rob_idx]
+    candidates = [
+        (key, instance)
+        for key, instance in rob_instance_ids.items()
+        if key[0] == rob_idx
+    ]
+    if not candidates:
+        return None
+    key, instance = max(candidates, key=lambda item: item[1])
+    return instance
+
+
+def instruction_event_is_valid(event: LogEvent) -> bool:
+    if event.tag == "issue_queue_storage":
+        return event.index_name == "entry" and event.fields.get("valid", "0") != "0"
+    if event.tag in {"backend_alu_pipe", "backend_mul_pipe", "backend_div_pipe"}:
+        return (
+            event.fields.get("issue_valid", "0") != "0"
+            or event.fields.get("exec_valid", "0") != "0"
+        )
+    if event.tag in {"alu", "mul", "div"}:
+        return event.fields.get("completion_valid", "0") != "0"
+    if event.tag == "completion_buffer":
+        return event.index_name == "entry" and (
+            event.fields.get("write_valid", "0") != "0"
+            or event.fields.get("valid", "0") != "0"
+        )
+    if event.tag == "write_back":
+        return event.fields.get("valid", "0") != "0"
+    return event.active
 
 
 def rob_slot_live(index: int, header: dict[str, str]) -> bool:
@@ -528,8 +797,8 @@ def complete_event(name: str, category: str, tid: int, cycle: int, args: dict[st
 
 
 def instruction_row_name(instance: int, event: InstrEvent) -> str:
-    pc = hex_value(event.fields.get("pc", "0"))
-    instr = event.fields.get("instr", "0")
+    pc = hex_value(event.fields.get("pc", event.fields.get("curr_pc", "0")))
+    instr = event.fields.get("instr", event.fields.get("data", "0"))
     if instr:
         return f"I{instance:04d} {pc} 0x{instr[-8:]}"
     return f"I{instance:04d}"

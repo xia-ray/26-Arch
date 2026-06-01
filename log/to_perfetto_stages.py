@@ -5,7 +5,12 @@ from __future__ import annotations
 
 import argparse
 
-from cpu_state_perfetto import add_common_args, build_stage_trace, parse_log, write_trace
+from cpu_state_perfetto import (
+    add_common_args,
+    build_stage_trace,
+    parse_log,
+    write_trace,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -26,7 +31,12 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    snapshots = parse_log(args.input)
+    snapshots = parse_log(
+        args.input,
+        start_cycle=args.start_cycle,
+        end_cycle=args.end_cycle,
+        max_cycles=args.max_cycles,
+    )
     trace = build_stage_trace(snapshots, include_idle=not args.hide_idle)
     write_trace(trace, args.output, pretty=args.pretty)
     print(f"Wrote {args.output}")

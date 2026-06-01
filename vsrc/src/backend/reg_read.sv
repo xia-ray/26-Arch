@@ -107,8 +107,10 @@ always_ff @(posedge clk) begin : reg_read_driver
 
   for (int i = 0; i < ALU_CNT; i++)
     core_log_pkg::file_log("reg_read", $sformatf(
-      "alu[%0d] issue_valid=%0b issue_ack=%0b read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
+      "alu[%0d] issue_valid=%0b issue_ack=%0b read_accept=%0b read_accept_rob=%0d read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
       i, alu_issue_packet_valid[i], alu_issue_packet_ack[i],
+      alu_issue_packet_valid[i] & alu_issue_packet_ack[i],
+      alu_issue_packet[i].reorder_buffer_idx,
       alu_read_valid[i], alu_exec_valid[i], alu_exec_ack[i],
       alu_issue_packet[i].reorder_buffer_idx,
       alu_read_packet[i].reorder_buffer_idx,
@@ -117,8 +119,10 @@ always_ff @(posedge clk) begin : reg_read_driver
       alu_exec_packet[i].src_data.data2));
   for (int i = 0; i < MUL_CNT; i++)
     core_log_pkg::file_log("reg_read", $sformatf(
-      "mul[%0d] issue_valid=%0b issue_ack=%0b read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
+      "mul[%0d] issue_valid=%0b issue_ack=%0b read_accept=%0b read_accept_rob=%0d read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
       i, mul_issue_packet_valid[i], mul_issue_packet_ack[i],
+      mul_issue_packet_valid[i] & mul_issue_packet_ack[i],
+      mul_issue_packet[i].reorder_buffer_idx,
       mul_read_valid[i], mul_exec_valid[i], mul_exec_ack[i],
       mul_issue_packet[i].reorder_buffer_idx,
       mul_read_packet[i].reorder_buffer_idx,
@@ -127,8 +131,10 @@ always_ff @(posedge clk) begin : reg_read_driver
       mul_exec_packet[i].src_data.data2));
   for (int i = 0; i < DIV_CNT; i++)
     core_log_pkg::file_log("reg_read", $sformatf(
-      "div[%0d] issue_valid=%0b issue_ack=%0b read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
+      "div[%0d] issue_valid=%0b issue_ack=%0b read_accept=%0b read_accept_rob=%0d read_valid=%0b exec_valid=%0b exec_ack=%0b issue_rob=%0d read_rob=%0d exec_rob=%0d exec_data1=%016h exec_data2=%016h\n",
       i, div_issue_packet_valid[i], div_issue_packet_ack[i],
+      div_issue_packet_valid[i] & div_issue_packet_ack[i],
+      div_issue_packet[i].reorder_buffer_idx,
       div_read_valid[i], div_exec_valid[i], div_exec_ack[i],
       div_issue_packet[i].reorder_buffer_idx,
       div_read_packet[i].reorder_buffer_idx,

@@ -55,10 +55,12 @@ end
 
 always_ff @(posedge clk) begin : output_driver
   core_log_pkg::file_log("mul", $sformatf(
-    "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b op1=%016h op2=%016h product=%032h res=%016h dst_wen=%0b dst=%0d rob=%0d cp_data=%016h\n",
+    "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b op1=%016h op2=%016h product=%032h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
     rst, valid, ack, ready, completion_packet_ack, op1, op2, product, res,
     exec_packet.dst_reg.wen, exec_packet.dst_reg.rd,
-    exec_packet.reorder_buffer_idx, completion_packet.dst_data));
+    exec_packet.reorder_buffer_idx, ready, completion_packet.reorder_buffer_idx,
+    completion_packet.dst_reg.wen, completion_packet.dst_reg.rd,
+    completion_packet.dst_data));
   if (rst) begin
     ready <= 1'b0;
     completion_packet <= '0;
