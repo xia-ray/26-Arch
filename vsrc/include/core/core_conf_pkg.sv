@@ -31,6 +31,11 @@ parameter int LSU_CNT = 1 << LSU_LOG_CNT;
 parameter int COMPLETION_BUFFER_LOG_SIZE = 3;
 parameter int COMPLETION_BUFFER_SIZE = 1 << COMPLETION_BUFFER_LOG_SIZE;
 
+/* Load Store Queue */
+parameter int LSQ_LOG_SIZE = 3;
+parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
+parameter bit LSQ_FORWARD_ENABLE = 1'b1;
+
 endpackage
 
 `endif

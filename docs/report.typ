@@ -92,4 +92,24 @@ Here is a table showing how it compares to the classic Tomasulo architecture:
   [In Order Commit], [Instruction Reorder Buffer], [Instruction Reorder Buffer]
 )
 
+=== Reorder Buffer (ROB) <ROB>
 
+The reorder buffer stores instruction entries registered from the frontend. The ROB maintains a FIFO order to ensure commit order and therefore execution correctness.
+
+=== Register Alias Table (RAT) <RAT>
+
+The RAT converts architecture register addresses to physical registers. It keeps a free list of available physical register address add assigns the incoming instruction a vacant address as well as a stale address that points to the same architecture register. The stale address is freed when the assigned instruction commits since at that point no instructions in the hardware state reference the same physical register.
+
+=== Load Store Queue (LSQ) <LSQ>
+
+The LSQ acts similar to the #link(<ROB>)[ROB] in that it stores information about load/store instructions in _chronological_ order.
+
+Load/store instructions are assigned a LSQ entry along side the ROB registration.
+When a _load_ instruction reaches the actual load-store unit (LSU), it executes the load instruction and emits a normal completion packet.
+When a _store_ instruction reaches the LSU, the memory address gets calculated but not the actual store. The store operation is executed upon commit because: 1. Store instructions don't write to registers so the. 2. It enables precise exceptions, even though this design doesn't implement exceptions.
+
+= Optimizations
+
+== LSQ forwarding
+
+The #link(<LSQ>)[LSQ] can forward already loaded data or data about to be written to active LSUs if the LSU load memory bytes match previous entries.

@@ -52,7 +52,7 @@ always_comb begin : alias_driver
     src: '{
       rs1:      rat[regist_creg_path.src.rs1],
       rs2:      rat[regist_creg_path.src.rs2],
-      use_imm:  regist_creg_path.src.use_imm,
+      use_rs2:  regist_creg_path.src.use_rs2,
       imm:      regist_creg_path.src.imm
     },
     dst: '{

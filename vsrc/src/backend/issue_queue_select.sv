@@ -12,6 +12,7 @@ import core_conf_pkg::ISSUE_QUEUE_SIZE;
 import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
+import core_conf_pkg::LSU_CNT;
 import core_backend_pkg::fu_lane_t;
 import core_backend_pkg::issue_packet_t;
 import core_backend_pkg::issue_queue_entry_t;
@@ -30,7 +31,8 @@ import core_backend_pkg::issue_queue_entry_t;
   // execution buffers
   input logic alu_available[ALU_CNT - 1 : 0],
   input logic mul_available[MUL_CNT - 1 : 0],
-  input logic div_available[DIV_CNT - 1 : 0]
+  input logic div_available[DIV_CNT - 1 : 0],
+  input logic lsu_available[LSU_CNT - 1 : 0]
 );
 
 logic candidate_valid;
@@ -51,6 +53,8 @@ always_comb begin : select_driver
   candidate_entry = '0;
   candidate_order = '0;
   candidate_lane = '0;
+  entry_path_available = 1'b0;
+  entry_lane = '0;
   issue_packet = '0;
   issue_packet_lane = '0;
   issue_packet_valid = 1'b0;
@@ -86,6 +90,14 @@ always_comb begin : select_driver
           core_common_pkg::INSTR_DIV: begin
             for (int path = 0; path < DIV_CNT; path++) begin
               if (!entry_path_available && div_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
+              end
+            end
+          end
+          core_common_pkg::INSTR_LS: begin
+            for (int path = 0; path < LSU_CNT; path++) begin
+              if (!entry_path_available && lsu_available[path]) begin
                 entry_path_available = 1'b1;
                 entry_lane = fu_lane_t'(path);
               end

@@ -28,7 +28,7 @@ always_comb begin : wakeup_driver
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
       if (preg_wreq.rd == entries[i].packet.reg_path.src.rs1)
         wakeup_rs1[i] = 1'b1;
-      if (~entries[i].packet.reg_path.src.use_imm
+      if (entries[i].packet.reg_path.src.use_rs2
         & preg_wreq.rd == entries[i].packet.reg_path.src.rs2)
         wakeup_rs2[i] = 1'b1;
     end

@@ -20,6 +20,7 @@ import core_backend_pkg::reorder_buffer_entry_t;
   input core_common_pkg::creg_dst_t creg_dst,
   input core_backend_pkg::preg_dst_t preg_dst,
   input core_backend_pkg::preg_dst_t stale_preg_dst,
+  input logic is_ls,
   output core_backend_pkg::reorder_buffer_idx_t nxt_rob_idx,
   output core_backend_pkg::reorder_buffer_idx_t reorder_buffer_head,
   // retire
@@ -57,7 +58,8 @@ always_ff @(posedge clk) begin : rob_driver
         creg_dst:   creg_dst,
         preg_dst:   preg_dst,
         stale_preg_dst: stale_preg_dst,
-        dst_data:   '0
+        dst_data:   '0,
+        is_ls:      is_ls
       };
       tail_idx <= tail_idx + 1;
     end
@@ -81,8 +83,9 @@ always_ff @(posedge clk) begin : log_driver
     head_valid, reorder_buffer_head, nxt_rob_idx));
   for (int i = 0; i < ROB_SIZE; i++)
     core_log_pkg::file_log("rob", $sformatf(
-      "entry[%0d] complete=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d preg_wen=%0b preg_rd=%0d stale_wen=%0b stale_rd=%0d data=%016h\n",
-      i, entries[i].complete, entries[i].pc, entries[i].instr_word,
+      "entry[%0d] complete=%0b is_ls=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d preg_wen=%0b preg_rd=%0d stale_wen=%0b stale_rd=%0d data=%016h\n",
+      i, entries[i].complete, entries[i].is_ls,
+      entries[i].pc, entries[i].instr_word,
       entries[i].creg_dst.wen, entries[i].creg_dst.rd,
       entries[i].preg_dst.wen, entries[i].preg_dst.rd,
       entries[i].stale_preg_dst.wen, entries[i].stale_preg_dst.rd,

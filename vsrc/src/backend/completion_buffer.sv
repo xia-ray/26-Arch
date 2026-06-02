@@ -14,6 +14,7 @@ import core_backend_pkg::completion_packet_t;
 import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
+import core_conf_pkg::LSU_CNT;
 (
   input logic clk, rst,
   // status
@@ -28,13 +29,16 @@ import core_conf_pkg::DIV_CNT;
   input completion_packet_t div_completion_packets[DIV_CNT - 1 : 0],
   input logic div_completion_valid[DIV_CNT - 1 : 0],
   output logic div_completion_ack[DIV_CNT - 1 : 0],
+  input completion_packet_t lsu_completion_packets[LSU_CNT - 1 : 0],
+  input logic lsu_completion_valid[LSU_CNT - 1 : 0],
+  output logic lsu_completion_ack[LSU_CNT - 1 : 0],
   // single output
   output completion_packet_t head,
   output logic head_valid,
   input logic head_ack
 );
 
-localparam int COMPLETION_PORT_CNT = ALU_CNT + MUL_CNT + DIV_CNT;
+localparam int COMPLETION_PORT_CNT = ALU_CNT + MUL_CNT + DIV_CNT + LSU_CNT;
 typedef logic[COMPLETION_BUFFER_LOG_SIZE : 0] completion_buffer_count_t;
 
 completion_packet_t entries[COMPLETION_BUFFER_SIZE - 1 : 0];
@@ -62,6 +66,8 @@ always_comb begin : push_count_driver
     push_count += completion_buffer_count_t'(mul_completion_valid[i]);
   for (int i = 0; i < DIV_CNT; i++)
     push_count += completion_buffer_count_t'(div_completion_valid[i]);
+  for (int i = 0; i < LSU_CNT; i++)
+    push_count += completion_buffer_count_t'(lsu_completion_valid[i]);
 end
 
 always_comb begin : write_driver
@@ -75,6 +81,8 @@ always_comb begin : write_driver
     mul_completion_ack[i] = push_count <= free_count;
   for (int i = 0; i < DIV_CNT; i++)
     div_completion_ack[i] = push_count <= free_count;
+  for (int i = 0; i < LSU_CNT; i++)
+    lsu_completion_ack[i] = push_count <= free_count;
 
   write_tail = tail_ptr;
   if (push_count <= free_count) begin
@@ -99,6 +107,14 @@ always_comb begin : write_driver
         write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] = 1'b1;
         write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] =
           div_completion_packets[i];
+        write_tail = write_tail + 1;
+      end
+    end
+    for (int i = 0; i < LSU_CNT; i++) begin
+      if (lsu_completion_valid[i]) begin
+        write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] = 1'b1;
+        write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE - 1 : 0]] =
+          lsu_completion_packets[i];
         write_tail = write_tail + 1;
       end
     end

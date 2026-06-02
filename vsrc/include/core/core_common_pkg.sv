@@ -57,8 +57,7 @@ typedef enum u3 {
 } br_instr_t;
 
 /* Load Store Instruction */
-typedef enum u2 {
-  LS_NONE,
+typedef enum logic {
   LS_LOAD,
   LS_STORE
 } ls_type_t;
@@ -72,7 +71,8 @@ typedef struct packed {
 typedef enum u3 {
   INSTR_ALU,
   INSTR_MUL,
-  INSTR_DIV
+  INSTR_DIV,
+  INSTR_LS
 } instr_type_t;
 typedef union packed {
   alu_instr_t alu_instr;
@@ -89,7 +89,7 @@ typedef struct packed {
 /* Core Register Path */
 typedef struct packed {
   common::creg_addr_t rs1, rs2;
-  logic use_imm;
+  logic use_rs2;
   common::word_t imm;
 } creg_src_t;
 typedef struct packed {

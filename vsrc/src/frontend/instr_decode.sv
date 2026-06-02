@@ -24,7 +24,7 @@ typedef struct packed {
   logic[6:0] funct7;
   core_common_pkg::instr_type_t instr_type;
   core_common_pkg::instr_val_t instr;
-  logic use_imm;
+  logic use_rs2;
   logic dst_wen;
 } decode_entry_t;
 
@@ -61,153 +61,205 @@ function automatic core_common_pkg::instr_val_t make_div_instr(
   make_div_instr.div_instr = '{div_op: div_op, wd: wd, sgn: sgn};
 endfunction
 
+function automatic core_common_pkg::instr_val_t make_ls_instr(
+  input core_common_pkg::ls_type_t ls_type,
+  input common::msize_t size,
+  input logic sgn
+);
+  make_ls_instr = '0;
+  make_ls_instr.ls_instr = '{
+    ls_type: ls_type,
+    size: size,
+    sgn: sgn
+  };
+endfunction
+
 localparam logic[6:0] OPCODE_OP_IMM    = 7'b0010011;
 localparam logic[6:0] OPCODE_OP_IMM_32 = 7'b0011011;
 localparam logic[6:0] OPCODE_OP        = 7'b0110011;
 localparam logic[6:0] OPCODE_OP_32     = 7'b0111011;
+localparam logic[6:0] OPCODE_LOAD      = 7'b0000011;
+localparam logic[6:0] OPCODE_STORE     = 7'b0100011;
 localparam logic[6:0] OPCODE_LUI       = 7'b0110111;
 localparam logic[6:0] OPCODE_AUIPC     = 7'b0010111;
 localparam core_common_pkg::instr_word_t TEST_END_INSTR = 32'h0005_006b;
 
-localparam int DECODE_TABLE_SIZE = 43;
+localparam int DECODE_TABLE_SIZE = 54;
 localparam decode_entry_t DECODE_TABLE[DECODE_TABLE_SIZE] = '{
+  // RV64I LOAD
+  '{1'b1, OPCODE_LOAD, 3'b000, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE1, 1'b1),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b001, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE2, 1'b1),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b010, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE4, 1'b1),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b011, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE8, 1'b1),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b100, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE1, 1'b0),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b101, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE2, 1'b0),
+    1'b0, 1'b1},
+  '{1'b1, OPCODE_LOAD, 3'b110, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_LOAD, common::MSIZE4, 1'b0),
+    1'b0, 1'b1},
+
+  // RV64I STORE
+  '{1'b1, OPCODE_STORE, 3'b000, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_STORE, common::MSIZE1, 1'b0),
+    1'b1, 1'b0},
+  '{1'b1, OPCODE_STORE, 3'b001, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_STORE, common::MSIZE2, 1'b0),
+    1'b1, 1'b0},
+  '{1'b1, OPCODE_STORE, 3'b010, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_STORE, common::MSIZE4, 1'b0),
+    1'b1, 1'b0},
+  '{1'b1, OPCODE_STORE, 3'b011, 7'b0000000, core_common_pkg::INSTR_LS,
+    make_ls_instr(core_common_pkg::LS_STORE, common::MSIZE8, 1'b0),
+    1'b1, 1'b0},
+
   // RV64I OP-IMM
   '{1'b1, OPCODE_OP_IMM, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b010, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_LT, 1'b0, 1'b1),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b011, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_LT, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b100, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_XOR, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b110, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_OR, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b111, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_AND, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b001, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SL, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b101, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM, 3'b101, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b0, 1'b1),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
 
   // RV64I OP-IMM-32
   '{1'b1, OPCODE_OP_IMM_32, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b1, 1'b1),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM_32, 3'b001, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SL, 1'b1, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM_32, 3'b101, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b1, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_OP_IMM_32, 3'b101, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b1, 1'b1),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
 
   // RV64I OP
   '{1'b1, OPCODE_OP, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b000, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SUB, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b001, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SL, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b010, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_LT, 1'b0, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b011, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_LT, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b100, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_XOR, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b101, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b101, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b0, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b110, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_OR, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b111, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_AND, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
 
   // RV64M OP
   '{1'b1, OPCODE_OP, 3'b000, 7'b0000001, core_common_pkg::INSTR_MUL,
-    make_mul_instr(core_common_pkg::MUL_LOW, 1'b0, 1'b1, 1'b1), 1'b0, 1'b1},
+    make_mul_instr(core_common_pkg::MUL_LOW, 1'b0, 1'b1, 1'b1), 1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b001, 7'b0000001, core_common_pkg::INSTR_MUL,
-    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b1, 1'b1), 1'b0, 1'b1},
+    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b1, 1'b1), 1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b010, 7'b0000001, core_common_pkg::INSTR_MUL,
-    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b1, 1'b0), 1'b0, 1'b1},
+    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b1, 1'b0), 1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b011, 7'b0000001, core_common_pkg::INSTR_MUL,
-    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b0, 1'b0), 1'b0, 1'b1},
+    make_mul_instr(core_common_pkg::MUL_HIGH, 1'b0, 1'b0, 1'b0), 1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b100, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::DIV_OP, 1'b0, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b101, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::DIV_OP, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b110, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::REM_OP, 1'b0, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP, 3'b111, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::REM_OP, 1'b0, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
 
   // RV64I OP-32
   '{1'b1, OPCODE_OP_32, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b1, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b000, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SUB, 1'b1, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b001, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SL, 1'b1, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b101, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b1, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b101, 7'b0100000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_SR, 1'b1, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
 
   // RV64M OP-32
   '{1'b1, OPCODE_OP_32, 3'b000, 7'b0000001, core_common_pkg::INSTR_MUL,
-    make_mul_instr(core_common_pkg::MUL_LOW, 1'b1, 1'b1, 1'b1), 1'b0, 1'b1},
+    make_mul_instr(core_common_pkg::MUL_LOW, 1'b1, 1'b1, 1'b1), 1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b100, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::DIV_OP, 1'b1, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b101, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::DIV_OP, 1'b1, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b110, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::REM_OP, 1'b1, 1'b1),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
   '{1'b1, OPCODE_OP_32, 3'b111, 7'b0000001, core_common_pkg::INSTR_DIV,
     make_div_instr(core_common_pkg::REM_OP, 1'b1, 1'b0),
-    1'b0, 1'b1},
+    1'b1, 1'b1},
 
   // Upper immediates mapped onto existing ALU datapath.
   '{1'b1, OPCODE_LUI, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b0, 1'b0),
-    1'b1, 1'b1},
+    1'b0, 1'b1},
   '{1'b1, OPCODE_AUIPC, 3'b000, 7'b0000000, core_common_pkg::INSTR_ALU,
     make_alu_instr(core_common_pkg::ALU_ADD, 1'b0, 1'b0),
-    1'b1, 1'b1}
+    1'b0, 1'b1}
 };
 
 core_common_pkg::instr_word_t instr_word;
@@ -215,7 +267,7 @@ logic[6:0] opcode, funct7;
 logic[2:0] funct3;
 common::creg_addr_t rd, rs1, rs2;
 logic matched;
-common::word_t imm_i, imm_u;
+common::word_t imm_i, imm_s, imm_u;
 core_common_pkg::decode_packet_t nxt_decode_packet;
 logic can_update;
 
@@ -227,6 +279,7 @@ assign rs1 = instr_word[19:15];
 assign rs2 = instr_word[24:20];
 assign funct7 = instr_word[31:25];
 assign imm_i = XLEN'($signed(instr_word[31:20]));
+assign imm_s = XLEN'($signed({instr_word[31:25], instr_word[11:7]}));
 assign imm_u = {{32{instr_word[31]}}, instr_word[31:12], 12'b0};
 
 function automatic logic entry_matches(input decode_entry_t entry);
@@ -253,7 +306,7 @@ always_comb begin : decode_driver
       instr: make_alu_instr(core_common_pkg::ALU_NONE, 1'b0, 1'b0)
     },
     reg_path: '{
-      src: '{rs1: rs1, rs2: rs2, use_imm: 1'b0, imm: imm_i},
+      src: '{rs1: rs1, rs2: rs2, use_rs2: 1'b0, imm: imm_i},
       dst: '{wen: 1'b0, rd: rd}
     },
     instr_word: instr_word,
@@ -267,7 +320,7 @@ always_comb begin : decode_driver
         instr_type: DECODE_TABLE[i].instr_type,
         instr: DECODE_TABLE[i].instr
       };
-      nxt_decode_packet.reg_path.src.use_imm = DECODE_TABLE[i].use_imm;
+      nxt_decode_packet.reg_path.src.use_rs2 = DECODE_TABLE[i].use_rs2;
       nxt_decode_packet.reg_path.dst.wen = DECODE_TABLE[i].dst_wen;
       matched = 1'b1;
     end
@@ -281,7 +334,7 @@ always_comb begin : decode_driver
     nxt_decode_packet.reg_path.src = '{
       rs1: '0,
       rs2: '0,
-      use_imm: 1'b0,
+      use_rs2: 1'b0,
       imm: '0
     };
     nxt_decode_packet.reg_path.dst = '{wen: 1'b0, rd: '0};
@@ -294,6 +347,10 @@ always_comb begin : decode_driver
     nxt_decode_packet.reg_path.src.imm = fetch_packet.pc + imm_u;
   end else if (opcode == OPCODE_OP_IMM || opcode == OPCODE_OP_IMM_32) begin
     nxt_decode_packet.reg_path.src.imm = imm_i;
+  end else if (opcode == OPCODE_LOAD) begin
+    nxt_decode_packet.reg_path.src.imm = imm_i;
+  end else if (opcode == OPCODE_STORE) begin
+    nxt_decode_packet.reg_path.src.imm = imm_s;
   end
 end
 
@@ -319,12 +376,12 @@ end
 /* Log */
 always_ff @(posedge clk) begin : log_driver
   core_log_pkg::file_log("instr_decode", $sformatf(
-    "rst=%0b ready=%0b ack=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_imm=%0b imm=%016h\n",
+    "rst=%0b ready=%0b ack=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_rs2=%0b imm=%016h\n",
     rst, ready, ack, fetch_packet_valid, fetch_packet_ack, can_update,
     matched, decode_packet.pc, decode_packet.instr_word,
     decode_packet.generic_instr.instr_type, decode_packet.reg_path.dst.wen,
     decode_packet.reg_path.dst.rd, decode_packet.reg_path.src.rs1,
-    decode_packet.reg_path.src.rs2, decode_packet.reg_path.src.use_imm,
+    decode_packet.reg_path.src.rs2, decode_packet.reg_path.src.use_rs2,
     decode_packet.reg_path.src.imm));
 end
 

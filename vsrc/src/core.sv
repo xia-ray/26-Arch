@@ -37,7 +37,6 @@ logic trace_trap_valid;
 
 localparam core_common_pkg::instr_word_t TEST_END_INSTR = 32'h0005_006b;
 
-assign dreq = '0;
 assign trace_trap_valid = trace_commit_valid &&
 	trace_commit_instr_word == TEST_END_INSTR;
 
@@ -54,6 +53,8 @@ frontend frontend_inst(
 backend backend_inst(
 	.clk(clk),
 	.rst(reset),
+	.dbus_resp(dresp),
+	.dbus_req(dreq),
 	.nxt_decode_packet(decode_packet),
 	.nxt_decode_packet_valid(decode_packet_valid),
 	.nxt_decode_packet_ack(decode_packet_ack),
@@ -61,7 +62,7 @@ backend backend_inst(
 );
 
 logic unused_core_inputs;
-assign unused_core_inputs = &{1'b0, dresp, trint, swint, exint, backend_busy, 1'b0};
+assign unused_core_inputs = &{1'b0, trint, swint, exint, backend_busy, 1'b0};
 
 always_ff @(posedge clk) begin : difftest_trace_driver
 	if (reset) begin

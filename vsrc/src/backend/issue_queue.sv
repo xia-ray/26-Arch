@@ -16,6 +16,7 @@ import core_conf_pkg::ISSUE_QUEUE_SIZE;
 import core_conf_pkg::ALU_CNT;
 import core_conf_pkg::MUL_CNT;
 import core_conf_pkg::DIV_CNT;
+import core_conf_pkg::LSU_CNT;
 import core_backend_pkg::fu_lane_t;
 import core_backend_pkg::issue_packet_t;
 import core_backend_pkg::issue_queue_entry_t;
@@ -40,7 +41,8 @@ import core_backend_pkg::issue_queue_entry_t;
   // execution buffers
   input logic alu_available[ALU_CNT - 1 : 0],
   input logic mul_available[MUL_CNT - 1 : 0],
-  input logic div_available[DIV_CNT - 1 : 0]
+  input logic div_available[DIV_CNT - 1 : 0],
+  input logic lsu_available[LSU_CNT - 1 : 0]
 );
 
 issue_packet_t new_packet_with_ready;
@@ -60,7 +62,7 @@ always_comb begin : new_packet_ready_driver
   new_packet_with_ready.rs1_ready =
     preg_ready_with_wb(new_packet.reg_path.src.rs1);
   new_packet_with_ready.rs2_ready =
-    new_packet.reg_path.src.use_imm ||
+    !new_packet.reg_path.src.use_rs2 ||
     preg_ready_with_wb(new_packet.reg_path.src.rs2);
 end
 
@@ -93,7 +95,8 @@ issue_queue_select issue_queue_select_inst(
   .issue_packet_valid(issue_packet_valid),
   .alu_available(alu_available),
   .mul_available(mul_available),
-  .div_available(div_available)
+  .div_available(div_available),
+  .lsu_available(lsu_available)
 );
   
 endmodule
