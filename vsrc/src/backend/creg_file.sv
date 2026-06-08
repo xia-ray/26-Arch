@@ -8,28 +8,28 @@
 `include "include/core/core_log_pkg.sv"
 
 module creg_file
-import core_backend_pkg::creg_wreq_t;
+  import core_backend_pkg::creg_wreq_t;
 (
-  input logic clk,
-  input creg_wreq_t wreq
+    input logic clk_i,
+    input creg_wreq_t wreq_i
 );
 
-common::word_t regs[30:0]; // x0 is always 0
+  common::word_t regs[30:0];  // x0 is always 0
 
-always_ff @(posedge clk) begin : write_driver
-  if (wreq.en && wreq.rd != 0) regs[wreq.rd - 1] <= wreq.data;
-end
+  always_ff @(posedge clk_i) begin : write_driver
+    if (wreq_i.en && wreq_i.rd != 0) regs[wreq_i.rd-1] <= wreq_i.data;
+  end
 
-/* Log */
-always_ff @(posedge clk) begin : log_driver
-  core_log_pkg::file_log("creg_file", $sformatf(
-    "w_en=%0b w_rd=%0d w_data=%016h\n", wreq.en, wreq.rd, wreq.data));
-  core_log_pkg::file_log("creg_file", "x0=0000000000000000\n");
-  for (int i = 0; i < 31; i++)
+  /* Log */
+  always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("creg_file", $sformatf(
-      "x%0d=%016h\n", i + 1, regs[i]));
-end
+                           "w_en=%0b w_rd=%0d w_data=%016h\n", wreq_i.en, wreq_i.rd, wreq_i.data));
+    core_log_pkg::file_log("creg_file", "x0=0000000000000000\n");
+    for (int i = 0; i < 31; i++)
+    core_log_pkg::file_log("creg_file", $sformatf("x%0d=%016h\n", i + 1, regs[i]));
+  end
 
-endmodule;
+endmodule
+;
 
 `endif

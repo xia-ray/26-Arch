@@ -3,38 +3,38 @@
 
 package core_conf_pkg;
 
-/* Reorder buffer */
-parameter int ROB_LOG_SIZE = 3;
-parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
+  /* Reorder buffer */
+  parameter int ROB_LOG_SIZE = 3;
+  parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
 
-/* Issue queue */
-parameter int ISSUE_QUEUE_LOG_SIZE = 3;
-parameter int ISSUE_QUEUE_SIZE = 1 << ISSUE_QUEUE_LOG_SIZE;
+  /* Issue queue */
+  parameter int ISSUE_QUEUE_LOG_SIZE = 3;
+  parameter int ISSUE_QUEUE_SIZE = 1 << ISSUE_QUEUE_LOG_SIZE;
 
-/* Physical register file */
-parameter int PREG_LOG_SIZE = 6;
-parameter int PREG_SIZE = 1 << PREG_LOG_SIZE;
+  /* Physical register file */
+  parameter int PREG_LOG_SIZE = 6;
+  parameter int PREG_SIZE = 1 << PREG_LOG_SIZE;
 
-/* Functional units */
-parameter int ALU_LOG_CNT = 0;
-parameter int ALU_CNT = 1 << ALU_LOG_CNT;
-parameter int MUL_LOG_CNT = 1;
-parameter int MUL_CNT = 1 << MUL_LOG_CNT;
-parameter int DIV_LOG_CNT = 1;
-parameter int DIV_CNT = 1 << DIV_LOG_CNT;
-parameter int BRU_LOG_CNT = 0;
-parameter int BRU_CNT = 1 << BRU_LOG_CNT;
-parameter int LSU_LOG_CNT = 0;
-parameter int LSU_CNT = 1 << LSU_LOG_CNT;
+  /* Functional units */
+  parameter int ALU_LOG_CNT = 0;
+  parameter int ALU_CNT = 1 << ALU_LOG_CNT;
+  parameter int MUL_LOG_CNT = 1;
+  parameter int MUL_CNT = 1 << MUL_LOG_CNT;
+  parameter int DIV_LOG_CNT = 1;
+  parameter int DIV_CNT = 1 << DIV_LOG_CNT;
+  parameter int BRU_LOG_CNT = 0;
+  parameter int BRU_CNT = 1 << BRU_LOG_CNT;
+  parameter int LSU_LOG_CNT = 0;
+  parameter int LSU_CNT = 1 << LSU_LOG_CNT;
 
-/* Completion Buffer */
-parameter int COMPLETION_BUFFER_LOG_SIZE = 3;
-parameter int COMPLETION_BUFFER_SIZE = 1 << COMPLETION_BUFFER_LOG_SIZE;
+  /* Completion Buffer */
+  parameter int COMPLETION_BUFFER_LOG_SIZE = 3;
+  parameter int COMPLETION_BUFFER_SIZE = 1 << COMPLETION_BUFFER_LOG_SIZE;
 
-/* Load Store Queue */
-parameter int LSQ_LOG_SIZE = 3;
-parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
-parameter bit LSQ_FORWARD_ENABLE = 1'b1;
+  /* Load Store Queue */
+  parameter int LSQ_LOG_SIZE = 3;
+  parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
+  parameter bit LSQ_FORWARD_ENABLE = 1'b1;
 
 endpackage
 

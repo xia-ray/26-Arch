@@ -8,107 +8,114 @@ import common::*;
 
 package core_common_pkg;
 
-/* Types */
-typedef logic [31:0] instr_word_t;
+  /* Types */
+  typedef logic [31:0] instr_word_t;
 
-/* ALU Instruction */
-typedef enum logic [3:0] {
-  ALU_NONE,
-  ALU_XOR, ALU_OR, ALU_AND, ALU_ANDN,
-  ALU_LT, ALU_GT,
-  ALU_SL, ALU_SR,
-  ALU_ADD, ALU_SUB
-} arith_t;
-typedef struct packed {
-  arith_t arith;
-  logic wd, sgn;
-} alu_instr_t;
+  /* ALU Instruction */
+  typedef enum logic [3:0] {
+    ALU_NONE,
+    ALU_XOR,
+    ALU_OR,
+    ALU_AND,
+    ALU_ANDN,
+    ALU_LT,
+    ALU_GT,
+    ALU_SL,
+    ALU_SR,
+    ALU_ADD,
+    ALU_SUB
+  } arith_e;
+  typedef struct packed {
+    arith_e arith;
+    logic wd, sgn;
+  } alu_instr_t;
 
-/* Multiplication Instruction */
-typedef enum logic {
-  MUL_LOW,
-  MUL_HIGH
-} mul_op_t;
-typedef struct packed {
-  mul_op_t mul_op;
-  logic wd, lhs_sgn, rhs_sgn;
-} mul_instr_t;
+  /* Multiplication Instruction */
+  typedef enum logic {
+    MUL_LOW,
+    MUL_HIGH
+  } mul_op_e;
+  typedef struct packed {
+    mul_op_e mul_op;
+    logic wd, lhs_sgn, rhs_sgn;
+  } mul_instr_t;
 
-/* Division Instruction */
-typedef enum logic {
-  DIV_OP,
-  REM_OP
-} div_op_t;
-typedef struct packed {
-  div_op_t div_op;
-  logic wd, sgn;
-} div_instr_t;
+  /* Division Instruction */
+  typedef enum logic {
+    DIV_OP,
+    REM_OP
+  } div_op_e;
+  typedef struct packed {
+    div_op_e div_op;
+    logic wd, sgn;
+  } div_instr_t;
 
-/* Branch Instruction */
-typedef enum u3 {
-  BR_NONE,
-  BR_JUMP,
-  BR_BEQ,
-  BR_BNE,
-  BR_BLT,
-  BR_BGE,
-  BR_BLTU,
-  BR_BGEU
-} br_instr_t;
+  /* Branch Instruction */
+  typedef enum u3 {
+    BR_NONE,
+    BR_JUMP,
+    BR_BEQ,
+    BR_BNE,
+    BR_BLT,
+    BR_BGE,
+    BR_BLTU,
+    BR_BGEU
+  } br_instr_e;
 
-/* Load Store Instruction */
-typedef enum logic {
-  LS_LOAD,
-  LS_STORE
-} ls_type_t;
-typedef struct packed {
-  ls_type_t ls_type;
-  common::msize_t size;
-  logic sgn;
-} ls_instr_t;
+  /* Load Store Instruction */
+  typedef enum logic {
+    LS_LOAD,
+    LS_STORE
+  } ls_type_e;
+  typedef struct packed {
+    ls_type_e ls_type;
+    common::msize_t size;
+    logic sgn;
+  } ls_instr_t;
 
-/* Generic Instruction */
-typedef enum u3 {
-  INSTR_ALU,
-  INSTR_MUL,
-  INSTR_DIV,
-  INSTR_LS
-} instr_type_t;
-typedef union packed {
-  alu_instr_t alu_instr;
-  mul_instr_t mul_instr;
-  div_instr_t div_instr;
-  br_instr_t br_instr;
-  ls_instr_t ls_instr;
-} instr_val_t;
-typedef struct packed {
-  instr_type_t instr_type;
-  instr_val_t instr;
-} generic_instr_t;
+  /* Generic Instruction */
+  typedef enum u3 {
+    INSTR_ALU,
+    INSTR_MUL,
+    INSTR_DIV,
+    INSTR_LS
+  } instr_type_e;
+  typedef union packed {
+    alu_instr_t alu_instr;
+    mul_instr_t mul_instr;
+    div_instr_t div_instr;
+    br_instr_e  br_instr;
+    ls_instr_t  ls_instr;
+  } instr_val_t;
+  typedef struct packed {
+    instr_type_e instr_type;
+    instr_val_t  instr;
+  } generic_instr_t;
 
-/* Core Register Path */
-typedef struct packed {
-  common::creg_addr_t rs1, rs2;
-  logic use_rs2;
-  common::word_t imm;
-} creg_src_t;
-typedef struct packed {
-  logic wen;
-  common::creg_addr_t rd;
-} creg_dst_t;
-typedef struct packed {
-  creg_src_t src;
-  creg_dst_t dst;
-} creg_path_t;
+  /* Core Register Path */
+  typedef struct packed {
+    common::creg_addr_t rs1, rs2;
+    logic use_rs2;
+    common::word_t imm;
+  } creg_src_t;
+  typedef struct packed {
+    logic wen;
+    common::creg_addr_t rd;
+  } creg_dst_t;
+  typedef struct packed {
+    creg_src_t src;
+    creg_dst_t dst;
+  } creg_path_t;
 
-/* Decode Packet */
-typedef struct packed {
-  generic_instr_t generic_instr;
-  creg_path_t reg_path;
-  instr_word_t instr_word;
-  common::addr_t pc;
-} decode_packet_t;
+  /* Decode Packet */
+  typedef struct packed {
+    generic_instr_t generic_instr;
+    creg_path_t reg_path;
+    instr_word_t instr_word;
+    common::addr_t pc;
+  } decode_packet_t;
 
-endpackage;
+endpackage
+;
 
 `endif

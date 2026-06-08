@@ -1,10 +1,10 @@
-#import "TypstTemplate/template/casual.typ": casual
+#import "TypstTemplate/lib.typ": casual, secondary
 
 #show: casual
 
 #set document(
   title: "Computer Architecture (H)\nLab+ Report",
-  author: "夏澄奕 24302010011",
+  author: "Veyl",
   date: datetime.today()
 )
 
@@ -12,8 +12,8 @@
 
 = Lab Statement
 
-Design a out of order `RISC-V` CPU compliant with the `RV64I` specification with `M` extensions.
-We leave out the the mmu, exception, and interruptions for the sake of simplicity.
+Design a out-of-order `RISC-V` CPU compliant with the `RV64I` specification with `M` extensions.
+We leave out the the mmu, exception, and interrupts for the sake of simplicity.
 
 = Architecture Design
 
@@ -106,10 +106,68 @@ The LSQ acts similar to the #link(<ROB>)[ROB] in that it stores information abou
 
 Load/store instructions are assigned a LSQ entry along side the ROB registration.
 When a _load_ instruction reaches the actual load-store unit (LSU), it executes the load instruction and emits a normal completion packet.
-When a _store_ instruction reaches the LSU, the memory address gets calculated but not the actual store. The store operation is executed upon commit because: 1. Store instructions don't write to registers so the. 2. It enables precise exceptions, even though this design doesn't implement exceptions.
+When a _store_ instruction reaches the LSU, the memory address gets calculated but not the actual store. The store operation is executed upon commit because:
++ Store instructions don't write to registers so that makes commit simpler.
++ It enables precise exceptions, even though this design doesn't implement exceptions.
 
 = Optimizations
 
-== LSQ forwarding
+== LSQ Forwarding
 
 The #link(<LSQ>)[LSQ] can forward already loaded data or data about to be written to active LSUs if the LSU load memory bytes match previous entries.
+
+= Code Style
+
+This part only covers styles specific to the current project. General good coding rule of thumbs like file lengths and the single responsibility principle will not be explicitly mentioned.
+
+It is also worth mentioning that the following guidelines only apply to code that is fully covered by the current project. For interacting with external modules, it is the module at the interaction point to maintain that protocol.
+
+/ Background:
+
+Unlike in a fixed pipelined CPU where stages are clearly separated by #link(<pipeline-register>)[pipeline registers], modules in the OoO architecture often have complex internal state logic. Therefore a worker & data split for modules is not elegantly applicable to this project and new coding style rules are _enforced_.
+
+#secondary[
+  By pipeline registers in pipeline designs we specifically mean the registers that store execution state for a single instruction.
+]<pipeline-register>
+
+== Unidirectional Dataflow
+
+#secondary[
+  By unidirectional dataflow we mean that the meaningful data only goes from 1 module to the next, not that there are only output signals for the sender module and input signals for the receiver module.
+]
+
+/ Solution:
+
+For 1-way dataflows (e.g. The functional units send completion packets to the completion buffer.), we adopt a special interpretation of the ready-acknowledge design pattern:
+
+The sender should expose 2 signals for the dataflow interface:
+- The actual transferred data.
+- Whether the data is valid for the current clock cycle.
+Once the exposed signal is valid, the exposed data _cannot_ be changed until either: a new valid data is being sent, or the data is no longer valid. Once a data is acknowledged, the output _must_ either change to a new one or become invalid. Otherwise the stale data will be interpreted as a duplicate by the receiving module.
+
+The receiver should receive the above signals _and_ expose an acknowledge signal. The acknowledge signal implementation should ensure that: The received data can be changed to either invalid or the next valid data in the same cycle as the sender sees the acknowledge signal. It should be noted that this also requires sender coordination.
+
+Data transfer completes exactly in the cycle where `valid & ack` is `true`.
+
+/ Explanation:
+
+It is easy to see that this communication protocol serves as a replacement for the classical stall signal in the pipelined design.
+The reason why this design is chosen is that it better reflects the OoO design principle of eliminating unused resources and makes it more natural for the sender module to manage the upstream control flow.
+This pattern also allows the receiver to acknowledge data _combinationally_ from the sender valid signal, which therefore eliminates performance concerns.
+
+However, in actual implementation the sender module often has to maintain seperate registers for the output, which corresponds to the pipeline registers.
+
+== Bidirectional Communication
+
+/ Solution:
+
+For bidirectional inter-module communication, we adopt the request-response design pattern.
+The concrete specification:
++ The request sender has to maintain the request _until the request is finished_.<bidirectional_communication-rule-1>
++ The opposite can be said for the response signal. The responder only has to maintain the response signal for _1_ cycle. It is the requester's responsibility to latch the response if necessary.<bidirectional_communication-rule-2>
++ Only _1_ request can be in flight at once. This means the requester's requests will be ignored if the responder is busy processing a request from either the same requester or other requesters. _For concurrent requests, establish multiple request-response buses._ <bidirectional_communication-rule-3>
+
+/ Explanation:
+
+#link(<bidirectional_communication-rule-1>)[Rule 1] and #link(<bidirectional_communication-rule-2>)[rule 2] works hand in hand to make sure that only 1 request can be in flight and that the requester doesn't forget about the current request.
+Allowing multiple requests in flight introduces problems with flushes or when the responder request buffer becomes full.
