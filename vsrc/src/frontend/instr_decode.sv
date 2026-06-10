@@ -6,16 +6,13 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/uni_com.sv"
 
 module instr_decode (
     input logic clk_i,
     input logic rst_i,
-    input core_frontend_pkg::fetch_packet_t fetch_packet_i,
-    input logic fetch_packet_valid_i,
-    output logic fetch_packet_ack_o,
-    input logic ack_i,
-    output core_common_pkg::decode_packet_t decode_packet_o,
-    output logic ready_o
+    uni_com.dst fetch_packet_i,
+    uni_com.src decode_packet_o
 );
 
   typedef struct packed {
@@ -632,9 +629,14 @@ module instr_decode (
   logic matched;
   common::word_t imm_i, imm_s, imm_u;
   core_common_pkg::decode_packet_t nxt_decode_packet;
+  core_frontend_pkg::fetch_packet_t fetch_packet;
+  core_common_pkg::decode_packet_t decode_packet;
   logic can_update;
 
-  assign instr_word = fetch_packet_i.instr_word;
+  assign fetch_packet = core_frontend_pkg::fetch_packet_t'(fetch_packet_i.data);
+  assign decode_packet_o.data = decode_packet;
+
+  assign instr_word = fetch_packet.instr_word;
   assign opcode = instr_word[6:0];
   assign rd = instr_word[11:7];
   assign funct3 = instr_word[14:12];
@@ -661,8 +663,8 @@ module instr_decode (
   endfunction
 
   always_comb begin : decode_driver
-    can_update = !ready_o || ack_i;
-    fetch_packet_ack_o = can_update;
+    can_update = !decode_packet_o.valid || decode_packet_o.ack;
+    fetch_packet_i.ack = can_update;
     nxt_decode_packet = '{
         generic_instr: '{
             instr_type: core_common_pkg::INSTR_ALU,
@@ -673,7 +675,7 @@ module instr_decode (
             dst: '{wen: 1'b0, rd: rd}
         },
         instr_word: instr_word,
-        pc: fetch_packet_i.pc
+        pc: fetch_packet.pc
     };
     matched = 1'b0;
 
@@ -702,7 +704,7 @@ module instr_decode (
       nxt_decode_packet.reg_path.src.imm = imm_u;
     end else if (opcode == OPCODE_AUIPC) begin
       nxt_decode_packet.reg_path.src.rs1 = '0;
-      nxt_decode_packet.reg_path.src.imm = fetch_packet_i.pc + imm_u;
+      nxt_decode_packet.reg_path.src.imm = fetch_packet.pc + imm_u;
     end else if (opcode == OPCODE_OP_IMM || opcode == OPCODE_OP_IMM_32) begin
       nxt_decode_packet.reg_path.src.imm = imm_i;
     end else if (opcode == OPCODE_LOAD) begin
@@ -714,19 +716,19 @@ module instr_decode (
 
   always_ff @(posedge clk_i) begin : decode_packet_driver
     if (rst_i) begin
-      ready_o <= 1'b0;
-      decode_packet_o <= '0;
+      decode_packet_o.valid <= 1'b0;
+      decode_packet <= '0;
     end else begin
       if (can_update) begin
-        ready_o <= fetch_packet_valid_i;
-        if (!fetch_packet_valid_i) decode_packet_o <= '0;
+        decode_packet_o.valid <= fetch_packet_i.valid;
+        if (!fetch_packet_i.valid) decode_packet <= '0;
       end
-      if (can_update && fetch_packet_valid_i) begin
-        decode_packet_o <= nxt_decode_packet;
+      if (can_update && fetch_packet_i.valid) begin
+        decode_packet <= nxt_decode_packet;
         if (!matched)
           $warning(
               "Unsupported instruction: pc=%h instr=%h opcode=%b funct3=%b funct7=%b",
-              fetch_packet_i.pc,
+              fetch_packet.pc,
               instr_word,
               opcode,
               funct3,
@@ -739,23 +741,23 @@ module instr_decode (
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("instr_decode", $sformatf(
-                           "rst_i=%0b ready_o=%0b ack_i=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_rs2=%0b imm=%016h\n",
+                           "rst_i=%0b decode_valid=%0b decode_ack=%0b fetch_valid=%0b fetch_ack=%0b can_update=%0b matched=%0b pc=%016h instr=%08h type=%0d rd_wen=%0b rd=%0d rs1=%0d rs2=%0d use_rs2=%0b imm=%016h\n",
                            rst_i,
-                           ready_o,
-                           ack_i,
-                           fetch_packet_valid_i,
-                           fetch_packet_ack_o,
+                           decode_packet_o.valid,
+                           decode_packet_o.ack,
+                           fetch_packet_i.valid,
+                           fetch_packet_i.ack,
                            can_update,
                            matched,
-                           decode_packet_o.pc,
-                           decode_packet_o.instr_word,
-                           decode_packet_o.generic_instr.instr_type,
-                           decode_packet_o.reg_path.dst.wen,
-                           decode_packet_o.reg_path.dst.rd,
-                           decode_packet_o.reg_path.src.rs1,
-                           decode_packet_o.reg_path.src.rs2,
-                           decode_packet_o.reg_path.src.use_rs2,
-                           decode_packet_o.reg_path.src.imm
+                           decode_packet.pc,
+                           decode_packet.instr_word,
+                           decode_packet.generic_instr.instr_type,
+                           decode_packet.reg_path.dst.wen,
+                           decode_packet.reg_path.dst.rd,
+                           decode_packet.reg_path.src.rs1,
+                           decode_packet.reg_path.src.rs2,
+                           decode_packet.reg_path.src.use_rs2,
+                           decode_packet.reg_path.src.imm
                            ));
   end
 

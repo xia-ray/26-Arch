@@ -5,6 +5,8 @@
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/bi_com.sv"
+`include "src/uni_com.sv"
 
 // TODO: Add lsq data forwarding.
 module lsu
@@ -22,56 +24,69 @@ module lsu
     input logic clk_i,
     input logic rst_i,
     // execution packet
-    input logic valid_i,
-    input lsu_exec_packet_t exec_packet_i,
-    output logic ack_o,
+    uni_com.dst exec_packet_i,
     // lsq
-    output lsq_sync_req_t lsq_sync_req_o,
-    output lsq_fwd_req_t lsq_fwd_req_o,
-    input lsq_fwd_resp_t lsq_fwd_resp_i,
+    uni_com.src lsq_sync_req_o,
+    bi_com.req lsq_fwd_o,
     // load bus
-    output mem_adapter_rreq_t rreq_o,
-    input mem_adapter_rresp_t rresp_i,
+    bi_com.req mem_read_o,
     // output
-    input logic completion_packet_ack_i,
-    output logic ready_o,
-    output completion_packet_t completion_packet_o
+    uni_com.src completion_packet_o
 );
 
   logic load_pending, load_mem_acked;
-  lsu_exec_packet_t load_packet;
-  logic completion_valid;
-  completion_packet_t completion_packet_reg;
+  lsu_exec_packet_t   exec_packet;
+  lsu_exec_packet_t   load_packet;
+  lsq_sync_req_t      lsq_sync_req;
+  lsq_fwd_req_t       lsq_fwd_req;
+  lsq_fwd_resp_t      lsq_fwd_resp;
+  mem_adapter_rreq_t  mem_rreq;
+  mem_adapter_rresp_t mem_rresp;
+  completion_packet_t completion_packet;
 
-  assign ack_o = !load_pending && !completion_valid;
-  assign ready_o = completion_valid;
-  assign completion_packet_o = completion_packet_reg;
+  assign exec_packet = lsu_exec_packet_t'(exec_packet_i.data);
+  assign exec_packet_i.ack = !load_pending && !completion_packet_o.valid;
+  assign completion_packet_o.data = completion_packet;
+  assign lsq_sync_req_o.data = lsq_sync_req;
+  assign lsq_fwd_o.req_data = lsq_fwd_req;
+  assign lsq_fwd_resp = lsq_fwd_resp_t'(lsq_fwd_o.resp_data);
+  assign mem_read_o.req_data = mem_rreq;
+  assign mem_rresp = mem_adapter_rresp_t'(mem_read_o.resp_data);
 
   always_comb begin : req_driver
-    lsq_sync_req_o = '0;
-    rreq_o = '0;
+    lsq_sync_req_o.valid = 1'b0;
+    lsq_sync_req = '0;
+    mem_read_o.valid = 1'b0;
+    mem_rreq = '0;
 
     if (load_pending) begin
-      if (!load_mem_acked) rreq_o = rreq_from_packet(load_packet);
-      if (LSQ_FORWARD_ENABLE && !load_mem_acked && lsq_fwd_resp_i.valid)
-        lsq_sync_req_o = lsq_sync_req_from_packet(
-          load_packet, load_data(load_packet, lsq_fwd_resp_i.data)
-        );
-      if (rresp_i.done)
-        lsq_sync_req_o = lsq_sync_req_from_packet(
-          load_packet, load_data(load_packet, rresp_i.data)
-        );
-    end else if (valid_i && ack_o) begin
-      case (exec_packet_i.instr.ls_type)
-        LS_STORE:
-        lsq_sync_req_o = lsq_sync_req_from_packet(exec_packet_i, store_data(exec_packet_i));
+      if (!load_mem_acked) begin
+        mem_read_o.valid = 1'b1;
+        mem_rreq = rreq_from_packet(load_packet);
+      end
+      if (LSQ_FORWARD_ENABLE && !load_mem_acked && lsq_fwd_o.done) begin
+        lsq_sync_req_o.valid = 1'b1;
+        lsq_sync_req = lsq_sync_req_from_packet(load_packet, load_data(load_packet, lsq_fwd_resp));
+      end
+      if (mem_read_o.done) begin
+        lsq_sync_req_o.valid = 1'b1;
+        lsq_sync_req = lsq_sync_req_from_packet(load_packet, load_data(load_packet, mem_rresp));
+      end
+    end else if (exec_packet_i.valid && exec_packet_i.ack) begin
+      case (exec_packet.instr.ls_type)
+        LS_STORE: begin
+          lsq_sync_req_o.valid = 1'b1;
+          lsq_sync_req = lsq_sync_req_from_packet(exec_packet, store_data(exec_packet));
+        end
         LS_LOAD: begin
-          if (!LSQ_FORWARD_ENABLE || !lsq_fwd_resp_i.valid)
-            rreq_o = rreq_from_packet(exec_packet_i);
-          else
-            lsq_sync_req_o = lsq_sync_req_from_packet(
-              exec_packet_i, load_data(exec_packet_i, lsq_fwd_resp_i.data)
-            );
+          if (!LSQ_FORWARD_ENABLE || !lsq_fwd_o.done) begin
+            mem_read_o.valid = 1'b1;
+            mem_rreq = rreq_from_packet(exec_packet);
+          end else begin
+            lsq_sync_req_o.valid = 1'b1;
+            lsq_sync_req =
+                lsq_sync_req_from_packet(exec_packet, load_data(exec_packet, lsq_fwd_resp));
+          end
         end
         default: begin
         end
@@ -80,14 +95,18 @@ module lsu
   end
 
   always_comb begin : forward_req_driver
-    lsq_fwd_req_o = '0;
-    if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked)
-      lsq_fwd_req_o = lsq_fwd_req_from_packet(load_packet);
-    else if (LSQ_FORWARD_ENABLE &&
-           !completion_valid &&
-           valid_i &&
-           exec_packet_i.instr.ls_type == LS_LOAD)
-      lsq_fwd_req_o = lsq_fwd_req_from_packet(exec_packet_i);
+    lsq_fwd_o.valid = 1'b0;
+    lsq_fwd_req = '0;
+    if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked) begin
+      lsq_fwd_o.valid = 1'b1;
+      lsq_fwd_req = lsq_fwd_req_from_packet(load_packet);
+    end else if (LSQ_FORWARD_ENABLE &&
+                 !completion_packet_o.valid &&
+                 exec_packet_i.valid &&
+                 exec_packet.instr.ls_type == LS_LOAD) begin
+      lsq_fwd_o.valid = 1'b1;
+      lsq_fwd_req = lsq_fwd_req_from_packet(exec_packet);
+    end
   end
 
   always_ff @(posedge clk_i) begin : lsu_driver
@@ -95,45 +114,40 @@ module lsu
       load_pending <= 1'b0;
       load_mem_acked <= 1'b0;
       load_packet <= '0;
-      completion_valid <= 1'b0;
-      completion_packet_reg <= '0;
+      completion_packet_o.valid <= 1'b0;
+      completion_packet <= '0;
     end else begin
-      if (completion_valid && completion_packet_ack_i) completion_valid <= 1'b0;
+      if (completion_packet_o.valid && completion_packet_o.ack) completion_packet_o.valid <= 1'b0;
 
-      if (load_pending && rresp_i.done) begin
+      if (load_pending && mem_read_o.done) begin
         load_pending <= 1'b0;
         load_mem_acked <= 1'b0;
-        completion_valid <= 1'b1;
-        completion_packet_reg <= completion_packet_load(
-            load_packet, load_data(load_packet, rresp_i.data)
-        );
-      end else if (LSQ_FORWARD_ENABLE &&
-                 load_pending &&
-                 !load_mem_acked &&
-                 lsq_fwd_resp_i.valid) begin
+        completion_packet_o.valid <= 1'b1;
+        completion_packet <= completion_packet_load(load_packet, load_data(load_packet, mem_rresp));
+      end else if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked && lsq_fwd_o.done) begin
         load_pending <= 1'b0;
-        completion_valid <= 1'b1;
-        completion_packet_reg <= completion_packet_load(
-            load_packet, load_data(load_packet, lsq_fwd_resp_i.data)
+        completion_packet_o.valid <= 1'b1;
+        completion_packet <= completion_packet_load(
+            load_packet, load_data(load_packet, lsq_fwd_resp)
         );
-      end else if (load_pending && rresp_i.ack) begin
+      end else if (load_pending && mem_read_o.accept) begin
         load_mem_acked <= 1'b1;
-      end else if (valid_i && ack_o) begin
-        case (exec_packet_i.instr.ls_type)
+      end else if (exec_packet_i.valid && exec_packet_i.ack) begin
+        case (exec_packet.instr.ls_type)
           LS_STORE: begin
-            completion_valid <= 1'b1;
-            completion_packet_reg <= completion_packet_store(exec_packet_i);
+            completion_packet_o.valid <= 1'b1;
+            completion_packet <= completion_packet_store(exec_packet);
           end
           LS_LOAD: begin
-            if (LSQ_FORWARD_ENABLE && lsq_fwd_resp_i.valid) begin
-              completion_valid <= 1'b1;
-              completion_packet_reg <= completion_packet_load(
-                  exec_packet_i, load_data(exec_packet_i, lsq_fwd_resp_i.data)
+            if (LSQ_FORWARD_ENABLE && lsq_fwd_o.done) begin
+              completion_packet_o.valid <= 1'b1;
+              completion_packet <= completion_packet_load(
+                  exec_packet, load_data(exec_packet, lsq_fwd_resp)
               );
             end else begin
               load_pending <= 1'b1;
-              load_mem_acked <= rresp_i.ack;
-              load_packet <= exec_packet_i;
+              load_mem_acked <= mem_read_o.accept;
+              load_packet <= exec_packet;
             end
           end
           default: begin
@@ -144,9 +158,7 @@ module lsu
   end
 
   function automatic mem_adapter_rreq_t rreq_from_packet(input lsu_exec_packet_t packet);
-    return
-    '{valid: 1'b1, size: packet.instr.size, addr: packet.src_data.data1 + packet.src_data.imm}
-    ;
+    return '{size: packet.instr.size, addr: packet.src_data.data1 + packet.src_data.imm};
   endfunction
 
   function automatic lsq_fwd_req_t lsq_fwd_req_from_packet(input lsu_exec_packet_t packet);
@@ -163,7 +175,6 @@ module lsu
                                                              input common::word_t data);
     return
     '{
-        valid: 1'b1,
         entry_idx: packet.lsq_idx,
         addr: packet.src_data.data1 + packet.src_data.imm,
         strobe: store_strobe(packet),
@@ -236,18 +247,18 @@ module lsu
     core_log_pkg::file_log("lsu", $sformatf(
                            "rst_i=%0b valid_i=%0b ack_o=%0b load_pending=%0b ready_o=%0b cp_ack=%0b rob=%0d lsq=%0d rvalid=%0b rdone=%0b rdata=%016h completion_rob=%0d completion_data=%016h\n",
                            rst_i,
-                           valid_i,
-                           ack_o,
+                           exec_packet_i.valid,
+                           exec_packet_i.ack,
                            load_pending,
-                           ready_o,
-                           completion_packet_ack_i,
-                           exec_packet_i.reorder_buffer_idx,
-                           exec_packet_i.lsq_idx,
-                           rreq_o.valid,
-                           rresp_i.done,
-                           rresp_i.data,
-                           completion_packet_o.reorder_buffer_idx,
-                           completion_packet_o.dst_data
+                           completion_packet_o.valid,
+                           completion_packet_o.ack,
+                           exec_packet.reorder_buffer_idx,
+                           exec_packet.lsq_idx,
+                           mem_read_o.valid,
+                           mem_read_o.done,
+                           mem_rresp,
+                           completion_packet.reorder_buffer_idx,
+                           completion_packet.dst_data
                            ));
   end
 

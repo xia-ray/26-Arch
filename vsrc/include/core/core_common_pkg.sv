@@ -52,7 +52,6 @@ package core_common_pkg;
 
   /* Branch Instruction */
   typedef enum u3 {
-    BR_NONE,
     BR_JUMP,
     BR_BEQ,
     BR_BNE,
@@ -115,7 +114,12 @@ package core_common_pkg;
     common::addr_t pc;
   } decode_packet_t;
 
+  /* Branch Request */
+  typedef struct packed {
+    logic take_branch;
+    common::addr_t addr;
+  } br_packet_t;
+
 endpackage
-;
 
 `endif

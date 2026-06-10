@@ -6,6 +6,9 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/bi_com.sv"
+`include "src/sig_com.sv"
+`include "src/uni_com.sv"
 
 `include "src/backend/reg_alias_table.sv"
 `include "src/backend/reorder_buffer.sv"
@@ -54,201 +57,222 @@ module backend
 
   logic dispatch_valid;
   logic dispatch_ready;
-  logic rat_full, rob_full, issue_queue_full, completion_buffer_full, lsq_full;
+  core_common_pkg::decode_packet_t decode_packet;
+  core_backend_pkg::rat_dispatch_resp_t rat_dispatch_resp;
   core_backend_pkg::preg_path_t dispatch_preg_path;
-  issue_packet_t issue_packet;
-  core_backend_pkg::preg_status_t preg_status;
-  core_backend_pkg::preg_wreq_t preg_wreq;
-  core_backend_pkg::preg_freq_t preg_freq;
   core_backend_pkg::preg_dst_t dispatch_stale_preg_dst;
   core_backend_pkg::reorder_buffer_idx_t nxt_rob_idx;
-  core_backend_pkg::reorder_buffer_idx_t reorder_buffer_head;
+  core_backend_pkg::lsq_idx_t nxt_lsq_idx;
+  issue_packet_t issue_packet;
+  core_backend_pkg::rob_regist_req_t rob_regist_req;
+  core_backend_pkg::lsq_regist_req_t lsq_regist_req;
+  common::word_t dbus_resp_data;
+  core_backend_pkg::rob_head_req_t rob_head_req;
+  core_backend_pkg::rob_head_resp_t rob_head_resp;
   core_backend_pkg::reorder_buffer_entry_t rob_head;
-  logic rob_head_valid, rob_head_ack;
-  core_backend_pkg::lsq_idx_t   nxt_lsq_idx;
-  core_backend_pkg::lsq_idx_t   lsq_head_idx;
-  core_backend_pkg::lsq_entry_t lsq_head;
-  logic lsq_head_valid, lsq_head_ack;
+  logic rob_head_ack;
   core_backend_pkg::creg_wreq_t creg_wreq;
-  issue_packet_t selected_issue_packet;
-  fu_lane_t selected_issue_packet_lane;
-  logic selected_issue_packet_valid, selected_issue_packet_ack;
 
-  preg_rreq_t preg_rreq;
-  preg_rresp_t preg_rresp;
+  bi_com #(
+      .ReqT (common::dbus_req_t),
+      .RespT(common::word_t)
+  ) dbus_com ();
+  bi_com #(
+      .ReqT (core_common_pkg::creg_path_t),
+      .RespT(core_backend_pkg::rat_dispatch_resp_t)
+  ) rat_dispatch_com ();
+  uni_com #(.DataT(core_backend_pkg::preg_dst_t)) rat_free_com ();
+  uni_com #(.DataT(core_backend_pkg::rob_regist_req_t)) rob_regist_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::rob_head_req_t),
+      .RespT(core_backend_pkg::rob_head_resp_t)
+  ) rob_head_com ();
+  uni_com #(.DataT(core_backend_pkg::completion_packet_t)) rob_complete_com ();
+  sig_com #(.DataT(core_backend_pkg::reorder_buffer_idx_t)) nxt_rob_idx_com ();
+  sig_com #(.DataT(core_backend_pkg::reorder_buffer_idx_t)) reorder_buffer_head_com ();
+  uni_com #(.DataT(core_backend_pkg::lsq_regist_req_t)) lsq_regist_com ();
+  sig_com #(.DataT(core_backend_pkg::lsq_idx_t)) nxt_lsq_idx_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::lsq_head_req_t),
+      .RespT(core_backend_pkg::lsq_entry_t)
+  ) lsq_head_com ();
+  uni_com #(.DataT(core_backend_pkg::reorder_buffer_idx_t)) lsq_free_com ();
+  sig_com #(.DataT(core_backend_pkg::preg_status_t)) preg_status_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::preg_rreq_t),
+      .RespT(core_backend_pkg::preg_rresp_t)
+  ) preg_read_com ();
+  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_wb_com ();
+  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_issue_com ();
+  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_file_com ();
+  uni_com #(.DataT(core_backend_pkg::preg_freq_t)) preg_free_com ();
+  uni_com #(.DataT(issue_packet_t)) issue_regist_com ();
+  uni_com #(.DataT(core_backend_pkg::issue_select_packet_t)) issue_select_com ();
+  sig_com #(.DataT(logic)) completion_buffer_full_com ();
+  uni_com #(.DataT(core_backend_pkg::creg_wreq_t)) creg_wreq_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::mem_adapter_wreq_t),
+      .RespT(core_backend_pkg::mem_adapter_wresp_t)
+  ) mem_write_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::mem_adapter_rreq_t),
+      .RespT(core_backend_pkg::mem_adapter_rresp_t)
+  ) mem_read_com[LSU_CNT] ();
+  uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) lsu_lsq_sync_com[LSU_CNT] ();
+  bi_com #(
+      .ReqT (core_backend_pkg::lsq_fwd_req_t),
+      .RespT(core_backend_pkg::lsq_fwd_resp_t)
+  ) lsu_lsq_fwd_com[LSU_CNT] ();
+  sig_com #(.DataT(logic)) alu_available_com[ALU_CNT] ();
+  sig_com #(.DataT(logic)) mul_available_com[MUL_CNT] ();
+  sig_com #(.DataT(logic)) div_available_com[DIV_CNT] ();
+  sig_com #(.DataT(logic)) lsu_available_com[LSU_CNT] ();
+  uni_com #(.DataT(alu_exec_packet_t)) alu_exec_com[ALU_CNT] ();
+  uni_com #(.DataT(alu_exec_packet_t)) alu_buffered_exec_com[ALU_CNT] ();
+  uni_com #(.DataT(mul_exec_packet_t)) mul_exec_com[MUL_CNT] ();
+  uni_com #(.DataT(mul_exec_packet_t)) mul_buffered_exec_com[MUL_CNT] ();
+  uni_com #(.DataT(div_exec_packet_t)) div_exec_com[DIV_CNT] ();
+  uni_com #(.DataT(div_exec_packet_t)) div_buffered_exec_com[DIV_CNT] ();
+  uni_com #(.DataT(lsu_exec_packet_t)) lsu_exec_com[LSU_CNT] ();
+  uni_com #(.DataT(lsu_exec_packet_t)) lsu_buffered_exec_com[LSU_CNT] ();
+  uni_com #(.DataT(completion_packet_t)) alu_completion_com[ALU_CNT] ();
+  uni_com #(.DataT(completion_packet_t)) mul_completion_com[MUL_CNT] ();
+  uni_com #(.DataT(completion_packet_t)) div_completion_com[DIV_CNT] ();
+  uni_com #(.DataT(completion_packet_t)) lsu_completion_com[LSU_CNT] ();
+  uni_com #(.DataT(completion_packet_t)) completion_buffer_head_com ();
 
-  logic alu_exec_valid[ALU_CNT - 1 : 0];
-  alu_exec_packet_t alu_exec_packet[ALU_CNT - 1 : 0];
-  logic alu_exec_buffer_ack[ALU_CNT - 1 : 0];
-  logic alu_buffered_exec_valid[ALU_CNT - 1 : 0];
-  alu_exec_packet_t alu_buffered_exec_packet[ALU_CNT - 1 : 0];
-  logic mul_exec_valid[MUL_CNT - 1 : 0];
-  mul_exec_packet_t mul_exec_packet[MUL_CNT - 1 : 0];
-  logic mul_exec_buffer_ack[MUL_CNT - 1 : 0];
-  logic mul_buffered_exec_valid[MUL_CNT - 1 : 0];
-  mul_exec_packet_t mul_buffered_exec_packet[MUL_CNT - 1 : 0];
-  logic div_exec_valid[DIV_CNT - 1 : 0];
-  div_exec_packet_t div_exec_packet[DIV_CNT - 1 : 0];
-  logic div_exec_buffer_ack[DIV_CNT - 1 : 0];
-  logic div_buffered_exec_valid[DIV_CNT - 1 : 0];
-  div_exec_packet_t div_buffered_exec_packet[DIV_CNT - 1 : 0];
-  logic lsu_exec_valid[LSU_CNT - 1 : 0];
-  lsu_exec_packet_t lsu_exec_packet[LSU_CNT - 1 : 0];
-  logic lsu_exec_buffer_ack[LSU_CNT - 1 : 0];
-  logic lsu_buffered_exec_valid[LSU_CNT - 1 : 0];
-  lsu_exec_packet_t lsu_buffered_exec_packet[LSU_CNT - 1 : 0];
-
-  completion_packet_t alu_completion_packet[ALU_CNT - 1 : 0];
-  logic alu_completion_valid[ALU_CNT - 1 : 0];
-  logic alu_completion_ack[ALU_CNT - 1 : 0];
-  completion_packet_t mul_completion_packet[MUL_CNT - 1 : 0];
-  logic mul_completion_valid[MUL_CNT - 1 : 0];
-  logic mul_completion_ack[MUL_CNT - 1 : 0];
-  completion_packet_t div_completion_packet[DIV_CNT - 1 : 0];
-  logic div_completion_valid[DIV_CNT - 1 : 0];
-  logic div_completion_ack[DIV_CNT - 1 : 0];
-  completion_packet_t lsu_completion_packet[LSU_CNT - 1 : 0];
-  logic lsu_completion_valid[LSU_CNT - 1 : 0];
-  logic lsu_completion_ack[LSU_CNT - 1 : 0];
-  logic alu_exec_ack[ALU_CNT - 1 : 0];
-  logic mul_exec_ack[MUL_CNT - 1 : 0];
-  logic div_exec_ack[DIV_CNT - 1 : 0];
-  logic lsu_exec_ack[LSU_CNT - 1 : 0];
-  core_backend_pkg::lsq_sync_req_t lsu_lsq_sync_req[LSU_CNT - 1 : 0];
-  core_backend_pkg::lsq_fwd_req_t lsu_lsq_fwd_req[LSU_CNT - 1 : 0];
-  core_backend_pkg::lsq_fwd_resp_t lsu_lsq_fwd_resp[LSU_CNT - 1 : 0];
-  core_backend_pkg::mem_adapter_rreq_t mem_rreq[LSU_CNT - 1 : 0];
-  core_backend_pkg::mem_adapter_rresp_t mem_rresp[LSU_CNT - 1 : 0];
-  core_backend_pkg::mem_adapter_wreq_t mem_wreq;
-  core_backend_pkg::mem_adapter_wresp_t mem_wresp;
-
-  completion_packet_t completion_buffer_head;
-  logic completion_buffer_head_valid;
-  logic completion_buffer_head_ack;
-  completion_packet_t rob_completion_packet;
-  logic rob_complete_valid;
   logic unused_backend_signals;
 
-  assign dispatch_ready = !(rat_full || rob_full || issue_queue_full ||
-  (nxt_decode_packet_i.generic_instr.instr_type == core_common_pkg::INSTR_LS &&
-    lsq_full));
+  for (genvar i = 0; i < ALU_CNT; i++) begin : gen_alu_available
+    assign alu_available_com[i].data = alu_exec_com[i].ack;
+  end
+  for (genvar i = 0; i < MUL_CNT; i++) begin : gen_mul_available
+    assign mul_available_com[i].data = mul_exec_com[i].ack;
+  end
+  for (genvar i = 0; i < DIV_CNT; i++) begin : gen_div_available
+    assign div_available_com[i].data = div_exec_com[i].ack;
+  end
+  for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsu_available
+    assign lsu_available_com[i].data = lsu_exec_com[i].ack;
+  end
+
+  assign decode_packet = core_common_pkg::decode_packet_t'(nxt_decode_packet_i);
+  assign rat_dispatch_resp = core_backend_pkg::rat_dispatch_resp_t'(rat_dispatch_com.resp_data);
+  assign dispatch_preg_path = rat_dispatch_resp.preg_path;
+  assign dispatch_stale_preg_dst = rat_dispatch_resp.stale_preg_dst;
+  assign nxt_rob_idx = core_backend_pkg::reorder_buffer_idx_t'(nxt_rob_idx_com.data);
+  assign nxt_lsq_idx = core_backend_pkg::lsq_idx_t'(nxt_lsq_idx_com.data);
+  assign dispatch_ready = rat_dispatch_com.accept && rob_regist_com.ack && issue_regist_com.ack &&
+      (decode_packet.generic_instr.instr_type != core_common_pkg::INSTR_LS || lsq_regist_com.ack);
   assign nxt_decode_packet_ack_o = dispatch_ready;
-  assign busy_o = !dispatch_ready || completion_buffer_full;
-  assign dispatch_valid = nxt_decode_packet_valid_i && nxt_decode_packet_ack_o;
+  assign busy_o = !dispatch_ready || completion_buffer_full_com.data;
+  assign dispatch_valid = nxt_decode_packet_valid_i && dispatch_ready;
+  assign dbus_req_o = common::dbus_req_t'(dbus_com.req_data);
+  assign dbus_com.accept = dbus_resp_i.addr_ok;
+  assign dbus_com.done = dbus_resp_i.data_ok;
+  assign dbus_resp_data = common::word_t'(dbus_resp_i.data);
+  assign dbus_com.resp_data = dbus_resp_data;
+  assign rob_head_req = core_backend_pkg::rob_head_req_t'(rob_head_com.req_data);
+  assign rob_head_resp = core_backend_pkg::rob_head_resp_t'(rob_head_com.resp_data);
+  assign rob_head = rob_head_resp.entry;
+  assign rob_head_ack = rob_head_com.valid && rob_head_com.accept && rob_head_req.consume;
+  assign creg_wreq = core_backend_pkg::creg_wreq_t'(creg_wreq_com.data);
+  assign rat_dispatch_com.valid = dispatch_valid;
+  assign rat_dispatch_com.req_data = decode_packet.reg_path;
   assign issue_packet = '{
           reg_path: dispatch_preg_path,
           rs1_ready: 1'b0,
           rs2_ready: 1'b0,
-          instr: nxt_decode_packet_i.generic_instr,
+          instr: decode_packet.generic_instr,
           reorder_buffer_idx: nxt_rob_idx,
           lsq_idx: nxt_lsq_idx
       };
-  assign preg_freq = '{
-          en: rob_head_ack && rob_head.stale_preg_dst.wen,
-          addr: rob_head.stale_preg_dst.rd
+  assign rob_regist_req = '{
+          instr_word: decode_packet.instr_word,
+          pc: decode_packet.pc,
+          creg_dst: decode_packet.reg_path.dst,
+          preg_dst: dispatch_preg_path.dst,
+          stale_preg_dst: dispatch_stale_preg_dst,
+          is_ls: decode_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS
       };
-  assign unused_backend_signals = &{1'b0, lsq_head_idx, 1'b0};
+  assign rob_regist_com.valid = dispatch_valid;
+  assign rob_regist_com.data = rob_regist_req;
+  assign lsq_regist_req = '{
+          instr: decode_packet.generic_instr.instr.ls_instr,
+          rob_idx: nxt_rob_idx
+      };
+  assign lsq_regist_com.valid = dispatch_valid &&
+      decode_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS;
+  assign lsq_regist_com.data = lsq_regist_req;
+  assign issue_regist_com.valid = dispatch_valid;
+  assign issue_regist_com.data = issue_packet;
+  assign preg_wreq_issue_com.valid = preg_wreq_wb_com.valid;
+  assign preg_wreq_issue_com.data = preg_wreq_wb_com.data;
+  assign preg_wreq_file_com.valid = preg_wreq_wb_com.valid;
+  assign preg_wreq_file_com.data = preg_wreq_wb_com.data;
+  assign preg_wreq_wb_com.ack = preg_wreq_issue_com.ack & preg_wreq_file_com.ack;
+  assign unused_backend_signals = &{1'b0, rat_dispatch_com.done, dbus_com.valid, 1'b0};
 
   reg_alias_table reg_alias_table_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .regist_i(dispatch_valid),
-      .free_i(rob_head_ack),
-      .full_o(rat_full),
-      .regist_creg_path_i(nxt_decode_packet_i.reg_path),
-      .regist_preg_path_o(dispatch_preg_path),
-      .regist_stale_preg_dst_o(dispatch_stale_preg_dst),
-      .free_preg_dst_i(rob_head.stale_preg_dst)
+      .dispatch_i(rat_dispatch_com),
+      .free_preg_dst_i(rat_free_com)
   );
 
   reorder_buffer reorder_buffer_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .regist_i(dispatch_valid),
-      .instr_word_i(nxt_decode_packet_i.instr_word),
-      .pc_i(nxt_decode_packet_i.pc),
-      .creg_dst_i(nxt_decode_packet_i.reg_path.dst),
-      .preg_dst_i(dispatch_preg_path.dst),
-      .stale_preg_dst_i(dispatch_stale_preg_dst),
-      .is_ls_i(nxt_decode_packet_i.generic_instr.instr_type == core_common_pkg::INSTR_LS),
-      .nxt_rob_idx_o(nxt_rob_idx),
-      .reorder_buffer_head_o(reorder_buffer_head),
-      .head_valid_o(rob_head_valid),
-      .head_o(rob_head),
-      .head_ack_i(rob_head_ack),
-      .full_o(rob_full),
-      .complete_i(rob_complete_valid),
-      .completion_packet_i(rob_completion_packet)
+      .regist_i(rob_regist_com),
+      .head_i(rob_head_com),
+      .complete_i(rob_complete_com),
+      .nxt_rob_idx_o(nxt_rob_idx_com),
+      .reorder_buffer_head_o(reorder_buffer_head_com)
   );
 
   load_store_queue load_store_queue_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .regist_i(dispatch_valid &&
-    nxt_decode_packet_i.generic_instr.instr_type == core_common_pkg::INSTR_LS),
-      .instr_i(nxt_decode_packet_i.generic_instr.instr.ls_instr),
-      .rob_idx_i(nxt_rob_idx),
-      .nxt_lsq_idx_o(nxt_lsq_idx),
-      .full_o(lsq_full),
-      .head_idx_o(lsq_head_idx),
-      .head_valid_o(lsq_head_valid),
-      .head_o(lsq_head),
-      .free_head_i(lsq_head_ack),
-      .sync_req_i(lsu_lsq_sync_req),
-      .fwd_req_i(lsu_lsq_fwd_req),
-      .fwd_resp_o(lsu_lsq_fwd_resp)
+      .regist_i(lsq_regist_com),
+      .nxt_lsq_idx_o(nxt_lsq_idx_com),
+      .head_i(lsq_head_com),
+      .free_i(lsq_free_com),
+      .sync_req_i(lsu_lsq_sync_com),
+      .fwd_i(lsu_lsq_fwd_com)
   );
 
   issue_queue issue_queue_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .preg_status_i(preg_status),
-      .preg_wreq_i(preg_wreq),
-      .reorder_buffer_head_i(reorder_buffer_head),
-      .full_o(issue_queue_full),
-      .regist_i(dispatch_valid),
-      .new_packet_i(issue_packet),
-      .issue_packet_ack_i(selected_issue_packet_ack),
-      .issue_packet_o(selected_issue_packet),
-      .issue_packet_lane_o(selected_issue_packet_lane),
-      .issue_packet_valid_o(selected_issue_packet_valid),
-      .alu_available_i(alu_exec_buffer_ack),
-      .mul_available_i(mul_exec_buffer_ack),
-      .div_available_i(div_exec_buffer_ack),
-      .lsu_available_i(lsu_exec_buffer_ack)
+      .preg_status_i(preg_status_com),
+      .preg_wreq_i(preg_wreq_issue_com),
+      .reorder_buffer_head_i(reorder_buffer_head_com),
+      .regist_i(issue_regist_com),
+      .issue_packet_o(issue_select_com),
+      .alu_available_i(alu_available_com),
+      .mul_available_i(mul_available_com),
+      .div_available_i(div_available_com),
+      .lsu_available_i(lsu_available_com)
   );
 
   reg_read reg_read_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .issue_packet_i(selected_issue_packet),
-      .issue_packet_lane_i(selected_issue_packet_lane),
-      .issue_packet_valid_i(selected_issue_packet_valid),
-      .issue_packet_ack_o(selected_issue_packet_ack),
-      .alu_exec_valid_o(alu_exec_valid),
-      .alu_exec_packet_o(alu_exec_packet),
-      .alu_exec_ack_i(alu_exec_buffer_ack),
-      .mul_exec_valid_o(mul_exec_valid),
-      .mul_exec_packet_o(mul_exec_packet),
-      .mul_exec_ack_i(mul_exec_buffer_ack),
-      .div_exec_valid_o(div_exec_valid),
-      .div_exec_packet_o(div_exec_packet),
-      .div_exec_ack_i(div_exec_buffer_ack),
-      .lsu_exec_valid_o(lsu_exec_valid),
-      .lsu_exec_packet_o(lsu_exec_packet),
-      .lsu_exec_ack_i(lsu_exec_buffer_ack),
-      .rreq_o(preg_rreq),
-      .rresp_i(preg_rresp)
+      .issue_packet_i(issue_select_com),
+      .alu_exec_o(alu_exec_com),
+      .mul_exec_o(mul_exec_com),
+      .div_exec_o(div_exec_com),
+      .lsu_exec_o(lsu_exec_com),
+      .preg_read_o(preg_read_com)
   );
 
   preg_file preg_file_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .status_o(preg_status),
-      .rreq_i(preg_rreq),
-      .rresp_o(preg_rresp),
-      .wreq_i(preg_wreq),
-      .freq_i(preg_freq)
+      .status_o(preg_status_com),
+      .read_i(preg_read_com),
+      .write_i(preg_wreq_file_com),
+      .free_i(preg_free_com)
   );
 
   for (genvar i = 0; i < ALU_CNT; i++) begin : gen_alu_path
@@ -257,23 +281,15 @@ module backend
     ) alu_exec_buffer_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .packet_in_i(alu_exec_packet[i]),
-        .valid_i(alu_exec_valid[i]),
-        .ack_in_o(alu_exec_buffer_ack[i]),
-        .packet_out_o(alu_buffered_exec_packet[i]),
-        .ready_o(alu_buffered_exec_valid[i]),
-        .ack_i(alu_exec_ack[i])
+        .packet_in_i(alu_exec_com[i]),
+        .packet_out_o(alu_buffered_exec_com[i])
     );
 
     alu alu_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .valid_i(alu_buffered_exec_valid[i]),
-        .ack_o(alu_exec_ack[i]),
-        .exec_packet_i(alu_buffered_exec_packet[i]),
-        .completion_packet_ack_i(alu_completion_ack[i]),
-        .ready_o(alu_completion_valid[i]),
-        .completion_packet_o(alu_completion_packet[i])
+        .exec_packet_i(alu_buffered_exec_com[i]),
+        .completion_packet_o(alu_completion_com[i])
     );
   end
 
@@ -283,23 +299,15 @@ module backend
     ) mul_exec_buffer_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .packet_in_i(mul_exec_packet[i]),
-        .valid_i(mul_exec_valid[i]),
-        .ack_in_o(mul_exec_buffer_ack[i]),
-        .packet_out_o(mul_buffered_exec_packet[i]),
-        .ready_o(mul_buffered_exec_valid[i]),
-        .ack_i(mul_exec_ack[i])
+        .packet_in_i(mul_exec_com[i]),
+        .packet_out_o(mul_buffered_exec_com[i])
     );
 
     mul mul_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .valid_i(mul_buffered_exec_valid[i]),
-        .ack_o(mul_exec_ack[i]),
-        .exec_packet_i(mul_buffered_exec_packet[i]),
-        .completion_packet_ack_i(mul_completion_ack[i]),
-        .ready_o(mul_completion_valid[i]),
-        .completion_packet_o(mul_completion_packet[i])
+        .exec_packet_i(mul_buffered_exec_com[i]),
+        .completion_packet_o(mul_completion_com[i])
     );
   end
 
@@ -309,23 +317,15 @@ module backend
     ) div_exec_buffer_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .packet_in_i(div_exec_packet[i]),
-        .valid_i(div_exec_valid[i]),
-        .ack_in_o(div_exec_buffer_ack[i]),
-        .packet_out_o(div_buffered_exec_packet[i]),
-        .ready_o(div_buffered_exec_valid[i]),
-        .ack_i(div_exec_ack[i])
+        .packet_in_i(div_exec_com[i]),
+        .packet_out_o(div_buffered_exec_com[i])
     );
 
     div div_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .valid_i(div_buffered_exec_valid[i]),
-        .ack_o(div_exec_ack[i]),
-        .exec_packet_i(div_buffered_exec_packet[i]),
-        .completion_packet_ack_i(div_completion_ack[i]),
-        .ready_o(div_completion_valid[i]),
-        .completion_packet_o(div_completion_packet[i])
+        .exec_packet_i(div_buffered_exec_com[i]),
+        .completion_packet_o(div_completion_com[i])
     );
   end
 
@@ -335,91 +335,63 @@ module backend
     ) lsu_exec_buffer_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .packet_in_i(lsu_exec_packet[i]),
-        .valid_i(lsu_exec_valid[i]),
-        .ack_in_o(lsu_exec_buffer_ack[i]),
-        .packet_out_o(lsu_buffered_exec_packet[i]),
-        .ready_o(lsu_buffered_exec_valid[i]),
-        .ack_i(lsu_exec_ack[i])
+        .packet_in_i(lsu_exec_com[i]),
+        .packet_out_o(lsu_buffered_exec_com[i])
     );
 
     lsu lsu_i (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .valid_i(lsu_buffered_exec_valid[i]),
-        .exec_packet_i(lsu_buffered_exec_packet[i]),
-        .ack_o(lsu_exec_ack[i]),
-        .lsq_sync_req_o(lsu_lsq_sync_req[i]),
-        .lsq_fwd_req_o(lsu_lsq_fwd_req[i]),
-        .lsq_fwd_resp_i(lsu_lsq_fwd_resp[i]),
-        .rreq_o(mem_rreq[i]),
-        .rresp_i(mem_rresp[i]),
-        .completion_packet_ack_i(lsu_completion_ack[i]),
-        .ready_o(lsu_completion_valid[i]),
-        .completion_packet_o(lsu_completion_packet[i])
+        .exec_packet_i(lsu_buffered_exec_com[i]),
+        .lsq_sync_req_o(lsu_lsq_sync_com[i]),
+        .lsq_fwd_o(lsu_lsq_fwd_com[i]),
+        .mem_read_o(mem_read_com[i]),
+        .completion_packet_o(lsu_completion_com[i])
     );
   end
 
   completion_buffer completion_buffer_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .full_o(completion_buffer_full),
-      .alu_completion_packets_i(alu_completion_packet),
-      .alu_completion_valid_i(alu_completion_valid),
-      .alu_completion_ack_o(alu_completion_ack),
-      .mul_completion_packets_i(mul_completion_packet),
-      .mul_completion_valid_i(mul_completion_valid),
-      .mul_completion_ack_o(mul_completion_ack),
-      .div_completion_packets_i(div_completion_packet),
-      .div_completion_valid_i(div_completion_valid),
-      .div_completion_ack_o(div_completion_ack),
-      .lsu_completion_packets_i(lsu_completion_packet),
-      .lsu_completion_valid_i(lsu_completion_valid),
-      .lsu_completion_ack_o(lsu_completion_ack),
-      .head_o(completion_buffer_head),
-      .head_valid_o(completion_buffer_head_valid),
-      .head_ack_i(completion_buffer_head_ack)
+      .full_o(completion_buffer_full_com),
+      .alu_completion_i(alu_completion_com),
+      .mul_completion_i(mul_completion_com),
+      .div_completion_i(div_completion_com),
+      .lsu_completion_i(lsu_completion_com),
+      .head_o(completion_buffer_head_com)
   );
 
   write_back write_back_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .completion_packet_valid_i(completion_buffer_head_valid),
-      .completion_packet_i(completion_buffer_head),
-      .completion_packet_ack_o(completion_buffer_head_ack),
-      .rob_complete_valid_o(rob_complete_valid),
-      .rob_completion_packet_o(rob_completion_packet),
-      .preg_wreq_o(preg_wreq)
+      .completion_packet_i(completion_buffer_head_com),
+      .rob_complete_o(rob_complete_com),
+      .preg_wreq_o(preg_wreq_wb_com)
   );
 
   commit commit_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .rob_head_valid_i(rob_head_valid),
-      .rob_head_i(rob_head),
-      .rob_head_ack_o(rob_head_ack),
-      .lsq_head_valid_i(lsq_head_valid),
-      .lsq_head_i(lsq_head),
-      .lsq_head_ack_o(lsq_head_ack),
-      .creg_wreq_o(creg_wreq),
-      .mem_wreq_o(mem_wreq),
-      .mem_wresp_i(mem_wresp)
+      .rob_head_o(rob_head_com),
+      .lsq_head_o(lsq_head_com),
+      .lsq_free_o(lsq_free_com),
+      .creg_wreq_o(creg_wreq_com),
+      .preg_free_o(preg_free_com),
+      .rat_free_o(rat_free_com),
+      .mem_write_o(mem_write_com)
   );
 
   creg_file creg_file_i (
       .clk_i (clk_i),
-      .wreq_i(creg_wreq)
+      .wreq_i(creg_wreq_com)
   );
 
   mem_adapter mem_adapter_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .dbus_resp_i(dbus_resp_i),
-      .dbus_req_o(dbus_req_o),
-      .rreq_i(mem_rreq),
-      .rresp_o(mem_rresp),
-      .wreq_i(mem_wreq),
-      .wresp_o(mem_wresp)
+      .clk_i  (clk_i),
+      .rst_i  (rst_i),
+      .dbus_o (dbus_com),
+      .read_i (mem_read_com),
+      .write_i(mem_write_com)
   );
 
 endmodule

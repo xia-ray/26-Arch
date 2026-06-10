@@ -4,6 +4,9 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_conf_pkg.sv"
+`include "src/bi_com.sv"
+`include "src/sig_com.sv"
+`include "src/uni_com.sv"
 
 module load_store_queue
   import core_common_pkg::ls_instr_t;
@@ -17,35 +20,53 @@ module load_store_queue
   import core_backend_pkg::lsq_sync_req_t;
   import core_backend_pkg::lsq_fwd_req_t;
   import core_backend_pkg::lsq_fwd_resp_t;
+  import core_backend_pkg::lsq_head_req_t;
+  import core_backend_pkg::lsq_regist_req_t;
 (
     input logic clk_i,
     input logic rst_i,
-    // register
-    input logic regist_i,
-    input ls_instr_t instr_i,
-    input core_backend_pkg::reorder_buffer_idx_t rob_idx_i,
-    output lsq_idx_t nxt_lsq_idx_o,
-    // status
-    output logic full_o,
-    output lsq_idx_t head_idx_o,
-    // retire
-    output logic head_valid_o,
-    output lsq_entry_t head_o,
-    input logic free_head_i,
-    // from load store unit
-    input lsq_sync_req_t sync_req_i[LSU_CNT - 1 : 0],
-    input lsq_fwd_req_t fwd_req_i[LSU_CNT - 1 : 0],
-    output lsq_fwd_resp_t fwd_resp_o[LSU_CNT - 1 : 0]
+    uni_com.dst regist_i,
+    sig_com.src nxt_lsq_idx_o,
+    bi_com.resp head_i,
+    uni_com.dst free_i,
+    uni_com.dst sync_req_i[LSU_CNT - 1 : 0],
+    bi_com.resp fwd_i[LSU_CNT - 1 : 0]
 );
 
   lsq_entry_t entries[LSQ_SIZE - 1 : 0];
   logic [LSQ_LOG_SIZE : 0] st, ed;
+  lsq_regist_req_t regist_req;
+  lsq_head_req_t head_req;
+  lsq_sync_req_t sync_req[LSU_CNT - 1 : 0];
+  lsq_fwd_req_t fwd_req[LSU_CNT - 1 : 0];
+  lsq_fwd_resp_t fwd_resp[LSU_CNT - 1 : 0];
+  logic sync_valid[LSU_CNT - 1 : 0];
+  logic fwd_valid[LSU_CNT - 1 : 0];
+  logic fwd_done[LSU_CNT - 1 : 0];
+  logic full, head_valid, head_match;
 
-  assign nxt_lsq_idx_o = lsq_idx_t'(ed);
-  assign full_o = st[LSQ_LOG_SIZE] != ed[LSQ_LOG_SIZE] && lsq_idx_t'(st) == lsq_idx_t'(ed);
-  assign head_idx_o = lsq_idx_t'(st);
-  assign head_valid_o = st != ed;
-  assign head_o = entries[lsq_idx_t'(st)];
+  assign regist_req = lsq_regist_req_t'(regist_i.data);
+  assign head_req = lsq_head_req_t'(head_i.req_data);
+  assign nxt_lsq_idx_o.data = lsq_idx_t'(ed);
+  assign full = st[LSQ_LOG_SIZE] != ed[LSQ_LOG_SIZE] && lsq_idx_t'(st) == lsq_idx_t'(ed);
+  assign head_valid = st != ed;
+  assign head_match = head_valid && entries[lsq_idx_t'(st)].rob_idx == head_req.rob_idx;
+  assign regist_i.ack = !full;
+  assign head_i.accept = head_match;
+  assign head_i.done = head_match;
+  assign head_i.resp_data = head_match ? entries[lsq_idx_t'(st)] : '0;
+  assign free_i.ack = head_match;
+
+  for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsq_com
+    assign sync_req[i] = lsq_sync_req_t'(sync_req_i[i].data);
+    assign sync_valid[i] = sync_req_i[i].valid;
+    assign sync_req_i[i].ack = 1'b1;
+    assign fwd_req[i] = lsq_fwd_req_t'(fwd_i[i].req_data);
+    assign fwd_valid[i] = fwd_i[i].valid;
+    assign fwd_i[i].accept = fwd_i[i].valid;
+    assign fwd_i[i].done = fwd_done[i];
+    assign fwd_i[i].resp_data = fwd_resp[i];
+  end
 
   always_ff @(posedge clk_i) begin : register
     if (rst_i) begin
@@ -53,25 +74,25 @@ module load_store_queue
       ed <= '0;
     end else begin
       // register
-      if (regist_i) begin
-        entries[lsq_idx_t'(ed)].ls_type <= instr_i.ls_type;
-        entries[lsq_idx_t'(ed)].size <= instr_i.size;
+      if (regist_i.valid && regist_i.ack) begin
+        entries[lsq_idx_t'(ed)].ls_type <= regist_req.instr.ls_type;
+        entries[lsq_idx_t'(ed)].size <= regist_req.instr.size;
         entries[lsq_idx_t'(ed)].strobe <= '0;
         entries[lsq_idx_t'(ed)].sync <= 1'b0;
-        entries[lsq_idx_t'(ed)].rob_idx <= rob_idx_i;
+        entries[lsq_idx_t'(ed)].rob_idx <= regist_req.rob_idx;
         ed <= ed + 1;
       end
       // update addr & data
       for (int i = 0; i < LSU_CNT; i++) begin
-        if (sync_req_i[i].valid) begin
-          entries[sync_req_i[i].entry_idx].addr   <= sync_req_i[i].addr;
-          entries[sync_req_i[i].entry_idx].strobe <= sync_req_i[i].strobe;
-          entries[sync_req_i[i].entry_idx].data   <= sync_req_i[i].data;
-          entries[sync_req_i[i].entry_idx].sync   <= 1'b1;
+        if (sync_valid[i]) begin
+          entries[sync_req[i].entry_idx].addr   <= sync_req[i].addr;
+          entries[sync_req[i].entry_idx].strobe <= sync_req[i].strobe;
+          entries[sync_req[i].entry_idx].data   <= sync_req[i].data;
+          entries[sync_req[i].entry_idx].sync   <= 1'b1;
         end
       end
       // retire
-      if (free_head_i & head_valid_o) begin
+      if (free_i.valid && free_i.ack) begin
         st <= st + 1;
       end
     end
@@ -79,7 +100,12 @@ module load_store_queue
 
   always_comb begin : forward_driver
     for (int i = 0; i < LSU_CNT; i++) begin
-      fwd_resp_o[i] = forward_resp(fwd_req_i[i]);
+      fwd_done[i] = 1'b0;
+      fwd_resp[i] = '0;
+      if (fwd_valid[i]) begin
+        fwd_done[i] = forward_valid(fwd_req[i]);
+        fwd_resp[i] = forward_data(fwd_req[i]);
+      end
     end
   end
 
@@ -123,15 +149,37 @@ module load_store_queue
     end
   endfunction
 
-  function automatic lsq_fwd_resp_t forward_resp(input lsq_fwd_req_t req);
+  function automatic logic forward_valid(input lsq_fwd_req_t req);
     common::strobe_t needed;
     common::strobe_t covered;
+    common::word_t   mask;
+
+    needed  = req_strobe(req);
+    covered = '0;
+
+    for (int i = 0; i < LSQ_SIZE; i++) begin
+      lsq_idx_t idx;
+      idx = lsq_idx_t'(st + (LSQ_LOG_SIZE + 1)'(i));
+      if (idx == req.idx) break;
+
+      if (entries[idx].ls_type == LS_STORE && entries[idx].sync && same_word(
+              entries[idx].addr, req.addr
+          )) begin
+        mask = strobe_mask(entries[idx].strobe & needed);
+        covered |= entries[idx].strobe & needed;
+      end
+    end
+
+    return (covered & needed) == needed;
+  endfunction
+
+  function automatic common::word_t forward_data(input lsq_fwd_req_t req);
+    common::strobe_t needed;
     common::word_t   data;
     common::word_t   mask;
 
     needed = req_strobe(req);
-    covered = '0;
-    data = '0;
+    data   = '0;
 
     for (int i = 0; i < LSQ_SIZE; i++) begin
       lsq_idx_t idx;
@@ -143,11 +191,10 @@ module load_store_queue
           )) begin
         mask = strobe_mask(entries[idx].strobe & needed);
         data = (data & ~mask) | (entries[idx].data & mask);
-        covered |= entries[idx].strobe & needed;
       end
     end
 
-    return '{valid: (covered & needed) == needed, data: data};
+    return data;
   endfunction
 
 endmodule

@@ -6,6 +6,7 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/uni_com.sv"
 
 module mul
   import core_common_pkg::MUL_LOW;
@@ -18,14 +19,12 @@ module mul
 (
     input logic clk_i,
     input logic rst_i,
-    input logic valid_i,
-    output logic ack_o,
-    input mul_exec_packet_t exec_packet_i,
-    input logic completion_packet_ack_i,
-    output logic ready_o,
-    output completion_packet_t completion_packet_o
+    uni_com.dst exec_packet_i,
+    uni_com.src completion_packet_o
 );
 
+  mul_exec_packet_t exec_packet;
+  completion_packet_t completion_packet;
   mul_op_e req_mul_op;
   logic req_wd;
   preg_dst_t req_dst_reg;
@@ -39,32 +38,34 @@ module mul
   logic [6:0] cycles_left;
   logic busy, product_negative;
 
+  assign exec_packet = mul_exec_packet_t'(exec_packet_i.data);
   assign busy = cycles_left != '0;
-  assign ack_o = !busy && (!ready_o || completion_packet_ack_i);
+  assign exec_packet_i.ack = !busy && (!completion_packet_o.valid || completion_packet_o.ack);
+  assign completion_packet_o.data = completion_packet;
   assign partial_sum = accumulator + (multiplier[0] ? multiplicand : '0);
   assign signed_product = product_negative ? -partial_sum : partial_sum;
 
   always_comb begin : operand_driver
-    lhs_value = exec_packet_i.instr.wd ?
-        (exec_packet_i.instr.lhs_sgn ? XLEN'($signed(exec_packet_i.src_data.data1[31:0])) :
-         {32'b0, exec_packet_i.src_data.data1[31:0]}) : exec_packet_i.src_data.data1;
-    rhs_value = exec_packet_i.instr.wd ?
-        (exec_packet_i.instr.rhs_sgn ? XLEN'($signed(exec_packet_i.src_data.data2[31:0])) :
-         {32'b0, exec_packet_i.src_data.data2[31:0]}) : exec_packet_i.src_data.data2;
-    lhs_negative = exec_packet_i.instr.lhs_sgn && (
-    exec_packet_i.instr.wd ? exec_packet_i.src_data.data1[31] :
-                           exec_packet_i.src_data.data1[XLEN - 1]);
-    rhs_negative = exec_packet_i.instr.rhs_sgn && (
-    exec_packet_i.instr.wd ? exec_packet_i.src_data.data2[31] :
-                           exec_packet_i.src_data.data2[XLEN - 1]);
+    lhs_value = exec_packet.instr.wd ?
+        (exec_packet.instr.lhs_sgn ? XLEN'($signed(exec_packet.src_data.data1[31:0])) :
+         {32'b0, exec_packet.src_data.data1[31:0]}) : exec_packet.src_data.data1;
+    rhs_value = exec_packet.instr.wd ?
+        (exec_packet.instr.rhs_sgn ? XLEN'($signed(exec_packet.src_data.data2[31:0])) :
+         {32'b0, exec_packet.src_data.data2[31:0]}) : exec_packet.src_data.data2;
+    lhs_negative = exec_packet.instr.lhs_sgn && (
+    exec_packet.instr.wd ? exec_packet.src_data.data1[31] :
+                         exec_packet.src_data.data1[XLEN - 1]);
+    rhs_negative = exec_packet.instr.rhs_sgn && (
+    exec_packet.instr.wd ? exec_packet.src_data.data2[31] :
+                         exec_packet.src_data.data2[XLEN - 1]);
     lhs_mag = lhs_negative ? -lhs_value : lhs_value;
     rhs_mag = rhs_negative ? -rhs_value : rhs_value;
   end
 
   always_ff @(posedge clk_i) begin : shift_multiplier
     if (rst_i) begin
-      ready_o <= 1'b0;
-      completion_packet_o <= '0;
+      completion_packet_o.valid <= 1'b0;
+      completion_packet <= '0;
       req_mul_op <= MUL_LOW;
       req_wd <= 1'b0;
       req_dst_reg <= '0;
@@ -78,9 +79,9 @@ module mul
       cycles_left <= '0;
       product_negative <= 1'b0;
     end else begin
-      if (ready_o && completion_packet_ack_i) ready_o <= 1'b0;
+      if (completion_packet_o.valid && completion_packet_o.ack) completion_packet_o.valid <= 1'b0;
 
-      if (ack_o && valid_i) begin
+      if (exec_packet_i.ack && exec_packet_i.valid) begin
         op1 <= lhs_value;
         op2 <= rhs_value;
         multiplier <= lhs_mag;
@@ -89,12 +90,12 @@ module mul
         product <= '0;
         cycles_left <= 7'd64;
         product_negative <= lhs_negative ^ rhs_negative;
-        req_mul_op <= exec_packet_i.instr.mul_op;
-        req_wd <= exec_packet_i.instr.wd;
-        req_dst_reg <= exec_packet_i.dst_reg;
-        req_reorder_buffer_idx <= exec_packet_i.reorder_buffer_idx;
-        completion_packet_o <= '0;
-        ready_o <= 1'b0;
+        req_mul_op <= exec_packet.instr.mul_op;
+        req_wd <= exec_packet.instr.wd;
+        req_dst_reg <= exec_packet.dst_reg;
+        req_reorder_buffer_idx <= exec_packet.reorder_buffer_idx;
+        completion_packet <= '0;
+        completion_packet_o.valid <= 1'b0;
       end else if (busy) begin
         accumulator  <= partial_sum;
         multiplier   <= multiplier >> 1;
@@ -103,8 +104,8 @@ module mul
 
         if (cycles_left == 7'd1) begin
           product <= signed_product;
-          ready_o <= 1'b1;
-          completion_packet_o <= '{
+          completion_packet_o.valid <= 1'b1;
+          completion_packet <= '{
               dst_reg: req_dst_reg,
               dst_data:
               req_wd
@@ -131,24 +132,24 @@ module mul
     core_log_pkg::file_log("mul", $sformatf(
                            "rst_i=%0b valid_i=%0b ack_o=%0b ready_o=%0b cp_ack=%0b busy=%0b cycles_left=%0d op1=%016h op2=%016h product=%032h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
                            rst_i,
-                           valid_i,
-                           ack_o,
-                           ready_o,
-                           completion_packet_ack_i,
+                           exec_packet_i.valid,
+                           exec_packet_i.ack,
+                           completion_packet_o.valid,
+                           completion_packet_o.ack,
                            busy,
                            cycles_left,
                            op1,
                            op2,
                            product,
                            res,
-                           exec_packet_i.dst_reg.wen,
-                           exec_packet_i.dst_reg.rd,
-                           exec_packet_i.reorder_buffer_idx,
-                           ready_o,
-                           completion_packet_o.reorder_buffer_idx,
-                           completion_packet_o.dst_reg.wen,
-                           completion_packet_o.dst_reg.rd,
-                           completion_packet_o.dst_data
+                           exec_packet.dst_reg.wen,
+                           exec_packet.dst_reg.rd,
+                           exec_packet.reorder_buffer_idx,
+                           completion_packet_o.valid,
+                           completion_packet.reorder_buffer_idx,
+                           completion_packet.dst_reg.wen,
+                           completion_packet.dst_reg.rd,
+                           completion_packet.dst_data
                            ));
   end
 

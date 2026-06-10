@@ -6,6 +6,7 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/uni_com.sv"
 
 module div
   import core_common_pkg::DIV_OP;
@@ -18,14 +19,12 @@ module div
 (
     input logic clk_i,
     input logic rst_i,
-    input logic valid_i,
-    output logic ack_o,
-    input div_exec_packet_t exec_packet_i,
-    input logic completion_packet_ack_i,
-    output logic ready_o,
-    output completion_packet_t completion_packet_o
+    uni_com.dst exec_packet_i,
+    uni_com.src completion_packet_o
 );
 
+  div_exec_packet_t exec_packet;
+  completion_packet_t completion_packet;
   div_op_e req_div_op;
   logic req_wd;
   preg_dst_t req_dst_reg;
@@ -40,8 +39,10 @@ module div
   logic divide_by_zero, signed_overflow;
   logic op1_negative, op2_negative, quotient_negative, remainder_negative, busy, can_subtract;
 
+  assign exec_packet = div_exec_packet_t'(exec_packet_i.data);
   assign busy = cycles_left != '0;
-  assign ack_o = !busy && (!ready_o || completion_packet_ack_i);
+  assign exec_packet_i.ack = !busy && (!completion_packet_o.valid || completion_packet_o.ack);
+  assign completion_packet_o.data = completion_packet;
   assign shifted_remainder = {remainder, quotient[XLEN-1]};
   assign can_subtract = shifted_remainder >= {1'b0, divisor};
   assign next_quotient = can_subtract ? {quotient[XLEN-2 : 0], 1'b1} : {quotient[XLEN-2 : 0], 1'b0};
@@ -52,31 +53,31 @@ module div
   assign final_remainder = remainder_negative ? -next_remainder : next_remainder;
 
   always_comb begin : operand_driver
-    op1 = exec_packet_i.instr.wd ?
-        (exec_packet_i.instr.sgn ? XLEN'($signed(exec_packet_i.src_data.data1[31:0])) :
-         {32'b0, exec_packet_i.src_data.data1[31:0]}) : exec_packet_i.src_data.data1;
-    op2 = exec_packet_i.instr.wd ?
-        (exec_packet_i.instr.sgn ? XLEN'($signed(exec_packet_i.src_data.data2[31:0])) :
-         {32'b0, exec_packet_i.src_data.data2[31:0]}) : exec_packet_i.src_data.data2;
+    op1 = exec_packet.instr.wd ?
+        (exec_packet.instr.sgn ? XLEN'($signed(exec_packet.src_data.data1[31:0])) :
+         {32'b0, exec_packet.src_data.data1[31:0]}) : exec_packet.src_data.data1;
+    op2 = exec_packet.instr.wd ?
+        (exec_packet.instr.sgn ? XLEN'($signed(exec_packet.src_data.data2[31:0])) :
+         {32'b0, exec_packet.src_data.data2[31:0]}) : exec_packet.src_data.data2;
 
     divide_by_zero = op2 == '0;
-    signed_overflow = exec_packet_i.instr.sgn &&
-        ((exec_packet_i.instr.wd &&
+    signed_overflow = exec_packet.instr.sgn &&
+        ((exec_packet.instr.wd &&
           op1 == XLEN'($signed(32'h8000_0000)) && op2 == XLEN'($signed(-32'sd1))) ||
-         (!exec_packet_i.instr.wd && op1 == {1'b1, {(XLEN - 1) {1'b0}}} && op2 == {XLEN{1'b1}}));
+         (!exec_packet.instr.wd && op1 == {1'b1, {(XLEN - 1) {1'b0}}} && op2 == {XLEN{1'b1}}));
 
-    op1_negative = exec_packet_i.instr.sgn && (
-    exec_packet_i.instr.wd ? exec_packet_i.src_data.data1[31] :
-                           exec_packet_i.src_data.data1[XLEN - 1]);
-    op2_negative = exec_packet_i.instr.sgn && (
-    exec_packet_i.instr.wd ? exec_packet_i.src_data.data2[31] :
-                           exec_packet_i.src_data.data2[XLEN - 1]);
+    op1_negative = exec_packet.instr.sgn && (
+    exec_packet.instr.wd ? exec_packet.src_data.data1[31] :
+                         exec_packet.src_data.data1[XLEN - 1]);
+    op2_negative = exec_packet.instr.sgn && (
+    exec_packet.instr.wd ? exec_packet.src_data.data2[31] :
+                         exec_packet.src_data.data2[XLEN - 1]);
     abs_op1 = op1_negative ? -op1 : op1;
     abs_op2 = op2_negative ? -op2 : op2;
     special_quotient = divide_by_zero ? {XLEN{1'b1}} : op1;
     special_remainder = divide_by_zero ? op1 : '0;
-    special_result = exec_packet_i.instr.div_op == DIV_OP ? special_quotient : special_remainder;
-    if (exec_packet_i.instr.wd) special_result = XLEN'($signed(special_result[31:0]));
+    special_result = exec_packet.instr.div_op == DIV_OP ? special_quotient : special_remainder;
+    if (exec_packet.instr.wd) special_result = XLEN'($signed(special_result[31:0]));
   end
 
   always_comb begin : res_driver
@@ -88,8 +89,8 @@ module div
 
   always_ff @(posedge clk_i) begin : shift_divider
     if (rst_i) begin
-      ready_o <= 1'b0;
-      completion_packet_o <= '0;
+      completion_packet_o.valid <= 1'b0;
+      completion_packet <= '0;
       req_div_op <= DIV_OP;
       req_wd <= 1'b0;
       req_dst_reg <= '0;
@@ -101,29 +102,29 @@ module div
       quotient_negative <= 1'b0;
       remainder_negative <= 1'b0;
     end else begin
-      if (ready_o && completion_packet_ack_i) ready_o <= 1'b0;
+      if (completion_packet_o.valid && completion_packet_o.ack) completion_packet_o.valid <= 1'b0;
 
-      if (ack_o && valid_i) begin
-        req_div_op <= exec_packet_i.instr.div_op;
-        req_wd <= exec_packet_i.instr.wd;
-        req_dst_reg <= exec_packet_i.dst_reg;
-        req_reorder_buffer_idx <= exec_packet_i.reorder_buffer_idx;
+      if (exec_packet_i.ack && exec_packet_i.valid) begin
+        req_div_op <= exec_packet.instr.div_op;
+        req_wd <= exec_packet.instr.wd;
+        req_dst_reg <= exec_packet.dst_reg;
+        req_reorder_buffer_idx <= exec_packet.reorder_buffer_idx;
         quotient_negative <= op1_negative ^ op2_negative;
         remainder_negative <= op1_negative;
         quotient <= abs_op1;
         remainder <= '0;
         divisor <= abs_op2;
-        completion_packet_o <= '0;
-        ready_o <= 1'b0;
+        completion_packet <= '0;
+        completion_packet_o.valid <= 1'b0;
 
         if (divide_by_zero || signed_overflow) begin
           quotient <= special_quotient;
           remainder <= special_remainder;
-          ready_o <= 1'b1;
-          completion_packet_o <= '{
-              dst_reg: exec_packet_i.dst_reg,
+          completion_packet_o.valid <= 1'b1;
+          completion_packet <= '{
+              dst_reg: exec_packet.dst_reg,
               dst_data: special_result,
-              reorder_buffer_idx: exec_packet_i.reorder_buffer_idx
+              reorder_buffer_idx: exec_packet.reorder_buffer_idx
           };
         end else begin
           cycles_left <= 7'd64;
@@ -134,8 +135,8 @@ module div
         cycles_left <= cycles_left - 1'b1;
 
         if (cycles_left == 7'd1) begin
-          ready_o <= 1'b1;
-          completion_packet_o <= '{
+          completion_packet_o.valid <= 1'b1;
+          completion_packet <= '{
               dst_reg: req_dst_reg,
               dst_data: res,
               reorder_buffer_idx: req_reorder_buffer_idx
@@ -150,10 +151,10 @@ module div
     core_log_pkg::file_log("div", $sformatf(
                            "rst_i=%0b valid_i=%0b ack_o=%0b ready_o=%0b cp_ack=%0b busy=%0b cycles_left=%0d op1=%016h op2=%016h div0=%0b ovf=%0b quot=%016h rem=%016h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
                            rst_i,
-                           valid_i,
-                           ack_o,
-                           ready_o,
-                           completion_packet_ack_i,
+                           exec_packet_i.valid,
+                           exec_packet_i.ack,
+                           completion_packet_o.valid,
+                           completion_packet_o.ack,
                            busy,
                            cycles_left,
                            op1,
@@ -163,14 +164,14 @@ module div
                            quotient,
                            remainder,
                            res,
-                           exec_packet_i.dst_reg.wen,
-                           exec_packet_i.dst_reg.rd,
-                           exec_packet_i.reorder_buffer_idx,
-                           ready_o,
-                           completion_packet_o.reorder_buffer_idx,
-                           completion_packet_o.dst_reg.wen,
-                           completion_packet_o.dst_reg.rd,
-                           completion_packet_o.dst_data
+                           exec_packet.dst_reg.wen,
+                           exec_packet.dst_reg.rd,
+                           exec_packet.reorder_buffer_idx,
+                           completion_packet_o.valid,
+                           completion_packet.reorder_buffer_idx,
+                           completion_packet.dst_reg.wen,
+                           completion_packet.dst_reg.rd,
+                           completion_packet.dst_data
                            ));
   end
 

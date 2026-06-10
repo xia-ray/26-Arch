@@ -98,6 +98,11 @@ package core_backend_pkg;
     reorder_buffer_idx_t reorder_buffer_idx;
     lsq_idx_t lsq_idx;
   } lsu_exec_packet_t;
+  typedef struct packed {
+    pdata_src_t src_data;
+    core_common_pkg::br_instr_e instr;
+    reorder_buffer_idx_t reorder_buffer_idx;
+  } bru_exec_packet_t;
 
   /* Completion Packet */
   typedef struct packed {
@@ -142,6 +147,31 @@ package core_backend_pkg;
     logic valid;
     core_backend_pkg::issue_packet_t packet;
   } issue_queue_entry_t;
+  typedef struct packed {
+    core_backend_pkg::issue_packet_t packet;
+    fu_lane_t lane;
+  } issue_select_packet_t;
+
+  /* Register Alias Table */
+  typedef struct packed {
+    core_backend_pkg::preg_path_t preg_path;
+    core_backend_pkg::preg_dst_t  stale_preg_dst;
+  } rat_dispatch_resp_t;
+
+  /* Reorder Buffer */
+  typedef struct packed {
+    core_common_pkg::instr_word_t instr_word;
+    common::addr_t pc;
+    core_common_pkg::creg_dst_t creg_dst;
+    core_backend_pkg::preg_dst_t preg_dst;
+    core_backend_pkg::preg_dst_t stale_preg_dst;
+    logic is_ls;
+  } rob_regist_req_t;
+  typedef struct packed {logic consume;} rob_head_req_t;
+  typedef struct packed {
+    reorder_buffer_idx_t   idx;
+    reorder_buffer_entry_t entry;
+  } rob_head_resp_t;
 
   /* Load Store Queue */
   typedef struct packed {
@@ -154,7 +184,6 @@ package core_backend_pkg;
     reorder_buffer_idx_t rob_idx;  // for chronological ordering
   } lsq_entry_t;
   typedef struct packed {
-    logic valid;
     lsq_idx_t entry_idx;
     common::addr_t addr;
     common::strobe_t strobe;
@@ -165,29 +194,26 @@ package core_backend_pkg;
     common::msize_t size;
     lsq_idx_t idx;
   } lsq_fwd_req_t;
+  typedef struct packed {reorder_buffer_idx_t rob_idx;} lsq_head_req_t;
+  typedef common::word_t lsq_fwd_resp_t;
   typedef struct packed {
-    logic valid;
-    common::word_t data;
-  } lsq_fwd_resp_t;
+    core_common_pkg::ls_instr_t instr;
+    reorder_buffer_idx_t rob_idx;
+  } lsq_regist_req_t;
 
   /* Memory Adapter */
   typedef struct packed {
-    logic valid;
     common::msize_t size;
-    common::addr_t addr;
+    common::addr_t  addr;
   } mem_adapter_rreq_t;
+  typedef common::word_t mem_adapter_rresp_t;
   typedef struct packed {
-    logic ack, done;
-    common::word_t data;
-  } mem_adapter_rresp_t;
-  typedef struct packed {
-    logic valid;
-    common::msize_t size;
+    common::msize_t  size;
     common::strobe_t strobe;
-    common::addr_t addr;
-    common::word_t data;
+    common::addr_t   addr;
+    common::word_t   data;
   } mem_adapter_wreq_t;
-  typedef struct packed {logic ack, done;} mem_adapter_wresp_t;
+  typedef logic mem_adapter_wresp_t;
 
   /* Core Register File */
   typedef struct packed {
@@ -197,6 +223,5 @@ package core_backend_pkg;
   } creg_wreq_t;
 
 endpackage
-;
 
 `endif

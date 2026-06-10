@@ -6,44 +6,53 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/bi_com.sv"
+`include "src/sig_com.sv"
+`include "src/uni_com.sv"
 
 module reorder_buffer
   import core_conf_pkg::ROB_LOG_SIZE;
   import core_conf_pkg::ROB_SIZE;
   import core_backend_pkg::reorder_buffer_entry_t;
+  import core_backend_pkg::rob_regist_req_t;
+  import core_backend_pkg::rob_head_req_t;
+  import core_backend_pkg::rob_head_resp_t;
+  import core_backend_pkg::completion_packet_t;
 (
     input logic clk_i,
     input logic rst_i,
-    // register
-    input regist_i,
-    input core_common_pkg::instr_word_t instr_word_i,
-    input common::addr_t pc_i,
-    input core_common_pkg::creg_dst_t creg_dst_i,
-    input core_backend_pkg::preg_dst_t preg_dst_i,
-    input core_backend_pkg::preg_dst_t stale_preg_dst_i,
-    input logic is_ls_i,
-    output core_backend_pkg::reorder_buffer_idx_t nxt_rob_idx_o,
-    output core_backend_pkg::reorder_buffer_idx_t reorder_buffer_head_o,
-    // retire
-    output logic head_valid_o,
-    output reorder_buffer_entry_t head_o,
-    input logic head_ack_i,
-    // status
-    output logic full_o,
-    // complete_i
-    input logic complete_i,
-    input core_backend_pkg::completion_packet_t completion_packet_i
+    uni_com.dst regist_i,
+    bi_com.resp head_i,
+    uni_com.dst complete_i,
+    sig_com.src nxt_rob_idx_o,
+    sig_com.src reorder_buffer_head_o
 );
 
   reorder_buffer_entry_t entries[ROB_SIZE - 1 : 0];
   logic [ROB_LOG_SIZE : 0] head_idx, tail_idx;
+  rob_regist_req_t regist_req;
+  rob_head_req_t head_req;
+  rob_head_resp_t head_resp;
+  completion_packet_t completion_packet;
+  logic full, head_valid;
 
-  assign nxt_rob_idx_o = tail_idx[ROB_LOG_SIZE-1 : 0];
-  assign reorder_buffer_head_o = head_idx[ROB_LOG_SIZE-1 : 0];
-  assign head_valid_o = head_idx != tail_idx;
-  assign head_o = entries[head_idx[ROB_LOG_SIZE-1 : 0]];
-  assign full_o = head_idx[ROB_LOG_SIZE] != tail_idx[ROB_LOG_SIZE] &&
+  assign regist_req = rob_regist_req_t'(regist_i.data);
+  assign head_req = rob_head_req_t'(head_i.req_data);
+  assign completion_packet = completion_packet_t'(complete_i.data);
+  assign nxt_rob_idx_o.data = tail_idx[ROB_LOG_SIZE-1 : 0];
+  assign reorder_buffer_head_o.data = head_idx[ROB_LOG_SIZE-1 : 0];
+  assign head_valid = head_idx != tail_idx;
+  assign full = head_idx[ROB_LOG_SIZE] != tail_idx[ROB_LOG_SIZE] &&
   head_idx[ROB_LOG_SIZE - 1 : 0] == tail_idx[ROB_LOG_SIZE - 1 : 0];
+  assign regist_i.ack = !full;
+  assign head_i.accept = head_valid;
+  assign head_i.done = head_valid;
+  assign head_resp = '{
+          idx: head_idx[ROB_LOG_SIZE-1 : 0],
+          entry: head_valid ? entries[head_idx[ROB_LOG_SIZE-1 : 0]] : '0
+      };
+  assign head_i.resp_data = head_resp;
+  assign complete_i.ack = 1'b1;
 
   always_ff @(posedge clk_i) begin : rob_driver
     if (rst_i) begin
@@ -51,26 +60,26 @@ module reorder_buffer
       tail_idx <= '0;
     end else begin
       // register
-      if (regist_i) begin
+      if (regist_i.valid && regist_i.ack) begin
         entries[tail_idx[ROB_LOG_SIZE-1 : 0]] <= '{
             complete: 1'b0,
-            instr_word: instr_word_i,
-            pc: pc_i,
-            creg_dst: creg_dst_i,
-            preg_dst: preg_dst_i,
-            stale_preg_dst: stale_preg_dst_i,
+            instr_word: regist_req.instr_word,
+            pc: regist_req.pc,
+            creg_dst: regist_req.creg_dst,
+            preg_dst: regist_req.preg_dst,
+            stale_preg_dst: regist_req.stale_preg_dst,
             dst_data: '0,
-            is_ls: is_ls_i
+            is_ls: regist_req.is_ls
         };
         tail_idx <= tail_idx + 1;
       end
       // complete_i
-      if (complete_i) begin
-        entries[completion_packet_i.reorder_buffer_idx].complete <= 1'b1;
-        entries[completion_packet_i.reorder_buffer_idx].dst_data <= completion_packet_i.dst_data;
+      if (complete_i.valid) begin
+        entries[completion_packet.reorder_buffer_idx].complete <= 1'b1;
+        entries[completion_packet.reorder_buffer_idx].dst_data <= completion_packet.dst_data;
       end
       // retire
-      if (head_ack_i) head_idx <= head_idx + 1;
+      if (head_i.valid && head_i.accept && head_req.consume) head_idx <= head_idx + 1;
     end
   end
 
@@ -79,15 +88,15 @@ module reorder_buffer
     core_log_pkg::file_log("rob", $sformatf(
                            "rst_i=%0b regist_i=%0b complete_i=%0b head_ack_i=%0b full_o=%0b head_idx=%0d tail_idx=%0d head_valid_o=%0b head_o=%0d next=%0d\n",
                            rst_i,
-                           regist_i,
-                           complete_i,
-                           head_ack_i,
-                           full_o,
+                           regist_i.valid,
+                           complete_i.valid,
+                           head_i.valid && head_i.accept && head_req.consume,
+                           full,
                            head_idx,
                            tail_idx,
-                           head_valid_o,
-                           reorder_buffer_head_o,
-                           nxt_rob_idx_o
+                           head_valid,
+                           reorder_buffer_head_o.data,
+                           nxt_rob_idx_o.data
                            ));
     for (int i = 0; i < ROB_SIZE; i++)
     core_log_pkg::file_log("rob", $sformatf(

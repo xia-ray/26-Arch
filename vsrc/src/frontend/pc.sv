@@ -1,37 +1,36 @@
 `ifndef FRONTEND_PC_SV
 `define FRONTEND_PC_SV
 
-`ifdef VERILATOR
 `include "include/common.sv"
-`endif
 `include "include/core/core_log_pkg.sv"
+`include "src/uni_com.sv"
 
 module pc (
     input logic clk_i,
     input logic rst_i,
-    // control
-    input logic ack_i,
-    // status
-    output common::addr_t curr_pc_o
+    uni_com.src pc_o
 );
 
-  common::addr_t next_pc;
+  common::addr_t pc_d, pc_q;
 
-  always_ff @(posedge clk_i) begin : pc_driver
-    if (rst_i) curr_pc_o <= common::PCINIT;
-    else curr_pc_o <= next_pc;
-  end
+  assign pc_o.valid = 1'b1;
+  assign pc_o.data  = pc_q;
 
-  always_comb begin : next_pc_driver
-    if (ack_i) next_pc = curr_pc_o + 4;
-    else next_pc = curr_pc_o;
-  end
+  always_ff @(posedge clk_i) begin : pc_reg_driver
+    pc_q <= pc_d;
+  end : pc_reg_driver
 
-  /* Log */
+  always_comb begin : next_pc
+    pc_d = pc_q + 4;
+    if (rst_i) pc_d = common::PCINIT;
+    else if (!pc_o.ack) pc_d = pc_q;  // hold pc
+  end : next_pc
+
+  // Log
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log(
         "pc", $sformatf(
-        "rst_i=%0b ack_i=%0b curr_pc_o=%016h next_pc=%016h\n", rst_i, ack_i, curr_pc_o, next_pc));
+        "rst_i=%0b ack=%0b curr_pc=%016h next_pc=%016h\n", rst_i, pc_o.ack, pc_q, pc_d));
   end
 
 endmodule

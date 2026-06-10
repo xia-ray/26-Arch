@@ -5,6 +5,8 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
+`include "src/uni_com.sv"
+`include "src/bi_com.sv"
 
 `include "src/frontend/pc.sv"
 `include "src/frontend/instr_fetch.sv"
@@ -22,40 +24,49 @@ module frontend (
     input logic ack_i
 );
 
-  common::addr_t curr_pc;
-  logic pc_ack;
-  logic fetch_ack;
+  uni_com #(.DataT(common::addr_t)) pc_com ();
+  uni_com #(.DataT(core_frontend_pkg::fetch_packet_t)) fetch_packet_com ();
+  uni_com #(.DataT(core_common_pkg::decode_packet_t)) decode_packet_com ();
+  bi_com #(
+      .ReqT (common::ibus_req_t),
+      .RespT(common::u32)
+  ) ibus_com ();
+
+  common::ibus_req_t ibus_req;
+  common::u32 ibus_resp_data;
+  core_common_pkg::decode_packet_t decode_packet;
+
+  assign ibus_req = common::ibus_req_t'(ibus_com.req_data);
+  assign ibus_req_o = ibus_req;
+  assign ibus_com.accept = ibus_resp_i.addr_ok;
+  assign ibus_com.done = ibus_resp_i.data_ok;
+  assign ibus_resp_data = common::u32'(ibus_resp_i.data);
+  assign ibus_com.resp_data = ibus_resp_data;
+
+  assign decode_packet = core_common_pkg::decode_packet_t'(decode_packet_com.data);
+  assign decode_packet_o = decode_packet;
+  assign ready_o = decode_packet_com.valid;
+  assign decode_packet_com.ack = ack_i;
+
   pc pc_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .ack_i(pc_ack),
-      .curr_pc_o(curr_pc)
+      .pc_o (pc_com)
   );
-
-  core_frontend_pkg::fetch_packet_t fetch_packet;
-  logic fetch_packet_valid;
 
   instr_fetch instr_fetch_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .ack_i(fetch_ack),
-      .curr_pc_i(curr_pc),
-      .pc_ack_o(pc_ack),
-      .ibus_req_o(ibus_req_o),
-      .ibus_resp_i(ibus_resp_i),
-      .fetch_packet_o(fetch_packet),
-      .ready_o(fetch_packet_valid)
+      .pc_i(pc_com),
+      .ibus(ibus_com),
+      .fetch_packet_o(fetch_packet_com)
   );
 
   instr_decode instr_decode_i (
       .clk_i(clk_i),
       .rst_i(rst_i),
-      .fetch_packet_i(fetch_packet),
-      .fetch_packet_valid_i(fetch_packet_valid),
-      .fetch_packet_ack_o(fetch_ack),
-      .ack_i(ack_i),
-      .decode_packet_o(decode_packet_o),
-      .ready_o(ready_o)
+      .fetch_packet_i(fetch_packet_com),
+      .decode_packet_o(decode_packet_com)
   );
 
 endmodule

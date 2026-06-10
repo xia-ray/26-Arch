@@ -110,6 +110,15 @@ When a _store_ instruction reaches the LSU, the memory address gets calculated b
 + Store instructions don't write to registers so that makes commit simpler.
 + It enables precise exceptions, even though this design doesn't implement exceptions.
 
+== Branching
+
+Branch instructions are unique in that it requires the backend to send a redirection address to the frontend.
+
+The current project handles branching with the following design:
++ The branch instruction flows from the frontend to the backend in a standard fashion.
++ The instruction reaches the branch unit and the redirection address get calculated.
++ The branch unit sends the branch address to the frontend in the form of #link(<unidirectional-dataflow>)[unidirectional-dataflow].
+
 = Optimizations
 
 == LSQ Forwarding
@@ -130,7 +139,7 @@ Unlike in a fixed pipelined CPU where stages are clearly separated by #link(<pip
   By pipeline registers in pipeline designs we specifically mean the registers that store execution state for a single instruction.
 ]<pipeline-register>
 
-== Unidirectional Dataflow
+== Unidirectional Dataflow <unidirectional-dataflow>
 
 #secondary[
   By unidirectional dataflow we mean that the meaningful data only goes from 1 module to the next, not that there are only output signals for the sender module and input signals for the receiver module.

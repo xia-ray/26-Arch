@@ -6,6 +6,8 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/sig_com.sv"
+`include "src/uni_com.sv"
 
 module completion_buffer
   import core_conf_pkg::COMPLETION_BUFFER_LOG_SIZE;
@@ -19,29 +21,29 @@ module completion_buffer
     input logic clk_i,
     input logic rst_i,
     // status
-    output logic full_o,
+    sig_com.src full_o,
     // concurrent inputs
-    input completion_packet_t alu_completion_packets_i[ALU_CNT - 1 : 0],
-    input logic alu_completion_valid_i[ALU_CNT - 1 : 0],
-    output logic alu_completion_ack_o[ALU_CNT - 1 : 0],
-    input completion_packet_t mul_completion_packets_i[MUL_CNT - 1 : 0],
-    input logic mul_completion_valid_i[MUL_CNT - 1 : 0],
-    output logic mul_completion_ack_o[MUL_CNT - 1 : 0],
-    input completion_packet_t div_completion_packets_i[DIV_CNT - 1 : 0],
-    input logic div_completion_valid_i[DIV_CNT - 1 : 0],
-    output logic div_completion_ack_o[DIV_CNT - 1 : 0],
-    input completion_packet_t lsu_completion_packets_i[LSU_CNT - 1 : 0],
-    input logic lsu_completion_valid_i[LSU_CNT - 1 : 0],
-    output logic lsu_completion_ack_o[LSU_CNT - 1 : 0],
+    uni_com.dst alu_completion_i[ALU_CNT - 1 : 0],
+    uni_com.dst mul_completion_i[MUL_CNT - 1 : 0],
+    uni_com.dst div_completion_i[DIV_CNT - 1 : 0],
+    uni_com.dst lsu_completion_i[LSU_CNT - 1 : 0],
     // single output
-    output completion_packet_t head_o,
-    output logic head_valid_o,
-    input logic head_ack_i
+    uni_com.src head_o
 );
 
   localparam int COMPLETION_PORT_CNT = ALU_CNT + MUL_CNT + DIV_CNT + LSU_CNT;
   typedef logic [COMPLETION_BUFFER_LOG_SIZE : 0] completion_buffer_count_t;
 
+  completion_packet_t alu_completion_packet[ALU_CNT - 1 : 0];
+  completion_packet_t mul_completion_packet[MUL_CNT - 1 : 0];
+  completion_packet_t div_completion_packet[DIV_CNT - 1 : 0];
+  completion_packet_t lsu_completion_packet[LSU_CNT - 1 : 0];
+  logic alu_completion_valid[ALU_CNT - 1 : 0];
+  logic mul_completion_valid[MUL_CNT - 1 : 0];
+  logic div_completion_valid[DIV_CNT - 1 : 0];
+  logic lsu_completion_valid[LSU_CNT - 1 : 0];
+  logic completion_ack;
+  completion_packet_t head;
   completion_packet_t entries[COMPLETION_BUFFER_SIZE - 1 : 0];
   completion_packet_t write_packet[COMPLETION_BUFFER_SIZE - 1 : 0];
   logic write_valid[COMPLETION_BUFFER_SIZE - 1 : 0];
@@ -52,22 +54,45 @@ module completion_buffer
   logic entry_valid[COMPLETION_BUFFER_SIZE - 1 : 0];
   logic [COMPLETION_BUFFER_LOG_SIZE - 1 : 0] entry_valid_idx;
 
-  assign head_o = head_valid_o ? entries[head_ptr[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] : '0;
-  assign head_valid_o = count != '0;
-  assign pop_count = completion_buffer_count_t'(head_valid_o && head_ack_i);
+  assign head = head_o.valid ? entries[head_ptr[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] : '0;
+  assign head_o.data = head;
+  assign head_o.valid = count != '0;
+  assign pop_count = completion_buffer_count_t'(head_o.valid && head_o.ack);
   assign free_count = COMPLETION_BUFFER_SIZE[COMPLETION_BUFFER_LOG_SIZE : 0] - count + pop_count;
-  assign full_o = free_count < COMPLETION_PORT_CNT[COMPLETION_BUFFER_LOG_SIZE : 0];
+  assign full_o.data = free_count < COMPLETION_PORT_CNT[COMPLETION_BUFFER_LOG_SIZE : 0];
+  assign completion_ack = push_count <= free_count;
+
+  for (genvar i = 0; i < ALU_CNT; i++) begin : gen_alu_completion_com
+    assign alu_completion_packet[i] = completion_packet_t'(alu_completion_i[i].data);
+    assign alu_completion_valid[i]  = alu_completion_i[i].valid;
+    assign alu_completion_i[i].ack  = completion_ack;
+  end
+  for (genvar i = 0; i < MUL_CNT; i++) begin : gen_mul_completion_com
+    assign mul_completion_packet[i] = completion_packet_t'(mul_completion_i[i].data);
+    assign mul_completion_valid[i]  = mul_completion_i[i].valid;
+    assign mul_completion_i[i].ack  = completion_ack;
+  end
+  for (genvar i = 0; i < DIV_CNT; i++) begin : gen_div_completion_com
+    assign div_completion_packet[i] = completion_packet_t'(div_completion_i[i].data);
+    assign div_completion_valid[i]  = div_completion_i[i].valid;
+    assign div_completion_i[i].ack  = completion_ack;
+  end
+  for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsu_completion_com
+    assign lsu_completion_packet[i] = completion_packet_t'(lsu_completion_i[i].data);
+    assign lsu_completion_valid[i]  = lsu_completion_i[i].valid;
+    assign lsu_completion_i[i].ack  = completion_ack;
+  end
 
   always_comb begin : push_count_driver
     push_count = '0;
     for (int i = 0; i < ALU_CNT; i++)
-    push_count += completion_buffer_count_t'(alu_completion_valid_i[i]);
+    push_count += completion_buffer_count_t'(alu_completion_valid[i]);
     for (int i = 0; i < MUL_CNT; i++)
-    push_count += completion_buffer_count_t'(mul_completion_valid_i[i]);
+    push_count += completion_buffer_count_t'(mul_completion_valid[i]);
     for (int i = 0; i < DIV_CNT; i++)
-    push_count += completion_buffer_count_t'(div_completion_valid_i[i]);
+    push_count += completion_buffer_count_t'(div_completion_valid[i]);
     for (int i = 0; i < LSU_CNT; i++)
-    push_count += completion_buffer_count_t'(lsu_completion_valid_i[i]);
+    push_count += completion_buffer_count_t'(lsu_completion_valid[i]);
   end
 
   always_comb begin : write_driver
@@ -75,38 +100,33 @@ module completion_buffer
       write_valid[i]  = 1'b0;
       write_packet[i] = '0;
     end
-    for (int i = 0; i < ALU_CNT; i++) alu_completion_ack_o[i] = push_count <= free_count;
-    for (int i = 0; i < MUL_CNT; i++) mul_completion_ack_o[i] = push_count <= free_count;
-    for (int i = 0; i < DIV_CNT; i++) div_completion_ack_o[i] = push_count <= free_count;
-    for (int i = 0; i < LSU_CNT; i++) lsu_completion_ack_o[i] = push_count <= free_count;
-
     write_tail = tail_ptr;
     if (push_count <= free_count) begin
       for (int i = 0; i < ALU_CNT; i++) begin
-        if (alu_completion_valid_i[i]) begin
+        if (alu_completion_valid[i]) begin
           write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = 1'b1;
-          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = alu_completion_packets_i[i];
+          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = alu_completion_packet[i];
           write_tail = write_tail + 1;
         end
       end
       for (int i = 0; i < MUL_CNT; i++) begin
-        if (mul_completion_valid_i[i]) begin
+        if (mul_completion_valid[i]) begin
           write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = 1'b1;
-          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = mul_completion_packets_i[i];
+          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = mul_completion_packet[i];
           write_tail = write_tail + 1;
         end
       end
       for (int i = 0; i < DIV_CNT; i++) begin
-        if (div_completion_valid_i[i]) begin
+        if (div_completion_valid[i]) begin
           write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = 1'b1;
-          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = div_completion_packets_i[i];
+          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = div_completion_packet[i];
           write_tail = write_tail + 1;
         end
       end
       for (int i = 0; i < LSU_CNT; i++) begin
-        if (lsu_completion_valid_i[i]) begin
+        if (lsu_completion_valid[i]) begin
           write_valid[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = 1'b1;
-          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = lsu_completion_packets_i[i];
+          write_packet[write_tail[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] = lsu_completion_packet[i];
           write_tail = write_tail + 1;
         end
       end
@@ -148,9 +168,9 @@ module completion_buffer
     core_log_pkg::file_log("completion_buffer", $sformatf(
                            "rst_i=%0b full_o=%0b head_valid_o=%0b head_ack_i=%0b head_ptr=%0d tail_ptr=%0d count=%0d push=%0d pop=%0d free=%0d\n",
                            rst_i,
-                           full_o,
-                           head_valid_o,
-                           head_ack_i,
+                           full_o.data,
+                           head_o.valid,
+                           head_o.ack,
                            head_ptr,
                            tail_ptr,
                            count,
