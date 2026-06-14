@@ -44,6 +44,14 @@ package core_conf_pkg;
   parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
   parameter bit LSQ_FORWARD_ENABLE = 1'b1;
 
+  /* Data Cache */
+  parameter int DCACHE_LOG_SIZE = 6;
+  parameter int DCACHE_SIZE = 1 << DCACHE_LOG_SIZE;
+  parameter int DCACHE_ASSOC_LOG_SIZE = 1;
+  parameter int DCACHE_ASSOC_SIZE = 1 << DCACHE_ASSOC_LOG_SIZE;
+  parameter int DCACHE_SET_LOG_SIZE = DCACHE_LOG_SIZE - DCACHE_ASSOC_LOG_SIZE;
+  parameter int DCACHE_SET_SIZE = 1 << DCACHE_SET_LOG_SIZE;
+
   /* Speculative Execution */
   parameter int SPEC_EXEC_LOG_DEPTH = 1;
   parameter int SPEC_EXEC_DEPTH = 1 << SPEC_EXEC_LOG_DEPTH;

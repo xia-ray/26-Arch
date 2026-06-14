@@ -6,6 +6,7 @@
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 `include "src/bi_com.sv"
+`include "src/backend/dcache.sv"
 
 module mem_adapter
   import common::dbus_req_t;
@@ -29,18 +30,31 @@ module mem_adapter
   logic response_done;
   logic selected_read;
   logic accept_req;
+  logic cache_accept;
   lsu_lane_t selected_lsu_lane;
   dbus_req_t selected_dbus_req;
+  bi_com #(
+      .ReqT (common::dbus_req_t),
+      .RespT(common::word_t)
+  ) dcache_com ();
   mem_adapter_rreq_t rreq[LSU_CNT - 1 : 0];
   logic read_valid[LSU_CNT - 1 : 0];
   mem_adapter_wreq_t wreq;
   mem_adapter_rresp_t dbus_rresp;
 
-  assign dbus_o.valid = busy;
-  assign dbus_o.req_data = dbus_req_reg;
-  assign dbus_rresp = mem_adapter_rresp_t'(dbus_o.resp_data);
-  assign response_done = busy && dbus_o.done;
-  assign accept_req = !busy && (write_i.valid || selected_read);
+  dcache dcache_i (
+      .clk_i (clk_i),
+      .rst_i (rst_i),
+      .cpu_i (dcache_com),
+      .dbus_o(dbus_o)
+  );
+
+  assign dcache_com.valid = busy;
+  assign dcache_com.req_data = dbus_req_reg;
+  assign dbus_rresp = mem_adapter_rresp_t'(dcache_com.resp_data);
+  assign response_done = busy && dcache_com.done;
+  assign cache_accept = dcache_com.accept;
+  assign accept_req = !busy && cache_accept && (write_i.valid || selected_read);
   assign wreq = mem_adapter_wreq_t'(write_i.req_data);
 
   for (genvar i = 0; i < LSU_CNT; i++) begin : gen_read_com
@@ -96,11 +110,13 @@ module mem_adapter
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("mem_adapter", $sformatf(
-                           "rst=%0b busy=%0b store=%0b lane=%0d dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
+                           "rst=%0b busy=%0b store=%0b lane=%0d cache_accept=%0b cache_done=%0b dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
                            rst_i,
                            busy,
                            curr_req_store,
                            curr_lsu_lane,
+                           cache_accept,
+                           dcache_com.done,
                            dbus_o.valid,
                            dbus_o.accept,
                            dbus_o.done,
