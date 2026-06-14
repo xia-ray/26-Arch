@@ -23,6 +23,8 @@ module lsu
 (
     input logic clk_i,
     input logic rst_i,
+    uni_com.dst pipeline_ctrl_i,
+    uni_com.src pipeline_ctrl_o,
     // execution packet
     uni_com.dst exec_packet_i,
     // lsq
@@ -43,9 +45,24 @@ module lsu
   mem_adapter_rreq_t  mem_rreq;
   mem_adapter_rresp_t mem_rresp;
   completion_packet_t completion_packet;
+  core_backend_pkg::ctrl_t pipeline_ctrl;
+  logic exec_flushed;
+  logic load_flushed;
+  logic completion_flushed;
 
   assign exec_packet = lsu_exec_packet_t'(exec_packet_i.data);
-  assign exec_packet_i.ack = !load_pending && !completion_packet_o.valid;
+  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
+  assign exec_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, exec_packet.instr_mask);
+  assign load_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, load_packet.instr_mask);
+  assign completion_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, completion_packet.instr_mask);
+  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
+  assign pipeline_ctrl_o.data = pipeline_ctrl;
+  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
+  assign exec_packet_i.consume = exec_packet_i.valid &&
+      (!load_pending || load_flushed) && (!completion_packet_o.valid || completion_flushed);
   assign completion_packet_o.data = completion_packet;
   assign lsq_sync_req_o.data = lsq_sync_req;
   assign lsq_fwd_o.req_data = lsq_fwd_req;
@@ -72,7 +89,7 @@ module lsu
         lsq_sync_req_o.valid = 1'b1;
         lsq_sync_req = lsq_sync_req_from_packet(load_packet, load_data(load_packet, mem_rresp));
       end
-    end else if (exec_packet_i.valid && exec_packet_i.ack) begin
+    end else if (exec_packet_i.valid && exec_packet_i.consume && !exec_flushed) begin
       case (exec_packet.instr.ls_type)
         LS_STORE: begin
           lsq_sync_req_o.valid = 1'b1;
@@ -117,22 +134,39 @@ module lsu
       completion_packet_o.valid <= 1'b0;
       completion_packet <= '0;
     end else begin
-      if (completion_packet_o.valid && completion_packet_o.ack) completion_packet_o.valid <= 1'b0;
+      if (pipeline_ctrl_i.valid && completion_flushed) begin
+        completion_packet_o.valid <= 1'b0;
+        completion_packet <= '0;
+      end else if (completion_packet_o.valid && completion_packet_o.consume)
+        completion_packet_o.valid <= 1'b0;
 
-      if (load_pending && mem_read_o.done) begin
+      if (load_flushed) begin
+        load_pending <= 1'b0;
+        load_mem_acked <= 1'b0;
+      end else if (pipeline_ctrl_i.valid) begin
+        load_packet.instr_mask <= core_backend_pkg::ctrl_apply_mask(
+            pipeline_ctrl, load_packet.instr_mask
+        );
+        completion_packet.instr_mask <= core_backend_pkg::ctrl_apply_mask(
+            pipeline_ctrl, completion_packet.instr_mask
+        );
+      end
+
+      if (load_pending && mem_read_o.done && !load_flushed) begin
         load_pending <= 1'b0;
         load_mem_acked <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(load_packet, load_data(load_packet, mem_rresp));
-      end else if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked && lsq_fwd_o.done) begin
+      end else if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked && lsq_fwd_o.done &&
+                   !load_flushed) begin
         load_pending <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(
             load_packet, load_data(load_packet, lsq_fwd_resp)
         );
-      end else if (load_pending && mem_read_o.accept) begin
+      end else if (load_pending && mem_read_o.accept && !load_flushed) begin
         load_mem_acked <= 1'b1;
-      end else if (exec_packet_i.valid && exec_packet_i.ack) begin
+      end else if (exec_packet_i.valid && exec_packet_i.consume && !exec_flushed) begin
         case (exec_packet.instr.ls_type)
           LS_STORE: begin
             completion_packet_o.valid <= 1'b1;
@@ -231,34 +265,60 @@ module lsu
 
   function automatic completion_packet_t completion_packet_store(input lsu_exec_packet_t packet);
     return
-    '{dst_reg: packet.dst_reg, dst_data: '0, reorder_buffer_idx: packet.reorder_buffer_idx}
+    '{
+        dst_reg: packet.dst_reg,
+        dst_data: '0,
+        reorder_buffer_idx: packet.reorder_buffer_idx,
+        instr_mask: packet.instr_mask
+    }
     ;
   endfunction
 
   function automatic completion_packet_t completion_packet_load(input lsu_exec_packet_t packet,
                                                                 input common::word_t data);
     return
-    '{dst_reg: packet.dst_reg, dst_data: data, reorder_buffer_idx: packet.reorder_buffer_idx}
+    '{
+        dst_reg: packet.dst_reg,
+        dst_data: data,
+        reorder_buffer_idx: packet.reorder_buffer_idx,
+        instr_mask: packet.instr_mask
+    }
     ;
   endfunction
 
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("lsu", $sformatf(
-                           "rst_i=%0b valid_i=%0b ack_o=%0b load_pending=%0b ready_o=%0b cp_ack=%0b rob=%0d lsq=%0d rvalid=%0b rdone=%0b rdata=%016h completion_rob=%0d completion_data=%016h\n",
+                           "rst=%0b valid=%0b ack=%0b load_pending=%0b load_acked=%0b ready=%0b cp_ack=%0b rob=%0d lsq=%0d instr_mask=%0h load_mask=%0h rvalid=%0b raccept=%0b rdone=%0b rdata=%016h fwd_valid=%0b fwd_done=%0b sync_valid=%0b completion_valid=%0b completion_rob=%0d completion_data=%016h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b load_flushed=%0b completion_flushed=%0b\n",
                            rst_i,
                            exec_packet_i.valid,
-                           exec_packet_i.ack,
+                           exec_packet_i.consume,
                            load_pending,
+                           load_mem_acked,
                            completion_packet_o.valid,
-                           completion_packet_o.ack,
+                           completion_packet_o.consume,
                            exec_packet.reorder_buffer_idx,
                            exec_packet.lsq_idx,
+                           exec_packet.instr_mask,
+                           load_packet.instr_mask,
                            mem_read_o.valid,
+                           mem_read_o.accept,
                            mem_read_o.done,
                            mem_rresp,
+                           lsq_fwd_o.valid,
+                           lsq_fwd_o.done,
+                           lsq_sync_req_o.valid,
+                           completion_packet_o.valid,
                            completion_packet.reorder_buffer_idx,
-                           completion_packet.dst_data
+                           completion_packet.dst_data,
+                           completion_packet.instr_mask,
+                           pipeline_ctrl_i.valid,
+                           pipeline_ctrl_i.consume,
+                           pipeline_ctrl.ctrl_type,
+                           pipeline_ctrl.spec_mask,
+                           exec_flushed,
+                           load_flushed,
+                           completion_flushed
                            ));
   end
 

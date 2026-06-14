@@ -19,7 +19,7 @@ module creg_file
   creg_wreq_t wreq;
 
   assign wreq = creg_wreq_t'(wreq_i.data);
-  assign wreq_i.ack = 1'b1;
+  assign wreq_i.consume = wreq_i.valid;
 
   always_ff @(posedge clk_i) begin : write_driver
     if (wreq_i.valid && wreq.en && wreq.rd != 0) regs[wreq.rd-1] <= wreq.data;

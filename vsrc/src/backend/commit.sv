@@ -23,6 +23,7 @@ module commit
     uni_com.src creg_wreq_o,
     uni_com.src preg_free_o,
     uni_com.src rat_free_o,
+    uni_com.src rat_snapshot_free_o,
     bi_com.req mem_write_o
 );
 
@@ -72,6 +73,8 @@ module commit
   assign preg_free_o.data = preg_freq;
   assign rat_free_o.valid = rob_head_ack && rob_head.stale_preg_dst.wen;
   assign rat_free_o.data = rob_head.stale_preg_dst;
+  assign rat_snapshot_free_o.valid = rob_head_ack && rob_head.stale_preg_dst.wen;
+  assign rat_snapshot_free_o.data = rob_head.stale_preg_dst;
 
   always_ff @(posedge clk_i) begin : commit_driver
     if (rst_i) begin

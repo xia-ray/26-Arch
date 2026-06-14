@@ -3,6 +3,10 @@
 
 package core_conf_pkg;
 
+  /* Fusion Queue */
+  parameter int FUSION_BUFFER_LOG_SIZE = 2;
+  parameter int FUSION_BUFFER_SIZE = 1 << FUSION_BUFFER_LOG_SIZE;
+
   /* Reorder buffer */
   parameter int ROB_LOG_SIZE = 3;
   parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
@@ -35,6 +39,10 @@ package core_conf_pkg;
   parameter int LSQ_LOG_SIZE = 3;
   parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
   parameter bit LSQ_FORWARD_ENABLE = 1'b1;
+
+  /* Speculative Execution */
+  parameter int SPEC_EXEC_LOG_DEPTH = 1;
+  parameter int SPEC_EXEC_DEPTH = 1 << SPEC_EXEC_LOG_DEPTH;
 
 endpackage
 

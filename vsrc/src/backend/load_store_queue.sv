@@ -22,11 +22,13 @@ module load_store_queue
   import core_backend_pkg::lsq_fwd_resp_t;
   import core_backend_pkg::lsq_head_req_t;
   import core_backend_pkg::lsq_regist_req_t;
+  import core_backend_pkg::lsq_regist_resp_t;
 (
     input logic clk_i,
     input logic rst_i,
-    uni_com.dst regist_i,
-    sig_com.src nxt_lsq_idx_o,
+    bi_com.resp regist_i,
+    sig_com.src tail_o,
+    uni_com.dst recover_i,
     bi_com.resp head_i,
     uni_com.dst free_i,
     uni_com.dst sync_req_i[LSU_CNT - 1 : 0],
@@ -36,6 +38,8 @@ module load_store_queue
   lsq_entry_t entries[LSQ_SIZE - 1 : 0];
   logic [LSQ_LOG_SIZE : 0] st, ed;
   lsq_regist_req_t regist_req;
+  lsq_regist_resp_t regist_resp;
+  core_backend_pkg::lsq_ptr_t recover_tail;
   lsq_head_req_t head_req;
   lsq_sync_req_t sync_req[LSU_CNT - 1 : 0];
   lsq_fwd_req_t fwd_req[LSU_CNT - 1 : 0];
@@ -45,22 +49,27 @@ module load_store_queue
   logic fwd_done[LSU_CNT - 1 : 0];
   logic full, head_valid, head_match;
 
-  assign regist_req = lsq_regist_req_t'(regist_i.data);
+  assign regist_req = lsq_regist_req_t'(regist_i.req_data);
+  assign recover_tail = core_backend_pkg::lsq_ptr_t'(recover_i.data);
   assign head_req = lsq_head_req_t'(head_i.req_data);
-  assign nxt_lsq_idx_o.data = lsq_idx_t'(ed);
+  assign tail_o.data = ed;
   assign full = st[LSQ_LOG_SIZE] != ed[LSQ_LOG_SIZE] && lsq_idx_t'(st) == lsq_idx_t'(ed);
   assign head_valid = st != ed;
   assign head_match = head_valid && entries[lsq_idx_t'(st)].rob_idx == head_req.rob_idx;
-  assign regist_i.ack = !full;
+  assign regist_i.accept = !full;
+  assign regist_i.done = !full;
+  assign regist_resp = '{idx: lsq_idx_t'(ed)};
+  assign regist_i.resp_data = regist_resp;
   assign head_i.accept = head_match;
   assign head_i.done = head_match;
   assign head_i.resp_data = head_match ? entries[lsq_idx_t'(st)] : '0;
-  assign free_i.ack = head_match;
+  assign free_i.consume = free_i.valid && head_match;
+  assign recover_i.consume = recover_i.valid;
 
   for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsq_com
     assign sync_req[i] = lsq_sync_req_t'(sync_req_i[i].data);
     assign sync_valid[i] = sync_req_i[i].valid;
-    assign sync_req_i[i].ack = 1'b1;
+    assign sync_req_i[i].consume = sync_req_i[i].valid;
     assign fwd_req[i] = lsq_fwd_req_t'(fwd_i[i].req_data);
     assign fwd_valid[i] = fwd_i[i].valid;
     assign fwd_i[i].accept = fwd_i[i].valid;
@@ -72,9 +81,22 @@ module load_store_queue
     if (rst_i) begin
       st <= '0;
       ed <= '0;
+    end else if (recover_i.valid) begin
+      ed <= recover_tail;
+      for (int i = 0; i < LSU_CNT; i++) begin
+        if (sync_valid[i]) begin
+          entries[sync_req[i].entry_idx].addr   <= sync_req[i].addr;
+          entries[sync_req[i].entry_idx].strobe <= sync_req[i].strobe;
+          entries[sync_req[i].entry_idx].data   <= sync_req[i].data;
+          entries[sync_req[i].entry_idx].sync   <= 1'b1;
+        end
+      end
+      if (free_i.valid && free_i.consume) begin
+        st <= st + 1;
+      end
     end else begin
       // register
-      if (regist_i.valid && regist_i.ack) begin
+      if (regist_i.valid && regist_i.accept) begin
         entries[lsq_idx_t'(ed)].ls_type <= regist_req.instr.ls_type;
         entries[lsq_idx_t'(ed)].size <= regist_req.instr.size;
         entries[lsq_idx_t'(ed)].strobe <= '0;
@@ -92,7 +114,7 @@ module load_store_queue
         end
       end
       // retire
-      if (free_i.valid && free_i.ack) begin
+      if (free_i.valid && free_i.consume) begin
         st <= st + 1;
       end
     end

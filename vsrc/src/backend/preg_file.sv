@@ -16,6 +16,7 @@ module preg_file
   import core_backend_pkg::preg_status_t;
   import core_backend_pkg::preg_rreq_t;
   import core_backend_pkg::preg_rresp_t;
+  import core_backend_pkg::preg_dst_t;
   import core_backend_pkg::preg_wreq_t;
   import core_backend_pkg::preg_freq_t;
 (
@@ -23,6 +24,7 @@ module preg_file
     input logic rst_i,
     sig_com.src status_o,
     bi_com.resp read_i,
+    uni_com.dst alloc_i,
     uni_com.dst write_i,
     uni_com.dst free_i
 );
@@ -39,6 +41,7 @@ module preg_file
   preg_status_t status;
   preg_rreq_t rreq;
   preg_rresp_t rresp;
+  preg_dst_t alloc;
   preg_wreq_t wreq;
   preg_freq_t freq;
 
@@ -47,10 +50,19 @@ module preg_file
   assign read_i.accept = 1'b1;
   assign read_i.done = 1'b1;
   assign read_i.resp_data = rresp;
+  assign alloc = preg_dst_t'(alloc_i.data);
   assign wreq = preg_wreq_t'(write_i.data);
   assign freq = preg_freq_t'(free_i.data);
-  assign write_i.ack = 1'b1;
-  assign free_i.ack = 1'b1;
+  assign alloc_i.consume = alloc_i.valid;
+  assign write_i.consume = write_i.valid;
+  assign free_i.consume = free_i.valid;
+
+  function automatic common::word_t read_value_with_wb(input core_backend_pkg::preg_addr_t addr);
+    if (write_i.valid && wreq.en && wreq.rd == addr) begin
+      return wreq.data;
+    end
+    return regs[addr].value;
+  endfunction
 
   always_comb begin : regs_driver
     regs[0] = '{valid: 1'b1, value: '0};
@@ -70,8 +82,10 @@ module preg_file
       end
     end else begin
       // read request
-      rresp.data1 <= regs[rreq.rs1].value;
-      rresp.data2 <= regs[rreq.rs2].value;
+      rresp.data1 <= read_value_with_wb(rreq.rs1);
+      rresp.data2 <= read_value_with_wb(rreq.rs2);
+      // allocation reserves the physical register for a future producer
+      if (alloc_i.valid && alloc.wen && alloc.rd != '0) var_regs[alloc.rd-1].valid <= 1'b0;
       // write request
       if (write_i.valid && wreq.en && wreq.rd != '0)
         var_regs[wreq.rd-1] <= '{valid: 1'b1, value: wreq.data};

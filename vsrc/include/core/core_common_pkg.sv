@@ -52,14 +52,22 @@ package core_common_pkg;
 
   /* Branch Instruction */
   typedef enum u3 {
-    BR_JUMP,
     BR_BEQ,
     BR_BNE,
     BR_BLT,
     BR_BGE,
     BR_BLTU,
     BR_BGEU
-  } br_instr_e;
+  } br_type_e;
+  /* Branch Prediction */
+  typedef struct packed {
+    common::addr_t target;
+  } br_pred_info_t;
+  typedef struct packed {
+    logic jmp, use_pc;
+    br_type_e br_type;
+    br_pred_info_t pred_info;
+  } br_instr_t;
 
   /* Load Store Instruction */
   typedef enum logic {
@@ -77,13 +85,14 @@ package core_common_pkg;
     INSTR_ALU,
     INSTR_MUL,
     INSTR_DIV,
-    INSTR_LS
+    INSTR_LS,
+    INSTR_BR
   } instr_type_e;
   typedef union packed {
     alu_instr_t alu_instr;
     mul_instr_t mul_instr;
     div_instr_t div_instr;
-    br_instr_e  br_instr;
+    br_instr_t  br_instr;
     ls_instr_t  ls_instr;
   } instr_val_t;
   typedef struct packed {
@@ -106,18 +115,19 @@ package core_common_pkg;
     creg_dst_t dst;
   } creg_path_t;
 
-  /* Decode Packet */
+  /* Instruction Packet */
   typedef struct packed {
     generic_instr_t generic_instr;
     creg_path_t reg_path;
     instr_word_t instr_word;
     common::addr_t pc;
-  } decode_packet_t;
+  } instr_packet_t;
 
-  /* Branch Request */
+  /* Branch Packet*/
   typedef struct packed {
+    logic pred_correct;
     logic take_branch;
-    common::addr_t addr;
+    common::addr_t origin, target;
   } br_packet_t;
 
 endpackage

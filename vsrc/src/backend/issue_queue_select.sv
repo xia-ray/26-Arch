@@ -14,6 +14,7 @@ module issue_queue_select
   import core_conf_pkg::ALU_CNT;
   import core_conf_pkg::MUL_CNT;
   import core_conf_pkg::DIV_CNT;
+  import core_conf_pkg::BRU_CNT;
   import core_conf_pkg::LSU_CNT;
   import core_backend_pkg::fu_lane_t;
   import core_backend_pkg::issue_packet_t;
@@ -21,12 +22,16 @@ module issue_queue_select
   import core_backend_pkg::issue_queue_entry_t;
 (
     sig_com.dst entries_i,
+    input logic pipeline_ctrl_valid_i,
+    input core_backend_pkg::ctrl_t pipeline_ctrl_i,
     sig_com.dst reorder_buffer_head_i,
+    sig_com.dst issue_packet_available_i,
     sig_com.src select_o,
     uni_com.src issue_packet_o,
     sig_com.dst alu_available_i[ALU_CNT - 1 : 0],
     sig_com.dst mul_available_i[MUL_CNT - 1 : 0],
     sig_com.dst div_available_i[DIV_CNT - 1 : 0],
+    sig_com.dst bru_available_i[BRU_CNT - 1 : 0],
     sig_com.dst lsu_available_i[LSU_CNT - 1 : 0]
 );
 
@@ -44,6 +49,7 @@ module issue_queue_select
   logic alu_available[ALU_CNT - 1 : 0];
   logic mul_available[MUL_CNT - 1 : 0];
   logic div_available[DIV_CNT - 1 : 0];
+  logic bru_available[BRU_CNT - 1 : 0];
   logic lsu_available[LSU_CNT - 1 : 0];
 
   assign reorder_buffer_head = core_backend_pkg::reorder_buffer_idx_t'(reorder_buffer_head_i.data);
@@ -59,6 +65,9 @@ module issue_queue_select
   end
   for (genvar i = 0; i < DIV_CNT; i++) begin : gen_div_available
     assign div_available[i] = div_available_i[i].data;
+  end
+  for (genvar i = 0; i < BRU_CNT; i++) begin : gen_bru_available
+    assign bru_available[i] = bru_available_i[i].data;
   end
   for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsu_available
     assign lsu_available[i] = lsu_available_i[i].data;
@@ -85,60 +94,66 @@ module issue_queue_select
       select[i] = 1'b0;
     end
 
-    if (issue_packet_o.ack) begin
-      for (int entry = 0; entry < ISSUE_QUEUE_SIZE; entry++) begin
-        entry_path_available = 1'b0;
-        entry_lane = '0;
-        if (entries[entry].valid && entries[entry].packet.rs1_ready && entries[entry].packet.rs2_ready) begin
-          case (entries[entry].packet.instr.instr_type)
-            core_common_pkg::INSTR_ALU: begin
-              for (int path = 0; path < ALU_CNT; path++) begin
-                if (!entry_path_available && alu_available[path]) begin
-                  entry_path_available = 1'b1;
-                  entry_lane = fu_lane_t'(path);
-                end
+    for (int entry = 0; entry < ISSUE_QUEUE_SIZE; entry++) begin
+      entry_path_available = 1'b0;
+      entry_lane = '0;
+      if (entries[entry].valid && entries[entry].packet.rs1_ready && entries[entry].packet.rs2_ready) begin
+        case (entries[entry].packet.instr.instr_type)
+          core_common_pkg::INSTR_ALU: begin
+            for (int path = 0; path < ALU_CNT; path++) begin
+              if (!entry_path_available && alu_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
               end
             end
-            core_common_pkg::INSTR_MUL: begin
-              for (int path = 0; path < MUL_CNT; path++) begin
-                if (!entry_path_available && mul_available[path]) begin
-                  entry_path_available = 1'b1;
-                  entry_lane = fu_lane_t'(path);
-                end
-              end
-            end
-            core_common_pkg::INSTR_DIV: begin
-              for (int path = 0; path < DIV_CNT; path++) begin
-                if (!entry_path_available && div_available[path]) begin
-                  entry_path_available = 1'b1;
-                  entry_lane = fu_lane_t'(path);
-                end
-              end
-            end
-            core_common_pkg::INSTR_LS: begin
-              for (int path = 0; path < LSU_CNT; path++) begin
-                if (!entry_path_available && lsu_available[path]) begin
-                  entry_path_available = 1'b1;
-                  entry_lane = fu_lane_t'(path);
-                end
-              end
-            end
-            default: begin
-            end
-          endcase
-
-          if (entry_path_available && (!candidate_valid || entry_order[entry] < candidate_order)) begin
-            candidate_valid = 1'b1;
-            candidate_entry = entry[ISSUE_QUEUE_LOG_SIZE-1 : 0];
-            candidate_order = entry_order[entry];
-            candidate_lane  = entry_lane;
           end
+          core_common_pkg::INSTR_MUL: begin
+            for (int path = 0; path < MUL_CNT; path++) begin
+              if (!entry_path_available && mul_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
+              end
+            end
+          end
+          core_common_pkg::INSTR_DIV: begin
+            for (int path = 0; path < DIV_CNT; path++) begin
+              if (!entry_path_available && div_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
+              end
+            end
+          end
+          core_common_pkg::INSTR_LS: begin
+            for (int path = 0; path < LSU_CNT; path++) begin
+              if (!entry_path_available && lsu_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
+              end
+            end
+          end
+          core_common_pkg::INSTR_BR: begin
+            for (int path = 0; path < BRU_CNT; path++) begin
+              if (!entry_path_available && bru_available[path]) begin
+                entry_path_available = 1'b1;
+                entry_lane = fu_lane_t'(path);
+              end
+            end
+          end
+          default: begin
+          end
+        endcase
+
+        if (entry_path_available && (!candidate_valid || entry_order[entry] < candidate_order)) begin
+          candidate_valid = 1'b1;
+          candidate_entry = entry[ISSUE_QUEUE_LOG_SIZE-1 : 0];
+          candidate_order = entry_order[entry];
+          candidate_lane  = entry_lane;
         end
       end
     end
 
     if (candidate_valid) begin
-      select[candidate_entry] = 1'b1;
+      select[candidate_entry] = issue_packet_available_i.data;
       issue_packet = '{packet: entries[candidate_entry].packet, lane: candidate_lane};
     end
   end

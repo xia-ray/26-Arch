@@ -4,6 +4,7 @@
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 `include "src/bi_com.sv"
 
 module mem_adapter
@@ -38,7 +39,7 @@ module mem_adapter
   assign dbus_o.valid = busy;
   assign dbus_o.req_data = dbus_req_reg;
   assign dbus_rresp = mem_adapter_rresp_t'(dbus_o.resp_data);
-  assign response_done = busy && dbus_o.accept && dbus_o.done;
+  assign response_done = busy && dbus_o.done;
   assign accept_req = !busy && (write_i.valid || selected_read);
   assign wreq = mem_adapter_wreq_t'(write_i.req_data);
 
@@ -90,6 +91,32 @@ module mem_adapter
         dbus_req_reg <= selected_dbus_req;
       end
     end
+  end
+
+  /* Log */
+  always_ff @(posedge clk_i) begin : log_driver
+    core_log_pkg::file_log("mem_adapter", $sformatf(
+                           "rst=%0b busy=%0b store=%0b lane=%0d dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
+                           rst_i,
+                           busy,
+                           curr_req_store,
+                           curr_lsu_lane,
+                           dbus_o.valid,
+                           dbus_o.accept,
+                           dbus_o.done,
+                           accept_req,
+                           response_done,
+                           write_i.valid,
+                           write_i.accept,
+                           write_i.done,
+                           selected_read,
+                           selected_lsu_lane,
+                           dbus_req_reg.addr,
+                           dbus_req_reg.size,
+                           dbus_req_reg.strobe,
+                           dbus_req_reg.data,
+                           dbus_rresp
+                           ));
   end
 
   function automatic dbus_req_t rreq2dreq(input mem_adapter_rreq_t rreq_i);

@@ -9,7 +9,10 @@ package core_backend_pkg;
   /* Trivial Types */
   typedef logic [core_conf_pkg::PREG_LOG_SIZE - 1:0] preg_addr_t;
   typedef logic [core_conf_pkg::ROB_LOG_SIZE - 1:0] reorder_buffer_idx_t;
+  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] reorder_buffer_ptr_t;
   typedef logic [core_conf_pkg::LSQ_LOG_SIZE - 1 : 0] lsq_idx_t;
+  typedef logic [core_conf_pkg::LSQ_LOG_SIZE : 0] lsq_ptr_t;
+  typedef logic [core_conf_pkg::SPEC_EXEC_DEPTH - 1 : 0] spec_mask_t;
   localparam int ALU_LANE_WIDTH = core_conf_pkg::ALU_CNT <= 1 ? 1 : $clog2(core_conf_pkg::ALU_CNT);
   localparam int MUL_LANE_WIDTH = core_conf_pkg::MUL_CNT <= 1 ? 1 : $clog2(core_conf_pkg::MUL_CNT);
   localparam int DIV_LANE_WIDTH = core_conf_pkg::DIV_CNT <= 1 ? 1 : $clog2(core_conf_pkg::DIV_CNT);
@@ -43,7 +46,7 @@ package core_backend_pkg;
     preg_src_t src;
     preg_dst_t dst;
   } preg_path_t;
-  typedef struct packed {common::word_t data1, data2, imm;} pdata_src_t;
+  typedef struct packed {common::word_t data1, data2, imm, pc;} pdata_src_t;
   typedef common::word_t pdata_dst_t;
 
   /* Issue Packet */
@@ -51,8 +54,11 @@ package core_backend_pkg;
     preg_path_t reg_path;
     logic rs1_ready, rs2_ready;
     core_common_pkg::generic_instr_t instr;
+    common::word_t pc;
     reorder_buffer_idx_t reorder_buffer_idx;
     lsq_idx_t lsq_idx;
+    spec_mask_t instr_mask;
+    spec_mask_t spec_mask;
   } issue_packet_t;
 
   /* Functional Unit Issue Packets */
@@ -60,16 +66,19 @@ package core_backend_pkg;
     preg_path_t reg_path;
     core_common_pkg::alu_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } alu_issue_packet_t;
   typedef struct packed {
     preg_path_t reg_path;
     core_common_pkg::mul_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } mul_issue_packet_t;
   typedef struct packed {
     preg_path_t reg_path;
     core_common_pkg::div_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } div_issue_packet_t;
 
   /* Execution Packet */
@@ -78,18 +87,21 @@ package core_backend_pkg;
     preg_dst_t dst_reg;
     core_common_pkg::alu_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } alu_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::mul_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } mul_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::div_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } div_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
@@ -97,11 +109,15 @@ package core_backend_pkg;
     core_common_pkg::ls_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
     lsq_idx_t lsq_idx;
+    spec_mask_t instr_mask;
   } lsu_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
-    core_common_pkg::br_instr_e instr;
+    preg_dst_t dst_reg;
+    core_common_pkg::br_instr_t instr;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
+    spec_mask_t spec_mask;
   } bru_exec_packet_t;
 
   /* Completion Packet */
@@ -109,6 +125,7 @@ package core_backend_pkg;
     preg_dst_t dst_reg;
     pdata_dst_t dst_data;
     reorder_buffer_idx_t reorder_buffer_idx;
+    spec_mask_t instr_mask;
   } completion_packet_t;
 
   /* Physical Register File */
@@ -157,6 +174,12 @@ package core_backend_pkg;
     core_backend_pkg::preg_path_t preg_path;
     core_backend_pkg::preg_dst_t  stale_preg_dst;
   } rat_dispatch_resp_t;
+  typedef struct {
+    preg_addr_t rat[CREG_SIZE - 1 : 0];
+    preg_addr_t free_list[FREE_LIST_SIZE - 1 : 0];
+    logic [FREE_LIST_IDX_WIDTH - 1 : 0] free_head, free_tail;
+    logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_count;
+  } rat_state_t;
 
   /* Reorder Buffer */
   typedef struct packed {
@@ -167,6 +190,7 @@ package core_backend_pkg;
     core_backend_pkg::preg_dst_t stale_preg_dst;
     logic is_ls;
   } rob_regist_req_t;
+  typedef struct packed {reorder_buffer_idx_t idx;} rob_regist_resp_t;
   typedef struct packed {logic consume;} rob_head_req_t;
   typedef struct packed {
     reorder_buffer_idx_t   idx;
@@ -200,6 +224,7 @@ package core_backend_pkg;
     core_common_pkg::ls_instr_t instr;
     reorder_buffer_idx_t rob_idx;
   } lsq_regist_req_t;
+  typedef struct packed {lsq_idx_t idx;} lsq_regist_resp_t;
 
   /* Memory Adapter */
   typedef struct packed {
@@ -221,6 +246,47 @@ package core_backend_pkg;
     common::creg_addr_t rd;
     common::word_t data;
   } creg_wreq_t;
+
+  /* Branch Packet */
+  typedef struct packed {
+    logic pred_correct;
+    logic take_branch;
+    common::addr_t origin, target;
+    spec_mask_t spec_mask;
+    spec_mask_t instr_mask; // speculative masking of the current instruction
+  } br_packet_t;
+
+  /* Speculative Control */
+  typedef struct packed {
+    spec_mask_t mask;
+  } spec_tag_t;
+  localparam int CREG_SIZE = 32;
+  localparam int FREE_LIST_SIZE = core_conf_pkg::PREG_SIZE - CREG_SIZE;
+  localparam int FREE_LIST_CNT_WIDTH = $clog2(FREE_LIST_SIZE + 1);
+  localparam int FREE_LIST_IDX_WIDTH = $clog2(FREE_LIST_SIZE);
+  typedef struct {
+    rat_state_t rat_state;
+    reorder_buffer_ptr_t rob_tail;
+    lsq_ptr_t lsq_tail;
+    spec_mask_t spec_state;
+  } spec_snapshot_t;
+  typedef enum logic {
+    CTRL_CONFIRM,
+    CTRL_FLUSH
+  } ctrl_type_e;
+  typedef struct packed {
+    ctrl_type_e ctrl_type;
+    spec_mask_t spec_mask;
+    core_common_pkg::br_packet_t br_packet;
+  } ctrl_t;
+
+  function automatic logic ctrl_flush_packet(input ctrl_t ctrl, input spec_mask_t instr_mask);
+    return ctrl.ctrl_type == CTRL_FLUSH && |(instr_mask & ctrl.spec_mask);
+  endfunction
+
+  function automatic spec_mask_t ctrl_apply_mask(input ctrl_t ctrl, input spec_mask_t instr_mask);
+    return ctrl.ctrl_type == CTRL_CONFIRM ? instr_mask & ~ctrl.spec_mask : instr_mask;
+  endfunction
 
 endpackage
 

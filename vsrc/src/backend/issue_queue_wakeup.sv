@@ -26,7 +26,7 @@ module issue_queue_wakeup
   logic [ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs2;
 
   assign preg_wreq = core_backend_pkg::preg_wreq_t'(preg_wreq_i.data);
-  assign preg_wreq_i.ack = 1'b1;
+  assign preg_wreq_i.consume = preg_wreq_i.valid;
   assign wakeup_rs1_o.data = wakeup_rs1;
   assign wakeup_rs2_o.data = wakeup_rs2;
 

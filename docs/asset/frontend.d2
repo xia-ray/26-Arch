@@ -1,5 +1,6 @@
 grid-columns: 2
-grid-rows: 2
+grid-rows: 4
+grid-gap: 100
 
 classes: {
   state: {
@@ -7,11 +8,22 @@ classes: {
   }
 }
 
+PC
 InstrFetch
 InstrDecode
-# DecodeQueue
-PC
+FusionQueue: {
+  grid-rows: 1
+  grid-gap: 0
+  DecodeBuffer
+  FusionDetector
+}
+BranchPredictor
+IBus: {
+  ICache
+}
 
-InstrFetch <-> PC
+PC <-> BranchPredictor: NextPC
+PC -> InstrFetch: PC
+InstrFetch <-> IBus: InstrWord
 InstrFetch -> InstrDecode: FetchPacket
-# InstrDecode -> DecodeQueue: DecodePacket
+InstrDecode -> FusionQueue: DecodePacket

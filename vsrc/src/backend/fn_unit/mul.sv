@@ -19,6 +19,8 @@ module mul
 (
     input logic clk_i,
     input logic rst_i,
+    uni_com.dst pipeline_ctrl_i,
+    uni_com.src pipeline_ctrl_o,
     uni_com.dst exec_packet_i,
     uni_com.src completion_packet_o
 );
@@ -29,6 +31,7 @@ module mul
   logic req_wd;
   preg_dst_t req_dst_reg;
   reorder_buffer_idx_t req_reorder_buffer_idx;
+  core_backend_pkg::spec_mask_t req_instr_mask;
   common::word_t op1, op2, res;
   common::word_t lhs_value, rhs_value, lhs_mag, rhs_mag;
   logic lhs_negative, rhs_negative;
@@ -36,11 +39,26 @@ module mul
   logic [2 * XLEN - 1 : 0] partial_sum, signed_product;
   common::word_t multiplier;
   logic [6:0] cycles_left;
-  logic busy, product_negative;
+  logic busy, product_negative, can_update;
+  core_backend_pkg::ctrl_t pipeline_ctrl;
+  logic exec_flushed;
+  logic busy_flushed;
+  logic completion_flushed;
 
   assign exec_packet = mul_exec_packet_t'(exec_packet_i.data);
+  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
+  assign exec_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, exec_packet.instr_mask);
+  assign busy_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, req_instr_mask);
+  assign completion_flushed = pipeline_ctrl_i.valid &&
+      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, completion_packet.instr_mask);
+  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
+  assign pipeline_ctrl_o.data = pipeline_ctrl;
+  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
   assign busy = cycles_left != '0;
-  assign exec_packet_i.ack = !busy && (!completion_packet_o.valid || completion_packet_o.ack);
+  assign can_update = !busy && (!completion_packet_o.valid || completion_packet_o.consume);
+  assign exec_packet_i.consume = exec_packet_i.valid && can_update;
   assign completion_packet_o.data = completion_packet;
   assign partial_sum = accumulator + (multiplier[0] ? multiplicand : '0);
   assign signed_product = product_negative ? -partial_sum : partial_sum;
@@ -70,6 +88,7 @@ module mul
       req_wd <= 1'b0;
       req_dst_reg <= '0;
       req_reorder_buffer_idx <= '0;
+      req_instr_mask <= '0;
       op1 <= '0;
       op2 <= '0;
       multiplier <= '0;
@@ -79,9 +98,22 @@ module mul
       cycles_left <= '0;
       product_negative <= 1'b0;
     end else begin
-      if (completion_packet_o.valid && completion_packet_o.ack) completion_packet_o.valid <= 1'b0;
+      if (pipeline_ctrl_i.valid && completion_flushed) begin
+        completion_packet_o.valid <= 1'b0;
+        completion_packet <= '0;
+      end else if (completion_packet_o.valid && completion_packet_o.consume)
+        completion_packet_o.valid <= 1'b0;
 
-      if (exec_packet_i.ack && exec_packet_i.valid) begin
+      if (busy_flushed) begin
+        cycles_left <= '0;
+      end else if (pipeline_ctrl_i.valid) begin
+        req_instr_mask <= core_backend_pkg::ctrl_apply_mask(pipeline_ctrl, req_instr_mask);
+        completion_packet.instr_mask <= core_backend_pkg::ctrl_apply_mask(
+            pipeline_ctrl, completion_packet.instr_mask
+        );
+      end
+
+      if (exec_packet_i.consume && exec_packet_i.valid && !exec_flushed) begin
         op1 <= lhs_value;
         op2 <= rhs_value;
         multiplier <= lhs_mag;
@@ -94,6 +126,9 @@ module mul
         req_wd <= exec_packet.instr.wd;
         req_dst_reg <= exec_packet.dst_reg;
         req_reorder_buffer_idx <= exec_packet.reorder_buffer_idx;
+        req_instr_mask <= pipeline_ctrl_i.valid ?
+            core_backend_pkg::ctrl_apply_mask(pipeline_ctrl, exec_packet.instr_mask) :
+            exec_packet.instr_mask;
         completion_packet <= '0;
         completion_packet_o.valid <= 1'b0;
       end else if (busy) begin
@@ -114,7 +149,8 @@ module mul
               : (
               req_mul_op == MUL_LOW ? signed_product[XLEN-1 : 0] : signed_product[2*XLEN-1 : XLEN]
               ),
-              reorder_buffer_idx: req_reorder_buffer_idx
+              reorder_buffer_idx: req_reorder_buffer_idx,
+              instr_mask: req_instr_mask
           };
         end
       end
@@ -130,12 +166,12 @@ module mul
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("mul", $sformatf(
-                           "rst_i=%0b valid_i=%0b ack_o=%0b ready_o=%0b cp_ack=%0b busy=%0b cycles_left=%0d op1=%016h op2=%016h product=%032h res=%016h dst_wen=%0b dst=%0d rob=%0d completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h\n",
+                           "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b busy=%0b cycles_left=%0d op1=%016h op2=%016h product=%032h res=%016h dst_wen=%0b dst=%0d rob=%0d instr_mask=%0h req_mask=%0h completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b busy_flushed=%0b completion_flushed=%0b\n",
                            rst_i,
                            exec_packet_i.valid,
-                           exec_packet_i.ack,
+                           exec_packet_i.consume,
                            completion_packet_o.valid,
-                           completion_packet_o.ack,
+                           completion_packet_o.consume,
                            busy,
                            cycles_left,
                            op1,
@@ -145,11 +181,21 @@ module mul
                            exec_packet.dst_reg.wen,
                            exec_packet.dst_reg.rd,
                            exec_packet.reorder_buffer_idx,
+                           exec_packet.instr_mask,
+                           req_instr_mask,
                            completion_packet_o.valid,
                            completion_packet.reorder_buffer_idx,
                            completion_packet.dst_reg.wen,
                            completion_packet.dst_reg.rd,
-                           completion_packet.dst_data
+                           completion_packet.dst_data,
+                           completion_packet.instr_mask,
+                           pipeline_ctrl_i.valid,
+                           pipeline_ctrl_i.consume,
+                           pipeline_ctrl.ctrl_type,
+                           pipeline_ctrl.spec_mask,
+                           exec_flushed,
+                           busy_flushed,
+                           completion_flushed
                            ));
   end
 

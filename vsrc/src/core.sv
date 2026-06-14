@@ -6,6 +6,8 @@
 `endif
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`include "src/uni_com.sv"
+`include "src/pipeline_com.sv"
 `include "src/frontend.sv"
 `include "src/backend.sv"
 
@@ -25,11 +27,14 @@ module core
 
   /*************************************************** CPU Implementation Begin */
 
-  core_common_pkg::decode_packet_t decode_packet;
-  logic decode_packet_valid, decode_packet_ack;
+  pipeline_com #(
+      .DataT (core_common_pkg::instr_packet_t),
+      .CtrlT(core_common_pkg::br_packet_t)
+  ) instr_packet_com ();
   logic backend_busy;
 
   logic trace_commit_valid;
+  logic trace_commit_skip;
   common::addr_t trace_commit_pc;
   core_common_pkg::instr_word_t trace_commit_instr_word;
   logic trace_commit_wen;
@@ -49,9 +54,7 @@ module core
       .rst_i(reset_i),
       .ibus_req_o(ireq_o),
       .ibus_resp_i(iresp_i),
-      .decode_packet_o(decode_packet),
-      .ready_o(decode_packet_valid),
-      .ack_i(decode_packet_ack)
+      .instr_packet_o(instr_packet_com)
   );
 
   backend backend_i (
@@ -59,9 +62,7 @@ module core
       .rst_i(reset_i),
       .dbus_resp_i(dresp_i),
       .dbus_req_o(dreq_o),
-      .nxt_decode_packet_i(decode_packet),
-      .nxt_decode_packet_valid_i(decode_packet_valid),
-      .nxt_decode_packet_ack_o(decode_packet_ack),
+      .instr_packet_i(instr_packet_com),
       .busy_o(backend_busy)
   );
 
@@ -71,6 +72,7 @@ module core
   always_ff @(posedge clk_i) begin : difftest_trace_driver
     if (reset_i) begin
       trace_commit_valid <= 1'b0;
+      trace_commit_skip <= 1'b0;
       trace_commit_pc <= '0;
       trace_commit_instr_word <= '0;
       trace_commit_wen <= 1'b0;
@@ -83,6 +85,9 @@ module core
       trace_cycle_cnt <= trace_cycle_cnt + 64'd1;
       trace_instr_cnt <= trace_instr_cnt + (backend_i.rob_head_ack ? 64'd1 : 64'd0);
       trace_commit_valid <= backend_i.rob_head_ack;
+      trace_commit_skip <= backend_i.rob_head_ack && backend_i.rob_head.is_ls &&
+          backend_i.commit_i.lsq_head.ls_type == core_common_pkg::LS_LOAD &&
+          backend_i.commit_i.lsq_head.addr == 64'h0000_0000_2000_3000;
       trace_commit_pc <= backend_i.rob_head.pc;
       trace_commit_instr_word <= backend_i.rob_head.instr_word;
       trace_commit_wen <= backend_i.rob_head_ack && backend_i.rob_head.creg_dst.wen;
@@ -103,12 +108,13 @@ module core
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("core", $sformatf(
-                           "reset_i=%0b decode_valid=%0b decode_ack=%0b backend_busy=%0b trace_valid=%0b trace_pc=%016h trace_instr=%08h trace_wen=%0b trace_wdest=%0d trace_wdata=%016h\n",
+                           "reset_i=%0b instr_valid=%0b instr_consume=%0b backend_busy=%0b trace_valid=%0b trace_skip=%0b trace_pc=%016h trace_instr=%08h trace_wen=%0b trace_wdest=%0d trace_wdata=%016h\n",
                            reset_i,
-                           decode_packet_valid,
-                           decode_packet_ack,
+                           instr_packet_com.valid,
+                           instr_packet_com.consume,
                            backend_busy,
                            trace_commit_valid,
+                           trace_commit_skip,
                            trace_commit_pc,
                            trace_commit_instr_word,
                            trace_commit_wen,
@@ -127,7 +133,7 @@ module core
       .valid   (trace_commit_valid),
       .pc      (trace_commit_pc),
       .instr   (trace_commit_instr_word),
-      .skip    (0),
+      .skip    (trace_commit_skip),
       .isRVC   (0),
       .scFailed(0),
       .wen     (trace_commit_wen),

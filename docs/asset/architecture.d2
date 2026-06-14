@@ -17,6 +17,5 @@ Pipeline: {
   Frontend: @frontend.d2
   Backend: @backend.d2
 
-  Frontend.InstrDecode -> Backend.RegisterRename: DecodePacket
-  Frontend.InstrDecode -> Backend.ReorderBuffer: DecodePacket
+  Frontend.FusionQueue.FusionDetector -> Backend.Dispatch: InstrPacket
 }

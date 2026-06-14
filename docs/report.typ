@@ -139,7 +139,15 @@ Unlike in a fixed pipelined CPU where stages are clearly separated by #link(<pip
   By pipeline registers in pipeline designs we specifically mean the registers that store execution state for a single instruction.
 ]<pipeline-register>
 
-== Unidirectional Dataflow <unidirectional-dataflow>
+== Hierarchy
+
+Some module connections need to describe more than data movement. In particular, speculative pipeline paths need a semantic hierarchy so that control events can be relayed in a predictable direction.
+
+For these paths, the sender of a `pipeline_com` interface is considered _upstream_ and the receiver is considered _downstream_. The collection of `pipeline_com` connections in a subsystem should form a clean directional graph from upstream modules to downstream modules with no loops. This graph defines the flush relay order: a downstream module may request that upstream speculative state be discarded, and each module relays that request further upstream through its incoming `pipeline_com` ports.
+
+Normal `uni_com` connections do not establish this hierarchy. They only describe a valid-consume dataflow.
+
+== Unidirectional <unidirectional-dataflow>
 
 #secondary[
   By unidirectional dataflow we mean that the meaningful data only goes from 1 module to the next, not that there are only output signals for the sender module and input signals for the receiver module.
@@ -147,22 +155,23 @@ Unlike in a fixed pipelined CPU where stages are clearly separated by #link(<pip
 
 / Solution:
 
-For 1-way dataflows (e.g. The functional units send completion packets to the completion buffer.), we adopt a special interpretation of the ready-acknowledge design pattern:
+For 1-way dataflows (e.g. The functional units send completion packets to the completion buffer.), we adopt a valid-consume design pattern:
 
 The sender should expose 2 signals for the dataflow interface:
 - The actual transferred data.
 - Whether the data is valid for the current clock cycle.
-Once the exposed signal is valid, the exposed data _cannot_ be changed until either: a new valid data is being sent, or the data is no longer valid. Once a data is acknowledged, the output _must_ either change to a new one or become invalid. Otherwise the stale data will be interpreted as a duplicate by the receiving module.
+Once the exposed signal is valid, the exposed data _cannot_ be changed until either: new valid data is being sent, or the data is no longer valid. Once data is consumed, the output _must_ either change to new valid data or become invalid.
+Otherwise the stale data will be interpreted as a duplicate by the receiving module.
 
-The receiver should receive the above signals _and_ expose an acknowledge signal. The acknowledge signal implementation should ensure that: The received data can be changed to either invalid or the next valid data in the same cycle as the sender sees the acknowledge signal. It should be noted that this also requires sender coordination.
+The receiver should receive the above signals _and_ expose a consume signal. The consume signal is only meaningful when `valid` is high, and should remain low when `valid` is low. When the sender sees `consume` high for a valid packet, the current packet has been consumed and the sender _must_ either expose a different valid packet or make the output invalid in the next cycle. Otherwise the stale data will be interpreted as a duplicate by the receiving module.
 
-Data transfer completes exactly in the cycle where `valid & ack` is `true`.
+Data transfer completes exactly in the cycle where `valid & consume` is `true`.
 
 / Explanation:
 
 It is easy to see that this communication protocol serves as a replacement for the classical stall signal in the pipelined design.
 The reason why this design is chosen is that it better reflects the OoO design principle of eliminating unused resources and makes it more natural for the sender module to manage the upstream control flow.
-This pattern also allows the receiver to acknowledge data _combinationally_ from the sender valid signal, which therefore eliminates performance concerns.
+This pattern also allows the receiver to consume data _combinationally_ from the sender valid signal, which therefore eliminates performance concerns.
 
 However, in actual implementation the sender module often has to maintain seperate registers for the output, which corresponds to the pipeline registers.
 
@@ -180,3 +189,17 @@ The concrete specification:
 
 #link(<bidirectional_communication-rule-1>)[Rule 1] and #link(<bidirectional_communication-rule-2>)[rule 2] works hand in hand to make sure that only 1 request can be in flight and that the requester doesn't forget about the current request.
 Allowing multiple requests in flight introduces problems with flushes or when the responder request buffer becomes full.
+
+== Flush
+
+For speculative pipelines, `pipeline_com` extends the `uni_com` valid-consume signals with a reverse-direction `ctrl` signal and `ctrl_data` payload. The data packet still flows from sender to receiver, while `ctrl` flows from receiver to sender according to the hierarchy defined by the `pipeline_com` graph.
+
+`consume` and `ctrl` have different meanings. `consume` means that a valid packet has been accepted by the receiver. A flush control event means that the packet stream contains speculative state that should be discarded. Therefore a flush control event must not be treated as a consume event.
+
+When a module receives a flush control event from a downstream `pipeline_com` port, it should invalidate the speculative state it owns and relay the control event to its upstream `pipeline_com` inputs. The `ctrl_data` payload carries the information needed by upstream modules to reset their state, such as a redirect PC for the frontend.
+
+If a module has multiple downstream modules, then the `ctrl` signal of those downstream modules should be asserted at the same time for a shared flush event. This keeps the hierarchy graph consistent and prevents different downstream paths from observing different speculative histories.
+
+== Signals
+
+Signals are state outputs for a module. They are pure data ports that tells the outside what state the module is in and therefore _does not_ modify internal state.

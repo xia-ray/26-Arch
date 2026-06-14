@@ -1,12 +1,12 @@
 grid-columns: 3
-grid-rows: 3
+grid-rows: 6
 grid-gap: 100
 
-RegisterMap
-IssueQueue: "" {
+Dispatch
+IssueQueue {
   grid-rows: 2
-  grid-gap: 0
-  IssueQueue: {
+  Storage: {
+    label.near: top-center
     Entry: {
       grid-rows: 1
       grid-gap: 0
@@ -17,13 +17,12 @@ IssueQueue: "" {
       ROBIdx
     }
   }
-  Scheduler
   WakeUp
+  Scheduler
 }
 RegisterRead
 FunctionalUnits: {
   grid-rows: 1
-  near: bottom-center
   *.grid-columns: 1
   *.grid-gap: 0
   *.PacketBuffer
@@ -34,6 +33,16 @@ FunctionalUnits: {
   Branch
   LoadStore
 }
+CompletionBuffer: {
+  Entry: {
+    grid-rows: 1
+    grid-gap: 0
+    Physical rd
+    Value
+    ROBIdx
+  }
+}
+WriteBack
 ReorderBuffer: {
   Entry: {
     grid-rows: 1
@@ -45,29 +54,44 @@ ReorderBuffer: {
     Physical rd
   }
 }
-WriteBack
-CompletionBuffer: {
+RegisterMap
+LoadStoreQueue: {
   Entry: {
     grid-rows: 1
     grid-gap: 0
-    Physical rd
+    LoadStoreInstr
+    Addr
     Value
-    ROBIdx
+    Sync
   }
 }
+PhysicalRegisterFile: {
+  Register: {
+    grid-rows: 1
+    grid-gap: 0
+    valid
+    value
+  }
+}
+padding1.style.opacity: 0
+padding2.style.opacity: 0
 Commit
 
-
-RegisterMap <-> ReorderBuffer: Physical\nRegister
-RegisterMap -> IssueQueue: IssuePacket
-ReorderBuffer -> IssueQueue.IssueQueue: ROBIdx
+Dispatch <-> RegisterMap: PRFAddr
+Dispatch <-> ReorderBuffer: ROBIdx
+Dispatch <-> LoadStoreQueue: LSQIdx
+Dispatch -> IssueQueue: IssuePacket
 ReorderBuffer -> IssueQueue.Scheduler: ROBHead
+IssueQueue <-> PhysicalRegisterFile: RegisterReadyState
 IssueQueue.Scheduler -> RegisterRead: IssuePacket
+RegisterRead <-> PhysicalRegisterFile: Read
 RegisterRead -> FunctionalUnits.*.PacketBuffer
-
+FunctionalUnits.LoadStore <-> LoadStoreQueue: Update & Forward
 FunctionalUnits.* -> CompletionBuffer
 CompletionBuffer -> WriteBack
 WriteBack -> ReorderBuffer: Update
 WriteBack -> IssueQueue.WakeUp: Update
+WriteBack -> PhysicalRegisterFile: Write
+Commit -> RegisterMap: Free
 
 ReorderBuffer <-> Commit: Watch
