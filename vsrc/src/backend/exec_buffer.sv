@@ -41,7 +41,7 @@ module exec_buffer
   assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
   assign available_o.data = !filled | packet_out_o.consume;
   assign packet_in_i.consume = packet_in_i.valid && available_o.data;
-  assign packet_out_o.valid = filled | packet_in_i.valid;
+  assign packet_out_o.valid = filled || (packet_in_i.valid && !packet_in_flushed);
   assign packet_out_o.data = packet_out;
 
   always_ff @(posedge clk_i) begin : latch_logic

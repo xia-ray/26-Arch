@@ -49,6 +49,7 @@ module lsu
   logic exec_flushed;
   logic load_flushed;
   logic completion_flushed;
+  logic completion_ready;
 
   assign exec_packet = lsu_exec_packet_t'(exec_packet_i.data);
   assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
@@ -61,8 +62,10 @@ module lsu
   assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
   assign pipeline_ctrl_o.data = pipeline_ctrl;
   assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
+  assign completion_ready = !completion_packet_o.valid || completion_packet_o.consume ||
+      completion_flushed;
   assign exec_packet_i.consume = exec_packet_i.valid &&
-      (!load_pending || load_flushed) && (!completion_packet_o.valid || completion_flushed);
+      (!load_pending || load_flushed) && completion_ready;
   assign completion_packet_o.data = completion_packet;
   assign lsq_sync_req_o.data = lsq_sync_req;
   assign lsq_fwd_o.req_data = lsq_fwd_req;
@@ -118,7 +121,7 @@ module lsu
       lsq_fwd_o.valid = 1'b1;
       lsq_fwd_req = lsq_fwd_req_from_packet(load_packet);
     end else if (LSQ_FORWARD_ENABLE &&
-                 !completion_packet_o.valid &&
+                 completion_ready &&
                  exec_packet_i.valid &&
                  exec_packet.instr.ls_type == LS_LOAD) begin
       lsq_fwd_o.valid = 1'b1;
@@ -152,13 +155,13 @@ module lsu
         );
       end
 
-      if (load_pending && mem_read_o.done && !load_flushed) begin
+      if (load_pending && mem_read_o.done && !load_flushed && completion_ready) begin
         load_pending <= 1'b0;
         load_mem_acked <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(load_packet, load_data(load_packet, mem_rresp));
       end else if (LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked && lsq_fwd_o.done &&
-                   !load_flushed) begin
+                   !load_flushed && completion_ready) begin
         load_pending <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(

@@ -22,9 +22,9 @@ package core_conf_pkg;
   /* Functional units */
   parameter int ALU_LOG_CNT = 0;
   parameter int ALU_CNT = 1 << ALU_LOG_CNT;
-  parameter int MUL_LOG_CNT = 1;
+  parameter int MUL_LOG_CNT = 2;
   parameter int MUL_CNT = 1 << MUL_LOG_CNT;
-  parameter int DIV_LOG_CNT = 1;
+  parameter int DIV_LOG_CNT = 2;
   parameter int DIV_CNT = 1 << DIV_LOG_CNT;
   parameter int BRU_LOG_CNT = 0;
   parameter int BRU_CNT = 1 << BRU_LOG_CNT;

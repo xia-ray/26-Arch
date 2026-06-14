@@ -115,6 +115,5 @@ module preg_file
   end
 
 endmodule
-;
 
 `endif

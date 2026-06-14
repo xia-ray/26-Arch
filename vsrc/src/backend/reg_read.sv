@@ -428,6 +428,5 @@ module reg_read
   end
 
 endmodule
-;
 
 `endif

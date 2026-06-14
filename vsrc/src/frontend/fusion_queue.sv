@@ -24,11 +24,19 @@ module fusion_queue
   core_frontend_pkg::decode_packet_t buffer_q[FUSION_BUFFER_SIZE - 1 : 0];
   logic [FUSION_BUFFER_LOG_SIZE : 0] st, ed;
   logic full, empty;
+  logic output_ready;
+  logic pop_buffer;
+  logic push_buffer;
+  logic bypass_input;
   assign full =
     st[FUSION_BUFFER_LOG_SIZE - 1 : 0] == ed[FUSION_BUFFER_LOG_SIZE - 1 : 0] &&
     st[FUSION_BUFFER_LOG_SIZE] != ed[FUSION_BUFFER_LOG_SIZE];
   assign empty = st == ed;
-  assign decode_packet_i.consume = decode_packet_i.valid && !full;
+  assign output_ready = !instr_packet_o.valid || instr_packet_o.consume;
+  assign pop_buffer = output_ready && !empty;
+  assign bypass_input = output_ready && empty;
+  assign push_buffer = decode_packet_i.valid && decode_packet_i.consume && !bypass_input;
+  assign decode_packet_i.consume = decode_packet_i.valid && (!full || pop_buffer || bypass_input);
   // Relay control signal
   assign decode_packet_i.ctrl = instr_packet_o.ctrl;
   assign decode_packet_i.ctrl_data = instr_packet_o.ctrl_data;
@@ -38,21 +46,27 @@ module fusion_queue
       st <= '0;
       ed <= '0;
       instr_packet_o.valid <= 1'b0;
+      instr_packet <= '0;
     end else if (instr_packet_o.ctrl) begin
       st <= '0;
       ed <= '0;
       instr_packet_o.valid <= 1'b0;
+      instr_packet <= '0;
     end else begin
-      if (decode_packet_i.valid && !full) begin : append_to_buffer
-        buffer_q[ed[FUSION_BUFFER_LOG_SIZE-1 : 0]] = decode_packet;
+      if (push_buffer) begin : append_to_buffer
+        buffer_q[ed[FUSION_BUFFER_LOG_SIZE-1 : 0]] <= decode_packet;
         ed <= ed + 1;
       end : append_to_buffer
-      if (!instr_packet_o.valid || instr_packet_o.consume) begin : change_output
-        if (empty) instr_packet_o.valid <= 1'b0;
-        else begin
+      if (output_ready) begin : change_output
+        if (pop_buffer) begin
           instr_packet_o.valid <= 1'b1;
           instr_packet <= buffer_q[st[FUSION_BUFFER_LOG_SIZE-1 : 0]];
           st <= st + 1;
+        end else if (decode_packet_i.valid && decode_packet_i.consume) begin
+          instr_packet_o.valid <= 1'b1;
+          instr_packet <= core_common_pkg::instr_packet_t'(decode_packet);
+        end else begin
+          instr_packet_o.valid <= 1'b0;
         end
       end : change_output
     end
