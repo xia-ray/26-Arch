@@ -29,7 +29,6 @@
 `include "src/backend/write_back.sv"
 `include "src/backend/commit.sv"
 `include "src/backend/creg_file.sv"
-`include "src/backend/mem_adapter.sv"
 
 module backend
   import core_conf_pkg::ALU_CNT;
@@ -50,9 +49,8 @@ module backend
 (
     input logic clk_i,
     input logic rst_i,
-    // data bus
-    input common::dbus_resp_t dbus_resp_i,
-    output common::dbus_req_t dbus_req_o,
+    bi_com.req mem_read_o[LSU_CNT],
+    bi_com.req mem_write_o,
     // from frontend
     pipeline_com.dst instr_packet_i,
     // status
@@ -60,17 +58,12 @@ module backend
 );
 
   logic dispatch_busy;
-  common::word_t dbus_resp_data;
   core_backend_pkg::rob_head_req_t rob_head_req;
   core_backend_pkg::rob_head_resp_t rob_head_resp;
   core_backend_pkg::reorder_buffer_entry_t rob_head;
   logic rob_head_ack;
   core_backend_pkg::creg_wreq_t creg_wreq;
 
-  bi_com #(
-      .ReqT (common::dbus_req_t),
-      .RespT(common::word_t)
-  ) dbus_com ();
   bi_com #(
       .ReqT (core_common_pkg::creg_path_t),
       .RespT(core_backend_pkg::rat_dispatch_resp_t)
@@ -126,14 +119,6 @@ module backend
   sig_com #(.DataT(logic)) issue_packet_available_com ();
   sig_com #(.DataT(logic)) completion_buffer_full_com ();
   uni_com #(.DataT(core_backend_pkg::creg_wreq_t)) creg_wreq_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::mem_adapter_wreq_t),
-      .RespT(core_backend_pkg::mem_adapter_wresp_t)
-  ) mem_write_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::mem_adapter_rreq_t),
-      .RespT(core_backend_pkg::mem_adapter_rresp_t)
-  ) mem_read_com[LSU_CNT] ();
   uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) lsu_lsq_sync_com[LSU_CNT] ();
   bi_com #(
       .ReqT (core_backend_pkg::lsq_fwd_req_t),
@@ -181,11 +166,6 @@ module backend
   logic unused_backend_signals;
 
   assign busy_o = dispatch_busy || completion_buffer_full_com.data;
-  assign dbus_req_o = common::dbus_req_t'(dbus_com.req_data);
-  assign dbus_com.accept = dbus_resp_i.addr_ok;
-  assign dbus_com.done = dbus_resp_i.data_ok;
-  assign dbus_resp_data = common::word_t'(dbus_resp_i.data);
-  assign dbus_com.resp_data = dbus_resp_data;
   assign rob_head_req = core_backend_pkg::rob_head_req_t'(rob_head_com.req_data);
   assign rob_head_resp = core_backend_pkg::rob_head_resp_t'(rob_head_com.resp_data);
   assign rob_head = rob_head_resp.entry;
@@ -197,7 +177,7 @@ module backend
   assign preg_wreq_file_com.data = preg_wreq_wb_com.data;
   assign preg_wreq_wb_com.consume = preg_wreq_issue_com.consume & preg_wreq_file_com.consume;
   assign unused_backend_signals = &{
-      1'b0, rat_dispatch_com.done, rob_regist_com.done, lsq_regist_com.done, dbus_com.valid, 1'b0
+      1'b0, rat_dispatch_com.done, rob_regist_com.done, lsq_regist_com.done, 1'b0
   };
 
   dispatch dispatch_i (
@@ -426,7 +406,7 @@ module backend
         .exec_packet_i(lsu_buffered_exec_com[i]),
         .lsq_sync_req_o(lsu_lsq_sync_com[i]),
         .lsq_fwd_o(lsu_lsq_fwd_com[i]),
-        .mem_read_o(mem_read_com[i]),
+        .mem_read_o(mem_read_o[i]),
         .completion_packet_o(lsu_completion_com[i])
     );
   end
@@ -469,20 +449,12 @@ module backend
       .preg_free_o(preg_free_com),
       .rat_free_o(rat_free_com),
       .rat_snapshot_free_o(rat_snapshot_free_com),
-      .mem_write_o(mem_write_com)
+      .mem_write_o(mem_write_o)
   );
 
   creg_file creg_file_i (
       .clk_i (clk_i),
       .wreq_i(creg_wreq_com)
-  );
-
-  mem_adapter mem_adapter_i (
-      .clk_i  (clk_i),
-      .rst_i  (rst_i),
-      .dbus_o (dbus_com),
-      .read_i (mem_read_com),
-      .write_i(mem_write_com)
   );
 
 endmodule

@@ -1,5 +1,5 @@
-`ifndef BACKEND_DCACHE_SV
-`define BACKEND_DCACHE_SV
+`ifndef DCACHE_SV
+`define DCACHE_SV
 
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"

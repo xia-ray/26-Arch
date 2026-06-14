@@ -52,6 +52,15 @@ package core_conf_pkg;
   parameter int DCACHE_SET_LOG_SIZE = DCACHE_LOG_SIZE - DCACHE_ASSOC_LOG_SIZE;
   parameter int DCACHE_SET_SIZE = 1 << DCACHE_SET_LOG_SIZE;
 
+  /* Instruction Cache */
+  parameter int ICACHE_LOG_SIZE = 6;
+  parameter int ICACHE_SIZE = 1 << ICACHE_LOG_SIZE;
+  parameter int ICACHE_ASSOC_LOG_SIZE = 1;
+  parameter int ICACHE_ASSOC_SIZE = 1 << ICACHE_ASSOC_LOG_SIZE;
+  parameter int ICACHE_SET_LOG_SIZE = ICACHE_LOG_SIZE - ICACHE_ASSOC_LOG_SIZE;
+  parameter int ICACHE_SET_SIZE = 1 << ICACHE_SET_LOG_SIZE;
+  parameter int ICACHE_HIT_LATENCY = 1;
+
   /* Speculative Execution */
   parameter int SPEC_EXEC_LOG_DEPTH = 1;
   parameter int SPEC_EXEC_DEPTH = 1 << SPEC_EXEC_LOG_DEPTH;

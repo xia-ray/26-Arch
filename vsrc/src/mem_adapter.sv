@@ -6,9 +6,11 @@
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 `include "src/bi_com.sv"
-`include "src/backend/dcache.sv"
+`include "src/icache.sv"
+`include "src/dcache.sv"
 
 module mem_adapter
+  import common::ibus_req_t;
   import common::dbus_req_t;
   import core_conf_pkg::LSU_CNT;
   import core_backend_pkg::lsu_lane_t;
@@ -18,6 +20,8 @@ module mem_adapter
 (
     input logic clk_i,
     input logic rst_i,
+    bi_com.resp ibus_i,
+    bi_com.req ibus_o,
     bi_com.req dbus_o,
     bi_com.resp read_i[LSU_CNT - 1 : 0],
     bi_com.resp write_i
@@ -32,15 +36,27 @@ module mem_adapter
   logic accept_req;
   logic cache_accept;
   lsu_lane_t selected_lsu_lane;
+  ibus_req_t ibus_req;
   dbus_req_t selected_dbus_req;
   bi_com #(
       .ReqT (common::dbus_req_t),
       .RespT(common::word_t)
   ) dcache_com ();
+  bi_com #(
+      .ReqT (common::ibus_req_t),
+      .RespT(common::u32)
+  ) icache_com ();
   mem_adapter_rreq_t rreq[LSU_CNT - 1 : 0];
   logic read_valid[LSU_CNT - 1 : 0];
   mem_adapter_wreq_t wreq;
   mem_adapter_rresp_t dbus_rresp;
+
+  icache icache_i (
+      .clk_i (clk_i),
+      .rst_i (rst_i),
+      .cpu_i (icache_com),
+      .ibus_o(ibus_o)
+  );
 
   dcache dcache_i (
       .clk_i (clk_i),
@@ -48,6 +64,13 @@ module mem_adapter
       .cpu_i (dcache_com),
       .dbus_o(dbus_o)
   );
+
+  assign ibus_req = ibus_req_t'(ibus_i.req_data);
+  assign icache_com.valid = ibus_i.valid;
+  assign icache_com.req_data = ibus_req;
+  assign ibus_i.accept = icache_com.accept;
+  assign ibus_i.done = icache_com.done;
+  assign ibus_i.resp_data = common::u32'(icache_com.resp_data);
 
   assign dcache_com.valid = busy;
   assign dcache_com.req_data = dbus_req_reg;
@@ -110,8 +133,12 @@ module mem_adapter
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("mem_adapter", $sformatf(
-                           "rst=%0b busy=%0b store=%0b lane=%0d cache_accept=%0b cache_done=%0b dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
+                           "rst=%0b ibus_valid=%0b ibus_accept=%0b ibus_done=%0b ibus_addr=%016h busy=%0b store=%0b lane=%0d cache_accept=%0b cache_done=%0b dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
                            rst_i,
+                           ibus_i.valid,
+                           ibus_i.accept,
+                           ibus_i.done,
+                           ibus_req.addr,
                            busy,
                            curr_req_store,
                            curr_lsu_lane,

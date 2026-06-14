@@ -17,9 +17,7 @@
 module frontend (
     input logic clk_i,
     input logic rst_i,
-    // ibus
-    output common::ibus_req_t ibus_req_o,
-    input common::ibus_resp_t ibus_resp_i,
+    bi_com.req ibus_o,
     // to backend
     pipeline_com.src instr_packet_o
 );
@@ -40,20 +38,6 @@ module frontend (
       .DataT (core_frontend_pkg::decode_packet_t),
       .CtrlT(core_common_pkg::br_packet_t)
   ) decode_packet_com ();
-  bi_com #(
-      .ReqT (common::ibus_req_t),
-      .RespT(common::u32)
-  ) ibus_com ();
-
-  common::ibus_req_t ibus_req;
-  common::u32 ibus_resp_data;
-
-  assign ibus_req = common::ibus_req_t'(ibus_com.req_data);
-  assign ibus_req_o = ibus_req;
-  assign ibus_com.accept = ibus_resp_i.addr_ok;
-  assign ibus_com.done = ibus_resp_i.data_ok;
-  assign ibus_resp_data = common::u32'(ibus_resp_i.data);
-  assign ibus_com.resp_data = ibus_resp_data;
 
   branch_pred branch_pred_i (
       .clk_i (clk_i),
@@ -72,7 +56,7 @@ module frontend (
       .clk_i         (clk_i),
       .rst_i         (rst_i),
       .pc_i          (pc_com),
-      .ibus          (ibus_com),
+      .ibus          (ibus_o),
       .fetch_packet_o(fetch_packet_com)
   );
 

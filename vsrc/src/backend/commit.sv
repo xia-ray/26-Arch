@@ -28,7 +28,7 @@ module commit
 );
 
   logic in_store;
-  logic normal_commit_ready, ls_commit_ready, store_done;
+  logic normal_commit_ready, load_commit_ready, store_commit_ready, store_done;
   core_backend_pkg::mem_adapter_wreq_t mem_wreq_reg;
   core_backend_pkg::creg_wreq_t creg_wreq;
   core_backend_pkg::preg_freq_t preg_freq;
@@ -45,13 +45,15 @@ module commit
   assign rob_head = rob_head_resp.entry;
   assign lsq_head = core_backend_pkg::lsq_entry_t'(lsq_head_o.resp_data);
   assign normal_commit_ready = rob_head_o.done && rob_head.complete && !rob_head.is_ls;
-  assign ls_commit_ready = rob_head_o.done && rob_head.complete &&
-  rob_head.is_ls && lsq_head_o.done && lsq_head.sync;
+  assign load_commit_ready = rob_head_o.done && rob_head.complete &&
+  rob_head.is_ls && lsq_head_o.done && lsq_head.sync && lsq_head.ls_type != LS_STORE;
+  assign store_commit_ready = rob_head_o.done &&
+  rob_head.is_ls && lsq_head_o.done && lsq_head.sync && lsq_head.ls_type == LS_STORE;
   assign store_done = in_store && mem_write_o.done;
   assign rob_head_ack = normal_commit_ready ||
-  (ls_commit_ready && lsq_head.ls_type != LS_STORE) ||
+  load_commit_ready ||
   store_done;
-  assign lsq_head_ack = (ls_commit_ready && lsq_head.ls_type != LS_STORE) || store_done;
+  assign lsq_head_ack = load_commit_ready || store_done;
   assign rob_head_req = '{consume: rob_head_ack};
   assign rob_head_o.valid = 1'b1;
   assign rob_head_o.req_data = rob_head_req;
@@ -90,13 +92,11 @@ module commit
         creg_wreq <= creg_wreq_from_rob_head(rob_head);
       end else if (!in_store && normal_commit_ready) begin
         creg_wreq <= creg_wreq_from_rob_head(rob_head);
-      end else if (!in_store && ls_commit_ready) begin
-        if (lsq_head.ls_type == LS_STORE) begin
-          in_store <= 1'b1;
-          mem_wreq_reg <= mem_wreq_from_lsq_head(lsq_head);
-        end else begin
-          creg_wreq <= creg_wreq_from_rob_head(rob_head);
-        end
+      end else if (!in_store && load_commit_ready) begin
+        creg_wreq <= creg_wreq_from_rob_head(rob_head);
+      end else if (!in_store && store_commit_ready) begin
+        in_store <= 1'b1;
+        mem_wreq_reg <= mem_wreq_from_lsq_head(lsq_head);
       end
     end
   end
@@ -121,12 +121,14 @@ module commit
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("commit", $sformatf(
-                           "rst_i=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b is_ls=%0b lsq_valid=%0b lsq_sync=%0b lsq_type=%0d lsq_ack=%0b in_store=%0b mem_valid=%0b mem_done=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq_o.en=%0b creg_wreq_o.rd=%0d creg_wreq_o.data=%016h\n",
+                           "rst_i=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b is_ls=%0b load_ready=%0b store_ready=%0b lsq_valid=%0b lsq_sync=%0b lsq_type=%0d lsq_ack=%0b in_store=%0b mem_valid=%0b mem_done=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq_o.en=%0b creg_wreq_o.rd=%0d creg_wreq_o.data=%016h\n",
                            rst_i,
                            rob_head_o.done,
                            rob_head.complete,
                            rob_head_ack,
                            rob_head.is_ls,
+                           load_commit_ready,
+                           store_commit_ready,
                            lsq_head_o.done,
                            lsq_head.sync,
                            lsq_head.ls_type,

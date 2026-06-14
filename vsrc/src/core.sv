@@ -10,6 +10,7 @@
 `include "src/pipeline_com.sv"
 `include "src/frontend.sv"
 `include "src/backend.sv"
+`include "src/mem_adapter.sv"
 
 module core
   import common::*;
@@ -32,6 +33,26 @@ module core
       .CtrlT(core_common_pkg::br_packet_t)
   ) instr_packet_com ();
   logic backend_busy;
+  bi_com #(
+      .ReqT (common::ibus_req_t),
+      .RespT(common::u32)
+  ) frontend_ibus_com ();
+  bi_com #(
+      .ReqT (common::ibus_req_t),
+      .RespT(common::u32)
+  ) ibus_com ();
+  bi_com #(
+      .ReqT (common::dbus_req_t),
+      .RespT(common::word_t)
+  ) dbus_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::mem_adapter_wreq_t),
+      .RespT(core_backend_pkg::mem_adapter_wresp_t)
+  ) mem_write_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::mem_adapter_rreq_t),
+      .RespT(core_backend_pkg::mem_adapter_rresp_t)
+  ) mem_read_com[core_conf_pkg::LSU_CNT] ();
 
   logic trace_commit_valid;
   logic trace_commit_skip;
@@ -48,22 +69,39 @@ module core
   localparam core_common_pkg::instr_word_t TEST_END_INSTR = 32'h0005_006b;
 
   assign trace_trap_valid = trace_commit_valid && trace_commit_instr_word == TEST_END_INSTR;
+  assign ireq_o = common::ibus_req_t'(ibus_com.req_data);
+  assign ibus_com.accept = iresp_i.addr_ok;
+  assign ibus_com.done = iresp_i.data_ok;
+  assign ibus_com.resp_data = common::u32'(iresp_i.data);
+  assign dreq_o = common::dbus_req_t'(dbus_com.req_data);
+  assign dbus_com.accept = dresp_i.addr_ok;
+  assign dbus_com.done = dresp_i.data_ok;
+  assign dbus_com.resp_data = common::word_t'(dresp_i.data);
 
   frontend frontend_i (
       .clk_i(clk_i),
       .rst_i(reset_i),
-      .ibus_req_o(ireq_o),
-      .ibus_resp_i(iresp_i),
+      .ibus_o(frontend_ibus_com),
       .instr_packet_o(instr_packet_com)
   );
 
   backend backend_i (
       .clk_i(clk_i),
       .rst_i(reset_i),
-      .dbus_resp_i(dresp_i),
-      .dbus_req_o(dreq_o),
+      .mem_read_o(mem_read_com),
+      .mem_write_o(mem_write_com),
       .instr_packet_i(instr_packet_com),
       .busy_o(backend_busy)
+  );
+
+  mem_adapter mem_adapter_i (
+      .clk_i  (clk_i),
+      .rst_i  (reset_i),
+      .ibus_i (frontend_ibus_com),
+      .ibus_o (ibus_com),
+      .dbus_o (dbus_com),
+      .read_i (mem_read_com),
+      .write_i(mem_write_com)
   );
 
   logic unused_core_inputs;
