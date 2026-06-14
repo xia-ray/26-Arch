@@ -8,6 +8,7 @@
 `include "src/pipeline_com.sv"
 `include "src/bi_com.sv"
 
+`include "src/frontend/branch_pred.sv"
 `include "src/frontend/pc.sv"
 `include "src/frontend/instr_fetch.sv"
 `include "src/frontend/instr_decode.sv"
@@ -24,9 +25,13 @@ module frontend (
 );
 
   pipeline_com #(
-      .DataT (common::addr_t),
+      .DataT (core_frontend_pkg::pc_packet_t),
       .CtrlT(core_common_pkg::br_packet_t)
   ) pc_com ();
+  bi_com #(
+      .ReqT (core_frontend_pkg::br_pred_req_t),
+      .RespT(core_frontend_pkg::br_pred_resp_t)
+  ) branch_pred_com ();
   pipeline_com #(
       .DataT (core_frontend_pkg::fetch_packet_t),
       .CtrlT(core_common_pkg::br_packet_t)
@@ -50,10 +55,17 @@ module frontend (
   assign ibus_resp_data = common::u32'(ibus_resp_i.data);
   assign ibus_com.resp_data = ibus_resp_data;
 
+  branch_pred branch_pred_i (
+      .clk_i (clk_i),
+      .rst_i (rst_i),
+      .pred_i(branch_pred_com)
+  );
+
   pc pc_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .pc_o (pc_com)
+      .clk_i        (clk_i),
+      .rst_i        (rst_i),
+      .branch_pred_o(branch_pred_com),
+      .pc_o         (pc_com)
   );
 
   instr_fetch instr_fetch_i (

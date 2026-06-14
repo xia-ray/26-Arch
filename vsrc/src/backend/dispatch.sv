@@ -70,7 +70,7 @@ module dispatch
   assign busy_o = !dispatch_ready;
 
   assign instr_packet_i.consume = instr_packet_i.valid && dispatch_ready;
-  assign instr_packet_i.ctrl = pipeline_ctrl_i.valid && pipeline_ctrl.ctrl_type == CTRL_FLUSH;
+  assign instr_packet_i.ctrl = pipeline_ctrl_i.valid;
   assign instr_packet_i.ctrl_data = pipeline_ctrl.br_packet;
   assign pipeline_ctrl_i.consume = pipeline_ctrl_i.valid;
 

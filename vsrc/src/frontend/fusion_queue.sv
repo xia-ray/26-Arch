@@ -24,6 +24,8 @@ module fusion_queue
   core_frontend_pkg::decode_packet_t buffer_q[FUSION_BUFFER_SIZE - 1 : 0];
   logic [FUSION_BUFFER_LOG_SIZE : 0] st, ed;
   logic full, empty;
+  core_common_pkg::br_packet_t ctrl_packet;
+  logic flush;
   logic output_ready;
   logic pop_buffer;
   logic push_buffer;
@@ -40,6 +42,8 @@ module fusion_queue
   // Relay control signal
   assign decode_packet_i.ctrl = instr_packet_o.ctrl;
   assign decode_packet_i.ctrl_data = instr_packet_o.ctrl_data;
+  assign ctrl_packet = core_common_pkg::br_packet_t'(instr_packet_o.ctrl_data);
+  assign flush = instr_packet_o.ctrl && !ctrl_packet.pred_correct;
 
   always_ff @(posedge clk_i) begin : buffer_driver
     if (rst_i) begin
@@ -47,7 +51,7 @@ module fusion_queue
       ed <= '0;
       instr_packet_o.valid <= 1'b0;
       instr_packet <= '0;
-    end else if (instr_packet_o.ctrl) begin
+    end else if (flush) begin
       st <= '0;
       ed <= '0;
       instr_packet_o.valid <= 1'b0;
