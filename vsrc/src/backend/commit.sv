@@ -58,7 +58,7 @@ module commit
   assign rob_head_o.valid = 1'b1;
   assign rob_head_o.req_data = rob_head_req;
   assign lsq_head_req = '{rob_idx: rob_head_resp.idx};
-  assign lsq_head_o.valid = rob_head_o.done && rob_head.complete && rob_head.is_ls;
+  assign lsq_head_o.valid = rob_head_o.done && rob_head.is_ls;
   assign lsq_head_o.req_data = lsq_head_req;
   assign lsq_free_o.valid = lsq_head_ack;
   assign lsq_free_o.data = rob_head_resp.idx;

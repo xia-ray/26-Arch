@@ -1,5 +1,5 @@
-`ifndef BACKEND_MEM_ADAPTER_SV
-`define BACKEND_MEM_ADAPTER_SV
+`ifndef MEM_ADAPTER_SV
+`define MEM_ADAPTER_SV
 
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
@@ -21,11 +21,15 @@ module mem_adapter
     input logic clk_i,
     input logic rst_i,
     bi_com.resp ibus_i,
-    bi_com.req ibus_o,
     bi_com.req dbus_o,
     bi_com.resp read_i[LSU_CNT - 1 : 0],
     bi_com.resp write_i
 );
+
+  typedef enum logic {
+    MemSelIcache,
+    MemSelDcache
+  } mem_sel_e;
 
   logic busy;
   logic curr_req_store;
@@ -38,14 +42,28 @@ module mem_adapter
   lsu_lane_t selected_lsu_lane;
   ibus_req_t ibus_req;
   dbus_req_t selected_dbus_req;
+  dbus_req_t mem_bus_req;
+  mem_sel_e mem_sel_q;
+  mem_sel_e mem_sel;
+  logic mem_busy_q;
+  logic mem_sel_icache;
+  logic mem_resp_icache;
   bi_com #(
       .ReqT (common::dbus_req_t),
       .RespT(common::word_t)
   ) dcache_com ();
   bi_com #(
+      .ReqT (common::dbus_req_t),
+      .RespT(common::word_t)
+  ) dcache_dbus_com ();
+  bi_com #(
       .ReqT (common::ibus_req_t),
       .RespT(common::u32)
-  ) icache_com ();
+  ) icache_cpu_com ();
+  bi_com #(
+      .ReqT (common::dbus_req_t),
+      .RespT(common::word_t)
+  ) icache_dbus_com ();
   mem_adapter_rreq_t rreq[LSU_CNT - 1 : 0];
   logic read_valid[LSU_CNT - 1 : 0];
   mem_adapter_wreq_t wreq;
@@ -54,23 +72,39 @@ module mem_adapter
   icache icache_i (
       .clk_i (clk_i),
       .rst_i (rst_i),
-      .cpu_i (icache_com),
-      .ibus_o(ibus_o)
+      .cpu_i (icache_cpu_com),
+      .dbus_o(icache_dbus_com)
   );
 
   dcache dcache_i (
       .clk_i (clk_i),
       .rst_i (rst_i),
       .cpu_i (dcache_com),
-      .dbus_o(dbus_o)
+      .dbus_o(dcache_dbus_com)
   );
 
   assign ibus_req = ibus_req_t'(ibus_i.req_data);
-  assign icache_com.valid = ibus_i.valid;
-  assign icache_com.req_data = ibus_req;
-  assign ibus_i.accept = icache_com.accept;
-  assign ibus_i.done = icache_com.done;
-  assign ibus_i.resp_data = common::u32'(icache_com.resp_data);
+  assign icache_cpu_com.valid = ibus_i.valid;
+  assign icache_cpu_com.req_data = ibus_req;
+  assign ibus_i.accept = icache_cpu_com.accept;
+  assign ibus_i.done = icache_cpu_com.done;
+  assign ibus_i.resp_data = common::u32'(icache_cpu_com.resp_data);
+
+  assign mem_sel = mem_busy_q ? mem_sel_q :
+      (icache_dbus_com.valid ? MemSelIcache : MemSelDcache);
+  assign mem_sel_icache = mem_sel == MemSelIcache;
+  assign mem_resp_icache = mem_busy_q && mem_sel_q == MemSelIcache;
+  assign mem_bus_req = mem_sel_icache ? dbus_req_t'(icache_dbus_com.req_data) :
+                                        dbus_req_t'(dcache_dbus_com.req_data);
+  assign dbus_o.valid = mem_busy_q || icache_dbus_com.valid || dcache_dbus_com.valid;
+  assign dbus_o.req_data = dbus_o.valid ? mem_bus_req : '0;
+  assign icache_dbus_com.accept = mem_resp_icache && dbus_o.accept;
+  assign icache_dbus_com.done = mem_resp_icache && dbus_o.done;
+  assign icache_dbus_com.resp_data = mem_resp_icache ? common::word_t'(dbus_o.resp_data) : '0;
+  assign dcache_dbus_com.accept = mem_busy_q && !mem_resp_icache && dbus_o.accept;
+  assign dcache_dbus_com.done = mem_busy_q && !mem_resp_icache && dbus_o.done;
+  assign dcache_dbus_com.resp_data = mem_busy_q && !mem_resp_icache ?
+      common::word_t'(dbus_o.resp_data) : '0;
 
   assign dcache_com.valid = busy;
   assign dcache_com.req_data = dbus_req_reg;
@@ -117,6 +151,8 @@ module mem_adapter
       curr_req_store <= 1'b0;
       curr_lsu_lane <= '0;
       dbus_req_reg <= '0;
+      mem_busy_q <= 1'b0;
+      mem_sel_q <= MemSelIcache;
     end else begin
       if (response_done) begin
         busy <= 1'b0;
@@ -127,18 +163,29 @@ module mem_adapter
         curr_lsu_lane <= selected_lsu_lane;
         dbus_req_reg <= selected_dbus_req;
       end
+
+      if (mem_busy_q && dbus_o.done) begin
+        mem_busy_q <= 1'b0;
+      end else if (!mem_busy_q && (icache_dbus_com.valid || dcache_dbus_com.valid)) begin
+        mem_busy_q <= 1'b1;
+        mem_sel_q <= mem_sel;
+      end
     end
   end
 
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("mem_adapter", $sformatf(
-                           "rst=%0b ibus_valid=%0b ibus_accept=%0b ibus_done=%0b ibus_addr=%016h busy=%0b store=%0b lane=%0d cache_accept=%0b cache_done=%0b dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
+                           "rst=%0b ibus_valid=%0b ibus_accept=%0b ibus_done=%0b ibus_addr=%016h mem_busy=%0b mem_sel=%0d icache_mem_valid=%0b dcache_mem_valid=%0b busy=%0b store=%0b lane=%0d cache_accept=%0b cache_done=%0b dbus_valid=%0b dbus_accept=%0b dbus_done=%0b accept_req=%0b response_done=%0b write_valid=%0b write_accept=%0b write_done=%0b selected_read=%0b selected_lane=%0d addr=%016h size=%0d strobe=%02h data=%016h rdata=%016h\n",
                            rst_i,
                            ibus_i.valid,
                            ibus_i.accept,
                            ibus_i.done,
                            ibus_req.addr,
+                           mem_busy_q,
+                           mem_sel,
+                           icache_dbus_com.valid,
+                           dcache_dbus_com.valid,
                            busy,
                            curr_req_store,
                            curr_lsu_lane,

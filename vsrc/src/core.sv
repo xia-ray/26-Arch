@@ -38,10 +38,6 @@ module core
       .RespT(common::u32)
   ) frontend_ibus_com ();
   bi_com #(
-      .ReqT (common::ibus_req_t),
-      .RespT(common::u32)
-  ) ibus_com ();
-  bi_com #(
       .ReqT (common::dbus_req_t),
       .RespT(common::word_t)
   ) dbus_com ();
@@ -69,10 +65,7 @@ module core
   localparam core_common_pkg::instr_word_t TEST_END_INSTR = 32'h0005_006b;
 
   assign trace_trap_valid = trace_commit_valid && trace_commit_instr_word == TEST_END_INSTR;
-  assign ireq_o = common::ibus_req_t'(ibus_com.req_data);
-  assign ibus_com.accept = iresp_i.addr_ok;
-  assign ibus_com.done = iresp_i.data_ok;
-  assign ibus_com.resp_data = common::u32'(iresp_i.data);
+  assign ireq_o = '0;
   assign dreq_o = common::dbus_req_t'(dbus_com.req_data);
   assign dbus_com.accept = dresp_i.addr_ok;
   assign dbus_com.done = dresp_i.data_ok;
@@ -98,14 +91,16 @@ module core
       .clk_i  (clk_i),
       .rst_i  (reset_i),
       .ibus_i (frontend_ibus_com),
-      .ibus_o (ibus_com),
       .dbus_o (dbus_com),
       .read_i (mem_read_com),
       .write_i(mem_write_com)
   );
 
   logic unused_core_inputs;
-  assign unused_core_inputs = &{1'b0, trint_i, swint_i, exint_i, backend_busy, 1'b0};
+  assign unused_core_inputs = &{
+      1'b0, iresp_i.addr_ok, iresp_i.data_ok, iresp_i.data, trint_i, swint_i, exint_i,
+      backend_busy, 1'b0
+  };
 
   always_ff @(posedge clk_i) begin : difftest_trace_driver
     if (reset_i) begin

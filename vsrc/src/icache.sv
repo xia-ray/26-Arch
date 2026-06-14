@@ -8,6 +8,7 @@
 
 module icache
   import common::ibus_req_t;
+  import common::dbus_req_t;
   import core_conf_pkg::ICACHE_ASSOC_LOG_SIZE;
   import core_conf_pkg::ICACHE_ASSOC_SIZE;
   import core_conf_pkg::ICACHE_HIT_LATENCY;
@@ -17,7 +18,7 @@ module icache
     input logic clk_i,
     input logic rst_i,
     bi_com.resp cpu_i,
-    bi_com.req ibus_o
+    bi_com.req dbus_o
 );
 
   typedef logic [ICACHE_SET_LOG_SIZE-1 : 0] set_idx_t;
@@ -32,6 +33,7 @@ module icache
 
   ibus_req_t cpu_req;
   ibus_req_t miss_req_q;
+  dbus_req_t miss_dbus_req;
   set_idx_t cpu_set_idx;
   set_idx_t miss_set_idx;
   tag_t cpu_tag;
@@ -44,14 +46,14 @@ module icache
   logic [ICACHE_ASSOC_SIZE-1 : 0] hit_way_mask;
   logic valid_q[ICACHE_SET_SIZE][ICACHE_ASSOC_SIZE];
   tag_t tag_q[ICACHE_SET_SIZE][ICACHE_ASSOC_SIZE];
-  common::u32 data_q[ICACHE_SET_SIZE][ICACHE_ASSOC_SIZE];
+  common::word_t data_q[ICACHE_SET_SIZE][ICACHE_ASSOC_SIZE];
   way_idx_t replace_way_q[ICACHE_SET_SIZE];
   state_e state_q;
   hit_delay_t hit_delay_q;
   common::u32 hit_data;
   common::u32 resp_data_q;
-  common::u32 ibus_rdata;
-  logic ibus_fire;
+  common::word_t dbus_rdata;
+  logic dbus_fire;
   logic hit_event;
   logic miss_event;
   logic [63:0] hit_cnt_q;
@@ -59,24 +61,32 @@ module icache
 
   assign cpu_req = ibus_req_t'(cpu_i.req_data);
   assign req_cacheable = cpu_req.addr[31:28] == 4'h8;
-  assign cpu_set_idx = set_idx_t'(cpu_req.addr[ICACHE_SET_LOG_SIZE+1 : 2]);
-  assign cpu_tag = tag_t'(cpu_req.addr[common::XLEN-1 : ICACHE_SET_LOG_SIZE+2]);
-  assign miss_set_idx = set_idx_t'(miss_req_q.addr[ICACHE_SET_LOG_SIZE+1 : 2]);
-  assign miss_tag = tag_t'(miss_req_q.addr[common::XLEN-1 : ICACHE_SET_LOG_SIZE+2]);
+  assign cpu_set_idx = set_idx_t'(cpu_req.addr[ICACHE_SET_LOG_SIZE+2 : 3]);
+  assign cpu_tag = tag_t'(cpu_req.addr[common::XLEN-1 : ICACHE_SET_LOG_SIZE+3]);
+  assign miss_set_idx = set_idx_t'(miss_req_q.addr[ICACHE_SET_LOG_SIZE+2 : 3]);
+  assign miss_tag = tag_t'(miss_req_q.addr[common::XLEN-1 : ICACHE_SET_LOG_SIZE+3]);
   assign refill_way = replace_way_q[miss_set_idx];
   assign cache_busy = state_q != IcacheIdle;
-  assign ibus_rdata = common::u32'(ibus_o.resp_data);
-  assign ibus_fire = state_q == IcacheMiss && ibus_o.done;
+  assign dbus_rdata = common::word_t'(dbus_o.resp_data);
+  assign dbus_fire = state_q == IcacheMiss && dbus_o.done;
   assign hit_event = cpu_i.valid && cpu_i.accept && req_cacheable && hit;
   assign miss_event = cpu_i.valid && cpu_i.accept && req_cacheable && !hit;
 
   assign cpu_i.accept = !cache_busy;
   assign cpu_i.done = cpu_i.valid &&
-      ((state_q == IcacheHitResp && hit_delay_q == '0) || ibus_fire);
-  assign cpu_i.resp_data = state_q == IcacheHitResp ? resp_data_q : ibus_rdata;
+      ((state_q == IcacheHitResp && hit_delay_q == '0) || dbus_fire);
+  assign cpu_i.resp_data = state_q == IcacheHitResp ? resp_data_q :
+                                                      instr_from_line(dbus_rdata, miss_req_q.addr);
 
-  assign ibus_o.valid = state_q == IcacheMiss;
-  assign ibus_o.req_data = miss_req_q;
+  always_comb begin : miss_req_driver
+    miss_dbus_req = '0;
+    miss_dbus_req.valid = 1'b1;
+    miss_dbus_req.addr = {miss_req_q.addr[common::XLEN-1 : 3], 3'b000};
+    miss_dbus_req.size = common::MSIZE8;
+  end
+
+  assign dbus_o.valid = state_q == IcacheMiss;
+  assign dbus_o.req_data = miss_dbus_req;
 
   always_comb begin : hit_driver
     hit = 1'b0;
@@ -90,7 +100,7 @@ module icache
       if (!hit && hit_way_mask[i]) begin
         hit = 1'b1;
         hit_way = way_idx_t'(i);
-        hit_data = data_q[cpu_set_idx][i];
+        hit_data = instr_from_line(data_q[cpu_set_idx][i], cpu_req.addr);
       end
     end
   end : hit_driver
@@ -134,21 +144,21 @@ module icache
         IcacheHitResp: begin
           if (hit_delay_q != '0) begin
             hit_delay_q <= hit_delay_q - 1'b1;
-          end else if (cpu_i.valid) begin
+          end else begin
             state_q <= IcacheIdle;
             resp_data_q <= '0;
           end
         end
 
         IcacheMiss: begin
-          if (ibus_fire) begin
+          if (dbus_fire) begin
             state_q <= IcacheIdle;
             miss_req_q <= '0;
 
             if (miss_req_q.addr[31:28] == 4'h8) begin
               valid_q[miss_set_idx][refill_way] <= 1'b1;
               tag_q[miss_set_idx][refill_way] <= miss_tag;
-              data_q[miss_set_idx][refill_way] <= ibus_rdata;
+              data_q[miss_set_idx][refill_way] <= dbus_rdata;
               replace_way_q[miss_set_idx] <= replace_way_q[miss_set_idx] + 1'b1;
             end
           end
@@ -167,7 +177,7 @@ module icache
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("icache", $sformatf(
-                           "rst=%0b cpu_valid=%0b cpu_accept=%0b cpu_done=%0b addr=%016h set=%0d hit=%0b hit_way=%0d hit_cnt=%0d miss_cnt=%0d state=%0d hit_delay=%0d ibus_valid=%0b ibus_req_valid=%0b ibus_accept=%0b ibus_done=%0b ibus_addr=%016h refill_way=%0d rdata=%08h\n",
+                           "rst=%0b cpu_valid=%0b cpu_accept=%0b cpu_done=%0b addr=%016h set=%0d hit=%0b hit_way=%0d hit_cnt=%0d miss_cnt=%0d state=%0d hit_delay=%0d dbus_valid=%0b dbus_req_valid=%0b dbus_accept=%0b dbus_done=%0b dbus_addr=%016h refill_way=%0d rdata=%016h\n",
                            rst_i,
                            cpu_i.valid,
                            cpu_i.accept,
@@ -180,15 +190,19 @@ module icache
                            miss_cnt_q,
                            state_q,
                            hit_delay_q,
-                           ibus_o.valid,
+                           dbus_o.valid,
                            miss_req_q.valid,
-                           ibus_o.accept,
-                           ibus_o.done,
+                           dbus_o.accept,
+                           dbus_o.done,
                            miss_req_q.addr,
                            refill_way,
-                           ibus_rdata
+                           dbus_rdata
                            ));
   end
+
+  function automatic common::u32 instr_from_line(input common::word_t line, input common::addr_t addr);
+    return addr[2] ? line[63:32] : line[31:0];
+  endfunction
 
 endmodule
 
