@@ -198,6 +198,18 @@ module icache
                            refill_way,
                            dbus_rdata
                            ));
+    core_log_pkg::perf_log("icache", $sformatf(
+                           "hit=%0d miss=%0d cpu_valid=%0b cpu_accept=%0b cpu_done=%0b busy=%0b state=%0d dbus_valid=%0b dbus_done=%0b\n",
+                           hit_cnt_q,
+                           miss_cnt_q,
+                           cpu_i.valid,
+                           cpu_i.accept,
+                           cpu_i.done,
+                           cache_busy,
+                           state_q,
+                           dbus_o.valid,
+                           dbus_o.done
+                           ));
   end
 
   function automatic common::u32 instr_from_line(input common::word_t line, input common::addr_t addr);

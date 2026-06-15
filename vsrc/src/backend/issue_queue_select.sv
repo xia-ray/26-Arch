@@ -97,7 +97,10 @@ module issue_queue_select
     for (int entry = 0; entry < ISSUE_QUEUE_SIZE; entry++) begin
       entry_path_available = 1'b0;
       entry_lane = '0;
-      if (entries[entry].valid && entries[entry].packet.rs1_ready && entries[entry].packet.rs2_ready) begin
+      if (entries[entry].valid && entries[entry].packet.rs1_ready &&
+          entries[entry].packet.rs2_ready &&
+          (entries[entry].packet.instr.instr_type != core_common_pkg::INSTR_LS ||
+           !entries[entry].packet.ls_possible_hazard)) begin
         case (entries[entry].packet.instr.instr_type)
           core_common_pkg::INSTR_ALU: begin
             for (int path = 0; path < ALU_CNT; path++) begin

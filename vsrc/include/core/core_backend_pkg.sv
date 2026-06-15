@@ -8,7 +8,7 @@ package core_backend_pkg;
 
   /* Trivial Types */
   typedef logic [core_conf_pkg::PREG_LOG_SIZE - 1:0] preg_addr_t;
-  typedef logic [core_conf_pkg::ROB_LOG_SIZE - 1:0] reorder_buffer_idx_t;
+  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] reorder_buffer_idx_t;
   typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] reorder_buffer_ptr_t;
   typedef logic [core_conf_pkg::LSQ_LOG_SIZE - 1 : 0] lsq_idx_t;
   typedef logic [core_conf_pkg::LSQ_LOG_SIZE : 0] lsq_ptr_t;
@@ -52,7 +52,7 @@ package core_backend_pkg;
   /* Issue Packet */
   typedef struct packed {
     preg_path_t reg_path;
-    logic rs1_ready, rs2_ready;
+    logic rs1_ready, rs2_ready, ls_possible_hazard;
     core_common_pkg::generic_instr_t instr;
     common::word_t pc;
     reorder_buffer_idx_t reorder_buffer_idx;
@@ -148,6 +148,7 @@ package core_backend_pkg;
 
   /* Reorder Buffer */
   typedef struct packed {
+    reorder_buffer_idx_t idx;
     logic complete;
     core_common_pkg::instr_word_t instr_word;
     common::addr_t pc;
@@ -202,7 +203,8 @@ package core_backend_pkg;
     core_common_pkg::ls_type_e ls_type;
     common::msize_t size;
     common::strobe_t strobe;
-    logic sync;  // whether the data field holds the correct data at the addr field
+    logic addr_sync;
+    logic data_sync;
     common::addr_t addr;
     common::word_t data;
     reorder_buffer_idx_t rob_idx;  // for chronological ordering
@@ -212,14 +214,23 @@ package core_backend_pkg;
     common::addr_t addr;
     common::strobe_t strobe;
     common::word_t data;
+    logic addr_sync;
+    logic data_sync;
   } lsq_sync_req_t;
+  typedef struct packed {
+    logic addr_ready;
+    logic possible_hazard;
+  } lsq_issue_status_t;
   typedef struct packed {
     common::addr_t addr;
     common::msize_t size;
     lsq_idx_t idx;
   } lsq_fwd_req_t;
   typedef struct packed {reorder_buffer_idx_t rob_idx;} lsq_head_req_t;
-  typedef common::word_t lsq_fwd_resp_t;
+  typedef struct packed {
+    logic hit;
+    common::word_t data;
+  } lsq_fwd_resp_t;
   typedef struct packed {
     core_common_pkg::ls_instr_t instr;
     reorder_buffer_idx_t rob_idx;

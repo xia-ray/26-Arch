@@ -109,6 +109,16 @@ module branch_pred
                            correct_cnt_q,
                            incorrect_cnt_q
                            ));
+    core_log_pkg::perf_log("branch_pred", $sformatf(
+                           "correct=%0d incorrect=%0d train=%0b pred_valid=%0b btb_hit=%0b pc=%016h target=%016h\n",
+                           correct_cnt_q,
+                           incorrect_cnt_q,
+                           train_fire,
+                           pred_i.valid,
+                           btb_hit,
+                           pred_req.pc,
+                           pred_target
+                           ));
   end
 
 endmodule

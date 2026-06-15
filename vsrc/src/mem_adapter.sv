@@ -68,6 +68,11 @@ module mem_adapter
   logic read_valid[LSU_CNT - 1 : 0];
   mem_adapter_wreq_t wreq;
   mem_adapter_rresp_t dbus_rresp;
+  logic [63:0] icache_mem_cnt_q;
+  logic [63:0] dcache_mem_cnt_q;
+  logic [63:0] read_req_cnt_q;
+  logic [63:0] write_req_cnt_q;
+  logic [63:0] dbus_done_cnt_q;
 
   icache icache_i (
       .clk_i (clk_i),
@@ -153,6 +158,11 @@ module mem_adapter
       dbus_req_reg <= '0;
       mem_busy_q <= 1'b0;
       mem_sel_q <= MemSelIcache;
+      icache_mem_cnt_q <= '0;
+      dcache_mem_cnt_q <= '0;
+      read_req_cnt_q <= '0;
+      write_req_cnt_q <= '0;
+      dbus_done_cnt_q <= '0;
     end else begin
       if (response_done) begin
         busy <= 1'b0;
@@ -162,13 +172,24 @@ module mem_adapter
         curr_req_store <= write_i.valid;
         curr_lsu_lane <= selected_lsu_lane;
         dbus_req_reg <= selected_dbus_req;
+        if (write_i.valid) begin
+          write_req_cnt_q <= write_req_cnt_q + 64'd1;
+        end else begin
+          read_req_cnt_q <= read_req_cnt_q + 64'd1;
+        end
       end
 
       if (mem_busy_q && dbus_o.done) begin
         mem_busy_q <= 1'b0;
+        dbus_done_cnt_q <= dbus_done_cnt_q + 64'd1;
       end else if (!mem_busy_q && (icache_dbus_com.valid || dcache_dbus_com.valid)) begin
         mem_busy_q <= 1'b1;
         mem_sel_q <= mem_sel;
+        if (mem_sel == MemSelIcache) begin
+          icache_mem_cnt_q <= icache_mem_cnt_q + 64'd1;
+        end else begin
+          dcache_mem_cnt_q <= dcache_mem_cnt_q + 64'd1;
+        end
       end
     end
   end
@@ -206,6 +227,21 @@ module mem_adapter
                            dbus_req_reg.strobe,
                            dbus_req_reg.data,
                            dbus_rresp
+                           ));
+    core_log_pkg::perf_log("mem_adapter", $sformatf(
+                           "icache_mem=%0d dcache_mem=%0d read_req=%0d write_req=%0d dbus_done=%0d mem_busy=%0b mem_sel=%0d icache_wait=%0b dcache_wait=%0b lsu_busy=%0b accept_req=%0b response_done=%0b\n",
+                           icache_mem_cnt_q,
+                           dcache_mem_cnt_q,
+                           read_req_cnt_q,
+                           write_req_cnt_q,
+                           dbus_done_cnt_q,
+                           mem_busy_q,
+                           mem_sel,
+                           icache_dbus_com.valid,
+                           dcache_dbus_com.valid,
+                           busy,
+                           accept_req,
+                           response_done
                            ));
   end
 

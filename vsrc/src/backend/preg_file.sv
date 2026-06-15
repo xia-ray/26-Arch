@@ -24,6 +24,7 @@ module preg_file
     input logic rst_i,
     sig_com.src status_o,
     bi_com.resp read_i,
+    bi_com.resp addr_read_i,
     uni_com.dst alloc_i,
     uni_com.dst write_i,
     uni_com.dst free_i
@@ -40,16 +41,22 @@ module preg_file
   preg_t regs[core_conf_pkg::PREG_SIZE - 1 : 0];
   preg_status_t status;
   preg_rreq_t rreq;
+  preg_rreq_t addr_rreq;
   preg_rresp_t rresp;
+  preg_rresp_t addr_rresp;
   preg_dst_t alloc;
   preg_wreq_t wreq;
   preg_freq_t freq;
 
   assign status_o.data = status;
   assign rreq = preg_rreq_t'(read_i.req_data);
+  assign addr_rreq = preg_rreq_t'(addr_read_i.req_data);
   assign read_i.accept = 1'b1;
   assign read_i.done = 1'b1;
   assign read_i.resp_data = rresp;
+  assign addr_read_i.accept = 1'b1;
+  assign addr_read_i.done = 1'b1;
+  assign addr_read_i.resp_data = addr_rresp;
   assign alloc = preg_dst_t'(alloc_i.data);
   assign wreq = preg_wreq_t'(write_i.data);
   assign freq = preg_freq_t'(free_i.data);
@@ -76,6 +83,7 @@ module preg_file
   always_ff @(posedge clk_i) begin : action_driver
     if (rst_i) begin
       rresp <= '0;
+      addr_rresp <= '0;
       for (int i = 1; i < PREG_SIZE; i++) begin
         var_regs[i-1].valid <= i < 32;
         var_regs[i-1].value <= '0;
@@ -84,6 +92,8 @@ module preg_file
       // read request
       rresp.data1 <= read_value_with_wb(rreq.rs1);
       rresp.data2 <= read_value_with_wb(rreq.rs2);
+      addr_rresp.data1 <= read_value_with_wb(addr_rreq.rs1);
+      addr_rresp.data2 <= read_value_with_wb(addr_rreq.rs2);
       // allocation reserves the physical register for a future producer
       if (alloc_i.valid && alloc.wen && alloc.rd != '0) var_regs[alloc.rd-1].valid <= 1'b0;
       // write request

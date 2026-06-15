@@ -32,10 +32,12 @@ module issue_queue
     uni_com.src pipeline_ctrl_o,
     sig_com.dst preg_status_i,
     uni_com.dst preg_wreq_i,
+    sig_com.dst lsq_status_i,
     sig_com.dst reorder_buffer_head_i,
     sig_com.dst issue_packet_available_i,
     uni_com.dst regist_i,
     sig_com.src regist_available_o,
+    sig_com.src entries_o,
     uni_com.src issue_packet_o,
     sig_com.dst alu_available_i[ALU_CNT - 1 : 0],
     sig_com.dst mul_available_i[MUL_CNT - 1 : 0],
@@ -55,6 +57,10 @@ module issue_queue
   sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) wakeup_rs1_com ();
   sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) wakeup_rs2_com ();
   sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) select_com ();
+  logic [63:0] regist_cnt_q;
+  logic [63:0] regist_stall_cnt_q;
+  logic [63:0] issue_cnt_q;
+  logic [63:0] issue_stall_cnt_q;
 
   assign new_packet = issue_packet_t'(regist_i.data);
   assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
@@ -67,6 +73,7 @@ module issue_queue
   assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
   assign pipeline_ctrl_o.data = pipeline_ctrl;
   assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
+  assign entries_o.data = entries_com.data;
 
   function automatic logic preg_ready_with_wb(input core_backend_pkg::preg_addr_t preg);
     return preg_status[preg].valid || (preg_wreq_i.valid && preg_wreq.en && preg_wreq.rd == preg);
@@ -93,6 +100,7 @@ module issue_queue
       .regist_i(storage_regist_com),
       .wakeup_rs1_i(wakeup_rs1_com),
       .wakeup_rs2_i(wakeup_rs2_com),
+      .lsq_status_i(lsq_status_i),
       .select_i(select_com)
   );
 
@@ -118,6 +126,27 @@ module issue_queue
       .lsu_available_i(lsu_available_i)
   );
 
+  always_ff @(posedge clk_i) begin : perf_counter_driver
+    if (rst_i) begin
+      regist_cnt_q <= '0;
+      regist_stall_cnt_q <= '0;
+      issue_cnt_q <= '0;
+      issue_stall_cnt_q <= '0;
+    end else begin
+      if (regist_i.valid && regist_i.consume) begin
+        regist_cnt_q <= regist_cnt_q + 64'd1;
+      end else if (regist_i.valid) begin
+        regist_stall_cnt_q <= regist_stall_cnt_q + 64'd1;
+      end
+
+      if (issue_packet_o.valid && issue_packet_o.consume) begin
+        issue_cnt_q <= issue_cnt_q + 64'd1;
+      end else if (issue_packet_o.valid) begin
+        issue_stall_cnt_q <= issue_stall_cnt_q + 64'd1;
+      end
+    end
+  end
+
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("issue_queue", $sformatf(
@@ -139,6 +168,18 @@ module issue_queue
                            preg_wreq_i.valid,
                            preg_wreq.en,
                            preg_wreq.rd
+                           ));
+    core_log_pkg::perf_log("issue_queue", $sformatf(
+                           "regist=%0d regist_stall=%0d issue=%0d issue_stall=%0d full=%0b regist_valid=%0b issue_valid=%0b issue_consume=%0b ctrl_valid=%0b\n",
+                           regist_cnt_q,
+                           regist_stall_cnt_q,
+                           issue_cnt_q,
+                           issue_stall_cnt_q,
+                           full,
+                           regist_i.valid,
+                           issue_packet_o.valid,
+                           issue_packet_o.consume,
+                           pipeline_ctrl_i.valid
                            ));
   end
 

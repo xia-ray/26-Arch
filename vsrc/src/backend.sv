@@ -15,6 +15,7 @@
 `include "src/backend/reg_alias_table.sv"
 `include "src/backend/reorder_buffer.sv"
 `include "src/backend/issue_queue.sv"
+`include "src/backend/addr_gen.sv"
 `include "src/backend/preg_file.sv"
 `include "src/backend/reg_read.sv"
 `include "src/backend/exec_buffer.sv"
@@ -36,7 +37,10 @@ module backend
   import core_conf_pkg::DIV_CNT;
   import core_conf_pkg::BRU_CNT;
   import core_conf_pkg::LSU_CNT;
+  import core_conf_pkg::ISSUE_QUEUE_SIZE;
+  import core_conf_pkg::LSQ_SIZE;
   import core_backend_pkg::issue_packet_t;
+  import core_backend_pkg::issue_queue_entry_t;
   import core_backend_pkg::fu_lane_t;
   import core_backend_pkg::alu_exec_packet_t;
   import core_backend_pkg::mul_exec_packet_t;
@@ -109,6 +113,10 @@ module backend
       .ReqT (core_backend_pkg::preg_rreq_t),
       .RespT(core_backend_pkg::preg_rresp_t)
   ) preg_read_com ();
+  bi_com #(
+      .ReqT (core_backend_pkg::preg_rreq_t),
+      .RespT(core_backend_pkg::preg_rresp_t)
+  ) addr_preg_read_com ();
   uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_wb_com ();
   uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_issue_com ();
   uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_file_com ();
@@ -116,9 +124,12 @@ module backend
   uni_com #(.DataT(core_backend_pkg::preg_freq_t)) preg_free_com ();
   uni_com #(.DataT(issue_packet_t)) issue_regist_com ();
   uni_com #(.DataT(core_backend_pkg::issue_select_packet_t)) issue_select_com ();
+  sig_com #(.DataT(core_backend_pkg::lsq_issue_status_t[LSQ_SIZE-1 : 0])) lsq_status_com ();
+  sig_com #(.DataT(issue_queue_entry_t[ISSUE_QUEUE_SIZE-1 : 0])) issue_queue_entries_com ();
   sig_com #(.DataT(logic)) issue_packet_available_com ();
   sig_com #(.DataT(logic)) completion_buffer_full_com ();
   uni_com #(.DataT(core_backend_pkg::creg_wreq_t)) creg_wreq_com ();
+  uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) addr_lsq_sync_com ();
   uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) lsu_lsq_sync_com[LSU_CNT] ();
   bi_com #(
       .ReqT (core_backend_pkg::lsq_fwd_req_t),
@@ -224,7 +235,9 @@ module backend
       .recover_i(lsq_recover_com),
       .head_i(lsq_head_com),
       .free_i(lsq_free_com),
+      .addr_sync_req_i(addr_lsq_sync_com),
       .sync_req_i(lsu_lsq_sync_com),
+      .issue_status_o(lsq_status_com),
       .fwd_i(lsu_lsq_fwd_com)
   );
 
@@ -235,16 +248,28 @@ module backend
       .pipeline_ctrl_o(issue_queue_pipeline_ctrl_com),
       .preg_status_i(preg_status_com),
       .preg_wreq_i(preg_wreq_issue_com),
+      .lsq_status_i(lsq_status_com),
       .reorder_buffer_head_i(reorder_buffer_head_com),
       .issue_packet_available_i(issue_packet_available_com),
       .regist_i(issue_regist_com),
       .regist_available_o(issue_regist_available_com),
+      .entries_o(issue_queue_entries_com),
       .issue_packet_o(issue_select_com),
       .alu_available_i(alu_available_com),
       .mul_available_i(mul_available_com),
       .div_available_i(div_available_com),
       .bru_available_i(bru_available_com),
       .lsu_available_i(lsu_available_com)
+  );
+
+  addr_gen addr_gen_i (
+      .clk_i(clk_i),
+      .rst_i(rst_i),
+      .entries_i(issue_queue_entries_com),
+      .lsq_status_i(lsq_status_com),
+      .reorder_buffer_head_i(reorder_buffer_head_com),
+      .preg_read_o(addr_preg_read_com),
+      .lsq_sync_req_o(addr_lsq_sync_com)
   );
 
   reg_read reg_read_i (
@@ -287,6 +312,7 @@ module backend
       .rst_i(rst_i),
       .status_o(preg_status_com),
       .read_i(preg_read_com),
+      .addr_read_i(addr_preg_read_com),
       .alloc_i(preg_alloc_com),
       .write_i(preg_wreq_file_com),
       .free_i(preg_free_com)

@@ -12,11 +12,11 @@ package core_conf_pkg;
   parameter int BR_PRED_BTB_SIZE = 1 << BR_PRED_BTB_LOG_SIZE;
 
   /* Reorder buffer */
-  parameter int ROB_LOG_SIZE = 3;
+  parameter int ROB_LOG_SIZE = 4;
   parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
 
   /* Issue queue */
-  parameter int ISSUE_QUEUE_LOG_SIZE = 3;
+  parameter int ISSUE_QUEUE_LOG_SIZE = 4;
   parameter int ISSUE_QUEUE_SIZE = 1 << ISSUE_QUEUE_LOG_SIZE;
 
   /* Physical register file */

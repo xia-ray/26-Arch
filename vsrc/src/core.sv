@@ -154,6 +154,17 @@ module core
                            trace_commit_wdest,
                            trace_commit_wdata
                            ));
+    core_log_pkg::perf_log("core", $sformatf(
+                           "cycle=%0d instr=%0d commit=%0b backend_busy=%0b frontend_valid=%0b frontend_consume=%0b ipc_milli=%0d\n",
+                           trace_cycle_cnt,
+                           trace_instr_cnt,
+                           trace_commit_valid,
+                           backend_busy,
+                           instr_packet_com.valid,
+                           instr_packet_com.consume,
+                           trace_cycle_cnt == '0 ? 64'd0 :
+                               (trace_instr_cnt * 64'd1000) / trace_cycle_cnt
+                           ));
   end
 
   /***************************************************** CPU Implementation End */

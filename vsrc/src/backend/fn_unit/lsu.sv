@@ -52,6 +52,14 @@ module lsu
   logic completion_flushed;
   logic completion_ready;
   logic in_recover_q;
+  logic load_fwd_hit;
+  logic load_fwd_mem;
+  logic exec_packet_ready;
+  logic [63:0] load_cnt_q;
+  logic [63:0] store_cnt_q;
+  logic [63:0] load_fwd_cnt_q;
+  logic [63:0] load_mem_cnt_q;
+  logic [63:0] stall_cnt_q;
 
   assign exec_packet = lsu_exec_packet_t'(exec_packet_i.data);
   assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
@@ -66,14 +74,18 @@ module lsu
   assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
   assign completion_ready = !completion_packet_o.valid || completion_packet_o.consume ||
       completion_flushed;
+  assign exec_packet_ready = exec_flushed || exec_packet.instr.ls_type != LS_LOAD ||
+      !LSQ_FORWARD_ENABLE || lsq_fwd_o.done;
   assign exec_packet_i.consume = exec_packet_i.valid && !in_recover_q &&
-      !load_pending && completion_ready;
+      !load_pending && completion_ready && exec_packet_ready;
   assign completion_packet_o.data = completion_packet;
   assign lsq_sync_req_o.data = lsq_sync_req;
   assign lsq_fwd_o.req_data = lsq_fwd_req;
   assign lsq_fwd_resp = lsq_fwd_resp_t'(lsq_fwd_o.resp_data);
   assign mem_read_o.req_data = mem_rreq;
   assign mem_rresp = mem_adapter_rresp_t'(mem_read_o.resp_data);
+  assign load_fwd_hit = LSQ_FORWARD_ENABLE && lsq_fwd_o.done && lsq_fwd_resp.hit;
+  assign load_fwd_mem = !LSQ_FORWARD_ENABLE || (lsq_fwd_o.done && !lsq_fwd_resp.hit);
 
   always_comb begin : exec_packet_ctrl_driver
     exec_packet_ctrl = exec_packet;
@@ -91,14 +103,15 @@ module lsu
     mem_rreq = '0;
 
     if (load_pending && !in_recover_q && !load_flushed) begin
-      if (!load_mem_acked) begin
+      if (!load_mem_acked && load_fwd_mem) begin
         mem_read_o.valid = 1'b1;
         mem_rreq = rreq_from_packet(load_packet);
       end
-      if (LSQ_FORWARD_ENABLE && !load_mem_acked && lsq_fwd_o.done && !load_flushed &&
+      if (!load_mem_acked && load_fwd_hit && !load_flushed &&
           completion_ready) begin
         lsq_sync_req_o.valid = 1'b1;
-        lsq_sync_req = lsq_sync_req_from_packet(load_packet, load_data(load_packet, lsq_fwd_resp));
+        lsq_sync_req =
+            lsq_sync_req_from_packet(load_packet, load_data(load_packet, lsq_fwd_resp.data));
       end
       if (mem_read_o.done && !load_flushed && completion_ready) begin
         lsq_sync_req_o.valid = 1'b1;
@@ -111,14 +124,14 @@ module lsu
           lsq_sync_req = lsq_sync_req_from_packet(exec_packet_ctrl, store_data(exec_packet_ctrl));
         end
         LS_LOAD: begin
-          if (!LSQ_FORWARD_ENABLE || !lsq_fwd_o.done) begin
+          if (load_fwd_mem) begin
             mem_read_o.valid = 1'b1;
             mem_rreq = rreq_from_packet(exec_packet_ctrl);
-          end else begin
+          end else if (load_fwd_hit) begin
             lsq_sync_req_o.valid = 1'b1;
             lsq_sync_req =
                 lsq_sync_req_from_packet(exec_packet_ctrl,
-                                         load_data(exec_packet_ctrl, lsq_fwd_resp));
+                                         load_data(exec_packet_ctrl, lsq_fwd_resp.data));
           end
         end
         default: begin
@@ -137,6 +150,7 @@ module lsu
     end else if (LSQ_FORWARD_ENABLE &&
                  completion_ready &&
                  exec_packet_i.valid &&
+                 !exec_flushed &&
                  exec_packet.instr.ls_type == LS_LOAD) begin
       lsq_fwd_o.valid = 1'b1;
       lsq_fwd_req = lsq_fwd_req_from_packet(exec_packet);
@@ -151,7 +165,16 @@ module lsu
       in_recover_q <= 1'b0;
       completion_packet_o.valid <= 1'b0;
       completion_packet <= '0;
+      load_cnt_q <= '0;
+      store_cnt_q <= '0;
+      load_fwd_cnt_q <= '0;
+      load_mem_cnt_q <= '0;
+      stall_cnt_q <= '0;
     end else begin
+      if (exec_packet_i.valid && !exec_packet_i.consume) begin
+        stall_cnt_q <= stall_cnt_q + 64'd1;
+      end
+
       if (pipeline_ctrl_i.valid && completion_flushed) begin
         completion_packet_o.valid <= 1'b0;
         completion_packet <= '0;
@@ -184,12 +207,12 @@ module lsu
         load_mem_acked <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(load_packet, load_data(load_packet, mem_rresp));
-      end else if (!in_recover_q && LSQ_FORWARD_ENABLE && load_pending && !load_mem_acked &&
-                   lsq_fwd_o.done && !load_flushed && completion_ready) begin
+      end else if (!in_recover_q && load_pending && !load_mem_acked &&
+                   load_fwd_hit && !load_flushed && completion_ready) begin
         load_pending <= 1'b0;
         completion_packet_o.valid <= 1'b1;
         completion_packet <= completion_packet_load(
-            load_packet, load_data(load_packet, lsq_fwd_resp)
+            load_packet, load_data(load_packet, lsq_fwd_resp.data)
         );
       end else if (!in_recover_q && load_pending && mem_read_o.accept && !load_flushed) begin
         load_mem_acked <= 1'b1;
@@ -197,16 +220,20 @@ module lsu
                    !exec_flushed) begin
         case (exec_packet.instr.ls_type)
           LS_STORE: begin
+            store_cnt_q <= store_cnt_q + 64'd1;
             completion_packet_o.valid <= 1'b1;
             completion_packet <= completion_packet_store(exec_packet_ctrl);
           end
           LS_LOAD: begin
-            if (LSQ_FORWARD_ENABLE && lsq_fwd_o.done) begin
+            load_cnt_q <= load_cnt_q + 64'd1;
+            if (load_fwd_hit) begin
+              load_fwd_cnt_q <= load_fwd_cnt_q + 64'd1;
               completion_packet_o.valid <= 1'b1;
               completion_packet <= completion_packet_load(
-                  exec_packet_ctrl, load_data(exec_packet_ctrl, lsq_fwd_resp)
+                  exec_packet_ctrl, load_data(exec_packet_ctrl, lsq_fwd_resp.data)
               );
             end else begin
+              load_mem_cnt_q <= load_mem_cnt_q + 64'd1;
               load_pending <= 1'b1;
               load_mem_acked <= mem_read_o.accept;
               load_packet <= exec_packet_ctrl;
@@ -240,7 +267,9 @@ module lsu
         entry_idx: packet.lsq_idx,
         addr: packet.src_data.data1 + packet.src_data.imm,
         strobe: store_strobe(packet),
-        data: data
+        data: data,
+        addr_sync: 1'b1,
+        data_sync: 1'b1
     }
     ;
   endfunction
@@ -317,7 +346,7 @@ module lsu
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("lsu", $sformatf(
-                           "rst=%0b valid=%0b ack=%0b load_pending=%0b load_acked=%0b recover=%0b ready=%0b cp_ack=%0b rob=%0d lsq=%0d instr_mask=%0h load_mask=%0h rvalid=%0b raccept=%0b rdone=%0b rdata=%016h fwd_valid=%0b fwd_done=%0b sync_valid=%0b completion_valid=%0b completion_rob=%0d completion_data=%016h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b load_flushed=%0b completion_flushed=%0b\n",
+                           "rst=%0b valid=%0b ack=%0b load_pending=%0b load_acked=%0b recover=%0b ready=%0b cp_ack=%0b rob=%0d lsq=%0d instr_mask=%0h exec_ready=%0b load_rob=%0d load_lsq=%0d load_mask=%0h rvalid=%0b raccept=%0b rdone=%0b rdata=%016h fwd_valid=%0b fwd_done=%0b sync_valid=%0b completion_valid=%0b completion_rob=%0d completion_data=%016h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b load_flushed=%0b completion_flushed=%0b\n",
                            rst_i,
                            exec_packet_i.valid,
                            exec_packet_i.consume,
@@ -329,6 +358,9 @@ module lsu
                            exec_packet.reorder_buffer_idx,
                            exec_packet.lsq_idx,
                            exec_packet.instr_mask,
+                           exec_packet_ready,
+                           load_packet.reorder_buffer_idx,
+                           load_packet.lsq_idx,
                            load_packet.instr_mask,
                            mem_read_o.valid,
                            mem_read_o.accept,
@@ -348,6 +380,23 @@ module lsu
                            exec_flushed,
                            load_flushed,
                            completion_flushed
+                           ));
+    core_log_pkg::perf_log("lsu", $sformatf(
+                           "load=%0d store=%0d load_fwd=%0d load_mem=%0d stall=%0d exec_valid=%0b exec_consume=%0b pending=%0b acked=%0b recover=%0b mem_valid=%0b mem_accept=%0b mem_done=%0b completion_valid=%0b\n",
+                           load_cnt_q,
+                           store_cnt_q,
+                           load_fwd_cnt_q,
+                           load_mem_cnt_q,
+                           stall_cnt_q,
+                           exec_packet_i.valid,
+                           exec_packet_i.consume,
+                           load_pending,
+                           load_mem_acked,
+                           in_recover_q,
+                           mem_read_o.valid,
+                           mem_read_o.accept,
+                           mem_read_o.done,
+                           completion_packet_o.valid
                            ));
   end
 

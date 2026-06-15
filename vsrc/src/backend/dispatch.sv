@@ -51,6 +51,8 @@ module dispatch
   logic dispatch_valid;
   logic is_ls;
   logic is_br;
+  logic [63:0] dispatch_cnt_q;
+  logic [63:0] stall_cnt_q;
 
   assign instr_packet = core_common_pkg::instr_packet_t'(instr_packet_i.data);
   assign rat_dispatch_resp = rat_dispatch_resp_t'(rat_dispatch_o.resp_data);
@@ -83,6 +85,7 @@ module dispatch
           reg_path: dispatch_preg_path,
           rs1_ready: 1'b0,
           rs2_ready: 1'b0,
+          ls_possible_hazard: is_ls,
           instr: instr_packet.generic_instr,
           pc: instr_packet.pc,
           reorder_buffer_idx: rob_regist_resp.idx,
@@ -115,6 +118,19 @@ module dispatch
   assign issue_packet_o.valid = dispatch_valid;
   assign issue_packet_o.data = issue_packet;
 
+  always_ff @(posedge clk_i) begin : perf_counter_driver
+    if (rst_i) begin
+      dispatch_cnt_q <= '0;
+      stall_cnt_q <= '0;
+    end else begin
+      if (instr_packet_i.valid && instr_packet_i.consume) begin
+        dispatch_cnt_q <= dispatch_cnt_q + 64'd1;
+      end else if (instr_packet_i.valid) begin
+        stall_cnt_q <= stall_cnt_q + 64'd1;
+      end
+    end
+  end
+
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("dispatch", $sformatf(
@@ -142,6 +158,18 @@ module dispatch
                            rob_regist_o.accept,
                            lsq_regist_o.accept,
                            issue_regist_available_i.data
+                           ));
+    core_log_pkg::perf_log("dispatch", $sformatf(
+                           "dispatch=%0d stall=%0d valid=%0b ready=%0b rat_accept=%0b rob_accept=%0b lsq_accept=%0b issue_available=%0b ctrl_valid=%0b\n",
+                           dispatch_cnt_q,
+                           stall_cnt_q,
+                           instr_packet_i.valid,
+                           dispatch_ready,
+                           rat_dispatch_o.accept,
+                           rob_regist_o.accept,
+                           lsq_regist_o.accept,
+                           issue_regist_available_i.data,
+                           pipeline_ctrl_i.valid
                            ));
   end
 

@@ -27,9 +27,7 @@ module commit
     bi_com.req mem_write_o
 );
 
-  logic in_store;
   logic normal_commit_ready, load_commit_ready, store_commit_ready, store_done;
-  core_backend_pkg::mem_adapter_wreq_t mem_wreq_reg;
   core_backend_pkg::creg_wreq_t creg_wreq;
   core_backend_pkg::preg_freq_t preg_freq;
   rob_head_req_t rob_head_req;
@@ -37,19 +35,23 @@ module commit
   core_backend_pkg::reorder_buffer_entry_t rob_head;
   lsq_head_req_t lsq_head_req;
   core_backend_pkg::lsq_entry_t lsq_head;
-  core_backend_pkg::mem_adapter_wreq_t mem_wreq;
   logic rob_head_ack;
   logic lsq_head_ack;
+  logic [63:0] normal_commit_cnt_q;
+  logic [63:0] load_commit_cnt_q;
+  logic [63:0] store_commit_cnt_q;
+  logic [63:0] commit_stall_cnt_q;
 
   assign rob_head_resp = rob_head_resp_t'(rob_head_o.resp_data);
   assign rob_head = rob_head_resp.entry;
   assign lsq_head = core_backend_pkg::lsq_entry_t'(lsq_head_o.resp_data);
   assign normal_commit_ready = rob_head_o.done && rob_head.complete && !rob_head.is_ls;
   assign load_commit_ready = rob_head_o.done && rob_head.complete &&
-  rob_head.is_ls && lsq_head_o.done && lsq_head.sync && lsq_head.ls_type != LS_STORE;
+  rob_head.is_ls && lsq_head_o.done && lsq_head.data_sync && lsq_head.ls_type != LS_STORE;
   assign store_commit_ready = rob_head_o.done &&
-  rob_head.is_ls && lsq_head_o.done && lsq_head.sync && lsq_head.ls_type == LS_STORE;
-  assign store_done = in_store && mem_write_o.done;
+  rob_head.is_ls && lsq_head_o.done && lsq_head.addr_sync && lsq_head.data_sync &&
+  lsq_head.ls_type == LS_STORE;
+  assign store_done = store_commit_ready && mem_write_o.done;
   assign rob_head_ack = normal_commit_ready ||
   load_commit_ready ||
   store_done;
@@ -62,9 +64,8 @@ module commit
   assign lsq_head_o.req_data = lsq_head_req;
   assign lsq_free_o.valid = lsq_head_ack;
   assign lsq_free_o.data = rob_head_resp.idx;
-  assign mem_write_o.valid = in_store;
-  assign mem_write_o.req_data = mem_wreq_reg;
-  assign mem_wreq = core_backend_pkg::mem_adapter_wreq_t'(mem_write_o.req_data);
+  assign mem_write_o.valid = store_commit_ready;
+  assign mem_write_o.req_data = mem_wreq_from_lsq_head(lsq_head);
   assign creg_wreq_o.valid = creg_wreq.en;
   assign creg_wreq_o.data = creg_wreq;
   assign preg_freq = '{
@@ -80,23 +81,24 @@ module commit
 
   always_ff @(posedge clk_i) begin : commit_driver
     if (rst_i) begin
-      in_store <= 1'b0;
       creg_wreq <= '0;
-      mem_wreq_reg <= '0;
+      normal_commit_cnt_q <= '0;
+      load_commit_cnt_q <= '0;
+      store_commit_cnt_q <= '0;
+      commit_stall_cnt_q <= '0;
     end else begin
       creg_wreq <= '0;
 
-      if (store_done) begin
-        in_store <= 1'b0;
-        mem_wreq_reg <= '0;
+      if (normal_commit_ready) begin
         creg_wreq <= creg_wreq_from_rob_head(rob_head);
-      end else if (!in_store && normal_commit_ready) begin
+        normal_commit_cnt_q <= normal_commit_cnt_q + 64'd1;
+      end else if (load_commit_ready) begin
         creg_wreq <= creg_wreq_from_rob_head(rob_head);
-      end else if (!in_store && load_commit_ready) begin
-        creg_wreq <= creg_wreq_from_rob_head(rob_head);
-      end else if (!in_store && store_commit_ready) begin
-        in_store <= 1'b1;
-        mem_wreq_reg <= mem_wreq_from_lsq_head(lsq_head);
+        load_commit_cnt_q <= load_commit_cnt_q + 64'd1;
+      end else if (store_done) begin
+        store_commit_cnt_q <= store_commit_cnt_q + 64'd1;
+      end else if (rob_head_o.done && rob_head.complete) begin
+        commit_stall_cnt_q <= commit_stall_cnt_q + 64'd1;
       end
     end
   end
@@ -121,7 +123,7 @@ module commit
   /* Log */
   always_ff @(posedge clk_i) begin : log_driver
     core_log_pkg::file_log("commit", $sformatf(
-                           "rst_i=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b is_ls=%0b load_ready=%0b store_ready=%0b lsq_valid=%0b lsq_sync=%0b lsq_type=%0d lsq_ack=%0b in_store=%0b mem_valid=%0b mem_done=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq_o.en=%0b creg_wreq_o.rd=%0d creg_wreq_o.data=%016h\n",
+                           "rst_i=%0b rob_valid=%0b rob_complete=%0b rob_ack=%0b is_ls=%0b load_ready=%0b store_ready=%0b store_done=%0b lsq_valid=%0b lsq_addr_sync=%0b lsq_data_sync=%0b lsq_type=%0d lsq_ack=%0b mem_valid=%0b mem_accept=%0b mem_done=%0b pc=%016h instr=%08h creg_wen=%0b creg_rd=%0d dst_data=%016h creg_wreq_o.en=%0b creg_wreq_o.rd=%0d creg_wreq_o.data=%016h\n",
                            rst_i,
                            rob_head_o.done,
                            rob_head.complete,
@@ -129,12 +131,14 @@ module commit
                            rob_head.is_ls,
                            load_commit_ready,
                            store_commit_ready,
+                           store_done,
                            lsq_head_o.done,
-                           lsq_head.sync,
+                           lsq_head.addr_sync,
+                           lsq_head.data_sync,
                            lsq_head.ls_type,
                            lsq_head_ack,
-                           in_store,
                            mem_write_o.valid,
+                           mem_write_o.accept,
                            mem_write_o.done,
                            rob_head.pc,
                            rob_head.instr_word,
@@ -144,6 +148,18 @@ module commit
                            creg_wreq.en,
                            creg_wreq.rd,
                            creg_wreq.data
+                           ));
+    core_log_pkg::perf_log("commit", $sformatf(
+                           "normal=%0d load=%0d store=%0d stall=%0d rob_done=%0b rob_complete=%0b is_ls=%0b mem_valid=%0b mem_done=%0b\n",
+                           normal_commit_cnt_q,
+                           load_commit_cnt_q,
+                           store_commit_cnt_q,
+                           commit_stall_cnt_q,
+                           rob_head_o.done,
+                           rob_head.complete,
+                           rob_head.is_ls,
+                           mem_write_o.valid,
+                           mem_write_o.done
                            ));
   end
 

@@ -276,6 +276,19 @@ module dcache
                            dirty_q[refill_set_idx][refill_way],
                            dbus_rdata
                            ));
+    core_log_pkg::perf_log("dcache", $sformatf(
+                           "hit=%0d miss=%0d cpu_valid=%0b cpu_accept=%0b cpu_done=%0b busy=%0b state=%0d store=%0b dbus_valid=%0b dbus_done=%0b\n",
+                           hit_cnt_q,
+                           miss_cnt_q,
+                           cpu_i.valid,
+                           cpu_i.accept,
+                           cpu_i.done,
+                           cache_busy,
+                           state_q,
+                           req_store,
+                           dbus_o.valid,
+                           dbus_o.done
+                           ));
   end
 
 endmodule

@@ -73,6 +73,9 @@ module completion_buffer
   logic div_pipeline_ctrl_consumed[DIV_CNT - 1 : 0];
   logic bru_pipeline_ctrl_consumed[BRU_CNT - 1 : 0];
   logic lsu_pipeline_ctrl_consumed[LSU_CNT - 1 : 0];
+  logic [63:0] push_cnt_q;
+  logic [63:0] pop_cnt_q;
+  logic [63:0] full_stall_cnt_q;
 
   assign head = head_o.valid ? entries[head_ptr[COMPLETION_BUFFER_LOG_SIZE-1 : 0]] : '0;
   assign head_o.data = head;
@@ -246,15 +249,22 @@ module completion_buffer
       head_ptr <= '0;
       tail_ptr <= '0;
       count <= '0;
+      push_cnt_q <= '0;
+      pop_cnt_q <= '0;
+      full_stall_cnt_q <= '0;
     end else begin
       if (pipeline_ctrl_i.valid) begin
         for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) entries[i] <= ctrl_entries[i];
         head_ptr <= '0;
         tail_ptr <= ctrl_count;
         count <= ctrl_count;
+        push_cnt_q <= push_cnt_q + 64'(push_count);
+        pop_cnt_q <= pop_cnt_q + 64'(pop_count);
       end else begin
-        if (push_count > free_count)
+        if (push_count > free_count) begin
+          full_stall_cnt_q <= full_stall_cnt_q + 64'd1;
         $error("Trying to register completions into a full_o completion buffer.");
+        end
 
         for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++)
         if (write_valid[i]) entries[i] <= write_packet[i];
@@ -262,6 +272,8 @@ module completion_buffer
         head_ptr <= head_ptr + pop_count;
         tail_ptr <= tail_ptr + push_count;
         count <= count + push_count - pop_count;
+        push_cnt_q <= push_cnt_q + 64'(push_count);
+        pop_cnt_q <= pop_cnt_q + 64'(pop_count);
       end
     end
   end
@@ -308,6 +320,19 @@ module completion_buffer
                                    pipeline_ctrl, entries[i].instr_mask
                                )
                            )
+                           ));
+    core_log_pkg::perf_log("completion_buffer", $sformatf(
+                           "push=%0d pop=%0d full_stall=%0d count=%0d full=%0b head_valid=%0b head_consume=%0b push_now=%0d pop_now=%0d ctrl_valid=%0b\n",
+                           push_cnt_q,
+                           pop_cnt_q,
+                           full_stall_cnt_q,
+                           count,
+                           full_o.data,
+                           head_o.valid,
+                           head_o.consume,
+                           push_count,
+                           pop_count,
+                           pipeline_ctrl_i.valid
                            ));
   end
 
