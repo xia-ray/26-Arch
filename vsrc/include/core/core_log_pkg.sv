@@ -1,11 +1,27 @@
 `ifndef CORE_CORE_LOG_PKG_SV
 `define CORE_CORE_LOG_PKG_SV
 
+/*
+ * core_log_pkg
+ *
+ * Simulation-only logging helpers for detailed traces and periodic performance
+ * counters.
+ *
+ * Contract:
+ * - Logging functions must be side-effect free for synthesizable behavior and
+ *   guarded under non-synthesis use.
+ * - perf_log emits sampled state every PERF_LOG_CYCLE cycles after
+ *   PERF_LOG_START_CYCLE and should be used for aggregate counters/status, not
+ *   high-volume per-entry dumps.
+ * - file_log is intended for detailed debug runs and may generate very large
+ *   logs.
+ */
 package core_log_pkg;
 
   localparam logic ENABLE_LOG = 1'b0;
   localparam logic ENABLE_PERF_LOG = 1'b1;
-  localparam int unsigned PERF_LOG_CYCLE = 1000;
+  localparam int unsigned PERF_LOG_CYCLE = 10000;
+  localparam longint unsigned PERF_LOG_START_CYCLE = 0;
 
   function automatic void simtime_log(input string tag, input string msg);
     if (!ENABLE_LOG) return;
@@ -33,6 +49,7 @@ package core_log_pkg;
   function automatic void perf_log(input string tag, input string msg);
     if (!ENABLE_PERF_LOG) return;
 `ifndef SYNTHESIS
+    if (PERF_LOG_START_CYCLE != 0 && $time < PERF_LOG_START_CYCLE) return;
     if (PERF_LOG_CYCLE == 0 || $time % 64'(PERF_LOG_CYCLE) != 0) return;
     if (perf_log_file == 0) begin
       /* verilator lint_off BLKSEQ */

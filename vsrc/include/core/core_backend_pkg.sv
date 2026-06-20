@@ -8,9 +8,11 @@ package core_backend_pkg;
 
   /* Trivial Types */
   typedef logic [core_conf_pkg::PREG_LOG_SIZE - 1:0] preg_addr_t;
-  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] reorder_buffer_idx_t;
-  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] reorder_buffer_ptr_t;
+  typedef logic [core_conf_pkg::ROB_LOG_SIZE - 1 : 0] rob_idx_t;
+  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] rob_size_t;
+  typedef logic [core_conf_pkg::ROB_LOG_SIZE : 0] rob_ptr_t;
   typedef logic [core_conf_pkg::LSQ_LOG_SIZE - 1 : 0] lsq_idx_t;
+  typedef logic [core_conf_pkg::LSQ_LOG_SIZE : 0] lsq_size_t;
   typedef logic [core_conf_pkg::LSQ_LOG_SIZE : 0] lsq_ptr_t;
   typedef logic [core_conf_pkg::SPEC_EXEC_DEPTH - 1 : 0] spec_mask_t;
   localparam int ALU_LANE_WIDTH = core_conf_pkg::ALU_CNT <= 1 ? 1 : $clog2(core_conf_pkg::ALU_CNT);
@@ -55,7 +57,7 @@ package core_backend_pkg;
     logic rs1_ready, rs2_ready, ls_possible_hazard;
     core_common_pkg::generic_instr_t instr;
     common::word_t pc;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     lsq_idx_t lsq_idx;
     spec_mask_t instr_mask;
     spec_mask_t spec_mask;
@@ -65,19 +67,19 @@ package core_backend_pkg;
   typedef struct packed {
     preg_path_t reg_path;
     core_common_pkg::alu_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } alu_issue_packet_t;
   typedef struct packed {
     preg_path_t reg_path;
     core_common_pkg::mul_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } mul_issue_packet_t;
   typedef struct packed {
     preg_path_t reg_path;
     core_common_pkg::div_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } div_issue_packet_t;
 
@@ -86,28 +88,28 @@ package core_backend_pkg;
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::alu_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } alu_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::mul_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } mul_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::div_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } div_exec_packet_t;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::ls_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     lsq_idx_t lsq_idx;
     spec_mask_t instr_mask;
   } lsu_exec_packet_t;
@@ -115,7 +117,7 @@ package core_backend_pkg;
     pdata_src_t src_data;
     preg_dst_t dst_reg;
     core_common_pkg::br_instr_t instr;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
     spec_mask_t spec_mask;
   } bru_exec_packet_t;
@@ -124,13 +126,13 @@ package core_backend_pkg;
   typedef struct packed {
     preg_dst_t dst_reg;
     pdata_dst_t dst_data;
-    reorder_buffer_idx_t reorder_buffer_idx;
+    rob_idx_t rob_idx;
     spec_mask_t instr_mask;
   } completion_packet_t;
 
   /* Physical Register File */
   /* Status */
-  typedef struct packed {logic valid;} preg_status_t[core_conf_pkg::PREG_SIZE-1 : 0];
+  typedef logic[core_conf_pkg::PREG_SIZE - 1 : 0] preg_status_t;
   /* Read Request */
   typedef struct packed {preg_addr_t rs1, rs2;} preg_rreq_t;
   typedef struct packed {common::word_t data1, data2;} preg_rresp_t;
@@ -148,7 +150,7 @@ package core_backend_pkg;
 
   /* Reorder Buffer */
   typedef struct packed {
-    reorder_buffer_idx_t idx;
+    rob_idx_t idx;
     logic complete;
     core_common_pkg::instr_word_t instr_word;
     common::addr_t pc;
@@ -157,10 +159,10 @@ package core_backend_pkg;
     preg_dst_t stale_preg_dst;
     core_backend_pkg::pdata_dst_t dst_data;
     logic is_ls;
-  } reorder_buffer_entry_t;
+  } rob_entry_t;
 
   /* Issue Queue */
-  typedef core_backend_pkg::reorder_buffer_idx_t issue_queue_order_t;
+  typedef core_backend_pkg::rob_idx_t issue_queue_order_t;
   typedef struct packed {
     logic valid;
     core_backend_pkg::issue_packet_t packet;
@@ -171,6 +173,10 @@ package core_backend_pkg;
   } issue_select_packet_t;
 
   /* Register Alias Table */
+  localparam int CREG_SIZE = 32;
+  localparam int FREE_LIST_SIZE = core_conf_pkg::PREG_SIZE - CREG_SIZE;
+  localparam int FREE_LIST_CNT_WIDTH = $clog2(FREE_LIST_SIZE + 1);
+  localparam int FREE_LIST_IDX_WIDTH = $clog2(FREE_LIST_SIZE);
   typedef struct packed {
     core_backend_pkg::preg_path_t preg_path;
     core_backend_pkg::preg_dst_t  stale_preg_dst;
@@ -178,24 +184,14 @@ package core_backend_pkg;
   typedef struct {
     preg_addr_t rat[CREG_SIZE - 1 : 0];
     preg_addr_t free_list[FREE_LIST_SIZE - 1 : 0];
-    logic [FREE_LIST_IDX_WIDTH - 1 : 0] free_head, free_tail;
-    logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_count;
+    logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_head, free_tail;
   } rat_state_t;
 
   /* Reorder Buffer */
-  typedef struct packed {
-    core_common_pkg::instr_word_t instr_word;
-    common::addr_t pc;
-    core_common_pkg::creg_dst_t creg_dst;
-    core_backend_pkg::preg_dst_t preg_dst;
-    core_backend_pkg::preg_dst_t stale_preg_dst;
-    logic is_ls;
-  } rob_regist_req_t;
-  typedef struct packed {reorder_buffer_idx_t idx;} rob_regist_resp_t;
   typedef struct packed {logic consume;} rob_head_req_t;
   typedef struct packed {
-    reorder_buffer_idx_t   idx;
-    reorder_buffer_entry_t entry;
+    rob_idx_t   idx;
+    rob_entry_t entry;
   } rob_head_resp_t;
 
   /* Load Store Queue */
@@ -203,11 +199,11 @@ package core_backend_pkg;
     core_common_pkg::ls_type_e ls_type;
     common::msize_t size;
     common::strobe_t strobe;
-    logic addr_sync;
-    logic data_sync;
+    logic addr_valid;
+    logic data_valid;
     common::addr_t addr;
     common::word_t data;
-    reorder_buffer_idx_t rob_idx;  // for chronological ordering
+    rob_idx_t rob_idx;  // for chronological ordering
   } lsq_entry_t;
   typedef struct packed {
     lsq_idx_t entry_idx;
@@ -226,16 +222,10 @@ package core_backend_pkg;
     common::msize_t size;
     lsq_idx_t idx;
   } lsq_fwd_req_t;
-  typedef struct packed {reorder_buffer_idx_t rob_idx;} lsq_head_req_t;
   typedef struct packed {
     logic hit;
     common::word_t data;
   } lsq_fwd_resp_t;
-  typedef struct packed {
-    core_common_pkg::ls_instr_t instr;
-    reorder_buffer_idx_t rob_idx;
-  } lsq_regist_req_t;
-  typedef struct packed {lsq_idx_t idx;} lsq_regist_resp_t;
 
   /* Memory Adapter */
   typedef struct packed {
@@ -271,13 +261,9 @@ package core_backend_pkg;
   typedef struct packed {
     spec_mask_t mask;
   } spec_tag_t;
-  localparam int CREG_SIZE = 32;
-  localparam int FREE_LIST_SIZE = core_conf_pkg::PREG_SIZE - CREG_SIZE;
-  localparam int FREE_LIST_CNT_WIDTH = $clog2(FREE_LIST_SIZE + 1);
-  localparam int FREE_LIST_IDX_WIDTH = $clog2(FREE_LIST_SIZE);
   typedef struct {
     rat_state_t rat_state;
-    reorder_buffer_ptr_t rob_tail;
+    rob_ptr_t rob_tail;
     lsq_ptr_t lsq_tail;
     spec_mask_t spec_state;
   } spec_snapshot_t;
@@ -289,13 +275,13 @@ package core_backend_pkg;
     ctrl_type_e ctrl_type;
     spec_mask_t spec_mask;
     core_common_pkg::br_packet_t br_packet;
-  } ctrl_t;
+  } ctrl_data_t;
 
-  function automatic logic ctrl_flush_packet(input ctrl_t ctrl, input spec_mask_t instr_mask);
+  function automatic logic ctrl_flush_packet(input ctrl_data_t ctrl, input spec_mask_t instr_mask);
     return ctrl.ctrl_type == CTRL_FLUSH && |(instr_mask & ctrl.spec_mask);
   endfunction
 
-  function automatic spec_mask_t ctrl_apply_mask(input ctrl_t ctrl, input spec_mask_t instr_mask);
+  function automatic spec_mask_t ctrl_apply_mask(input ctrl_data_t ctrl, input spec_mask_t instr_mask);
     return ctrl.ctrl_type == CTRL_CONFIRM ? instr_mask & ~ctrl.spec_mask : instr_mask;
   endfunction
 

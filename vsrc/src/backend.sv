@@ -5,12 +5,9 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/bi_com.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
-`include "src/pipeline_com.sv"
 
+`include "src/interface.sv"
+`include "src/backend/interface.sv"
 `include "src/backend/dispatch.sv"
 `include "src/backend/reg_alias_table.sv"
 `include "src/backend/reorder_buffer.sv"
@@ -30,8 +27,10 @@
 `include "src/backend/write_back.sv"
 `include "src/backend/commit.sv"
 `include "src/backend/creg_file.sv"
+`include "src/backend/dcache.sv"
 
 module backend
+  import core_conf_pkg::ISSUE_WIDTH;
   import core_conf_pkg::ALU_CNT;
   import core_conf_pkg::MUL_CNT;
   import core_conf_pkg::DIV_CNT;
@@ -39,449 +38,407 @@ module backend
   import core_conf_pkg::LSU_CNT;
   import core_conf_pkg::ISSUE_QUEUE_SIZE;
   import core_conf_pkg::LSQ_SIZE;
-  import core_backend_pkg::issue_packet_t;
-  import core_backend_pkg::issue_queue_entry_t;
-  import core_backend_pkg::fu_lane_t;
   import core_backend_pkg::alu_exec_packet_t;
   import core_backend_pkg::mul_exec_packet_t;
   import core_backend_pkg::div_exec_packet_t;
   import core_backend_pkg::bru_exec_packet_t;
   import core_backend_pkg::lsu_exec_packet_t;
-  import core_backend_pkg::completion_packet_t;
-  import core_backend_pkg::preg_rreq_t;
-  import core_backend_pkg::preg_rresp_t;
 (
     input logic clk_i,
     input logic rst_i,
-    bi_com.req mem_read_o[LSU_CNT],
-    bi_com.req mem_write_o,
-    // from frontend
-    pipeline_com.dst instr_packet_i,
-    // status
+    dbus.req dbus_o,
+    frontend_backend_reg.dst instr_packet_i,
     output logic busy_o
 );
 
-  logic dispatch_busy;
-  core_backend_pkg::rob_head_req_t rob_head_req;
-  core_backend_pkg::rob_head_resp_t rob_head_resp;
-  core_backend_pkg::reorder_buffer_entry_t rob_head;
-  logic rob_head_ack;
+  dispatch_iq_reg dispatch_iq_io();
+  iq_rr_reg iq_rr_io();
+  iq_lsu_reg iq_lsu_io[LSU_CNT - 1 : 0]();
+  iq_lsu_reg iq_lsu_buffered_io[LSU_CNT - 1 : 0]();
+  rr_alu_reg rr_alu_io[ALU_CNT - 1 : 0]();
+  rr_alu_reg rr_alu_buffered_io[ALU_CNT - 1 : 0]();
+  rr_mul_reg rr_mul_io[MUL_CNT - 1 : 0]();
+  rr_mul_reg rr_mul_buffered_io[MUL_CNT - 1 : 0]();
+  rr_div_reg rr_div_io[DIV_CNT - 1 : 0]();
+  rr_div_reg rr_div_buffered_io[DIV_CNT - 1 : 0]();
+  rr_bru_reg rr_bru_io[BRU_CNT - 1 : 0]();
+  rr_bru_reg rr_bru_buffered_io[BRU_CNT - 1 : 0]();
+  fu_completion_reg alu_completion_io[ALU_CNT - 1 : 0]();
+  fu_completion_reg mul_completion_io[MUL_CNT - 1 : 0]();
+  fu_completion_reg div_completion_io[DIV_CNT - 1 : 0]();
+  fu_completion_reg bru_completion_io[BRU_CNT - 1 : 0]();
+  fu_completion_reg lsu_completion_io[LSU_CNT - 1 : 0]();
+  completion_wb_reg completion_wb_io();
+
+  rat_dispatch rat_dispatch_io();
+  rob_dispatch rob_dispatch_io();
+  lsq_dispatch lsq_dispatch_io();
+  spec_step spec_step_io();
+  br_exec br_exec_io[BRU_CNT - 1 : 0]();
+  pipeline_ctrl pipeline_ctrl_io();
+  rat_recover rat_recover_io();
+  rob_recover rob_recover_io();
+  lsq_recover lsq_recover_io();
+  rat_free rat_free_io();
+  prf_alloc prf_alloc_io();
+  prf_free prf_free_io();
+  prf_write prf_write_io[ISSUE_WIDTH - 1 : 0]();
+  prf_read prf_read_io[ISSUE_WIDTH - 1 : 0]();
+  prf_read addr_prf_read_io();
+  rob_complete rob_complete_io();
+  rob_cmt rob_cmt_io();
+  lsq_cmt lsq_cmt_io();
+  lsq_addr_update lsq_addr_update_io();
+  lsq_data_update lsq_data_update_io[LSU_CNT - 1 : 0]();
+  lsq_fwd lsq_fwd_io[LSU_CNT - 1 : 0]();
+  crf_write crf_write_io[ISSUE_WIDTH - 1 : 0]();
+  dcache_rbus dcache_read_io[LSU_CNT - 1 : 0]();
+  dcache_wbus dcache_write_io[ISSUE_WIDTH - 1 : 0]();
+
+  core_backend_pkg::spec_tag_t curr_spec_tag;
+  core_backend_pkg::rat_state_t rat_state;
+  core_backend_pkg::rob_ptr_t rob_head_ptr;
+  core_backend_pkg::rob_ptr_t rob_tail_ptr;
+  core_backend_pkg::lsq_ptr_t lsq_tail_ptr;
+  core_backend_pkg::preg_status_t preg_status;
+  core_backend_pkg::issue_queue_entry_t issue_queue_entries[ISSUE_QUEUE_SIZE];
+  core_backend_pkg::lsq_issue_status_t lsq_issue_status[LSQ_SIZE];
+  logic alu_available[ALU_CNT - 1 : 0];
+  logic mul_available[MUL_CNT - 1 : 0];
+  logic div_available[DIV_CNT - 1 : 0];
+  logic bru_available[BRU_CNT - 1 : 0];
+  logic lsu_available_raw[LSU_CNT - 1 : 0];
+  logic lsu_available[LSU_CNT - 1 : 0];
+
+  core_backend_pkg::rob_entry_t rob_head;
   core_backend_pkg::creg_wreq_t creg_wreq;
+  logic rob_head_ack;
 
-  bi_com #(
-      .ReqT (core_common_pkg::creg_path_t),
-      .RespT(core_backend_pkg::rat_dispatch_resp_t)
-  ) rat_dispatch_com ();
-  bi_com #(
-      .ReqT (logic),
-      .RespT(core_backend_pkg::spec_mask_t)
-  ) spec_step_com ();
-  sig_com #(.DataT(core_backend_pkg::spec_tag_t)) curr_spec_tag_com ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) pipeline_ctrl_com ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) write_back_pipeline_ctrl_com ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) reg_read_pipeline_ctrl_com ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) issue_queue_pipeline_ctrl_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_dst_t)) rat_free_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_dst_t)) rat_snapshot_free_com ();
-  sig_com #(.DataT(core_backend_pkg::rat_state_t)) rat_state_com ();
-  uni_com #(.DataT(core_backend_pkg::rat_state_t)) rat_recover_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::rob_regist_req_t),
-      .RespT(core_backend_pkg::rob_regist_resp_t)
-  ) rob_regist_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::rob_head_req_t),
-      .RespT(core_backend_pkg::rob_head_resp_t)
-  ) rob_head_com ();
-  uni_com #(.DataT(core_backend_pkg::completion_packet_t)) rob_complete_com ();
-  sig_com #(.DataT(core_backend_pkg::reorder_buffer_idx_t)) reorder_buffer_head_com ();
-  sig_com #(.DataT(core_backend_pkg::reorder_buffer_ptr_t)) rob_tail_com ();
-  uni_com #(.DataT(core_backend_pkg::reorder_buffer_ptr_t)) rob_recover_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::lsq_regist_req_t),
-      .RespT(core_backend_pkg::lsq_regist_resp_t)
-  ) lsq_regist_com ();
-  sig_com #(.DataT(core_backend_pkg::lsq_ptr_t)) lsq_tail_com ();
-  uni_com #(.DataT(core_backend_pkg::lsq_ptr_t)) lsq_recover_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::lsq_head_req_t),
-      .RespT(core_backend_pkg::lsq_entry_t)
-  ) lsq_head_com ();
-  uni_com #(.DataT(core_backend_pkg::reorder_buffer_idx_t)) lsq_free_com ();
-  sig_com #(.DataT(core_backend_pkg::preg_status_t)) preg_status_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::preg_rreq_t),
-      .RespT(core_backend_pkg::preg_rresp_t)
-  ) preg_read_com ();
-  bi_com #(
-      .ReqT (core_backend_pkg::preg_rreq_t),
-      .RespT(core_backend_pkg::preg_rresp_t)
-  ) addr_preg_read_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_wb_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_issue_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_wreq_t)) preg_wreq_file_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_dst_t)) preg_alloc_com ();
-  uni_com #(.DataT(core_backend_pkg::preg_freq_t)) preg_free_com ();
-  uni_com #(.DataT(issue_packet_t)) issue_regist_com ();
-  uni_com #(.DataT(core_backend_pkg::issue_select_packet_t)) issue_select_com ();
-  sig_com #(.DataT(core_backend_pkg::lsq_issue_status_t[LSQ_SIZE-1 : 0])) lsq_status_com ();
-  sig_com #(.DataT(issue_queue_entry_t[ISSUE_QUEUE_SIZE-1 : 0])) issue_queue_entries_com ();
-  sig_com #(.DataT(logic)) issue_packet_available_com ();
-  sig_com #(.DataT(logic)) completion_buffer_full_com ();
-  uni_com #(.DataT(core_backend_pkg::creg_wreq_t)) creg_wreq_com ();
-  uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) addr_lsq_sync_com ();
-  uni_com #(.DataT(core_backend_pkg::lsq_sync_req_t)) lsu_lsq_sync_com[LSU_CNT] ();
-  bi_com #(
-      .ReqT (core_backend_pkg::lsq_fwd_req_t),
-      .RespT(core_backend_pkg::lsq_fwd_resp_t)
-  ) lsu_lsq_fwd_com[LSU_CNT] ();
-  sig_com #(.DataT(logic)) alu_available_com[ALU_CNT] ();
-  sig_com #(.DataT(logic)) mul_available_com[MUL_CNT] ();
-  sig_com #(.DataT(logic)) div_available_com[DIV_CNT] ();
-  sig_com #(.DataT(logic)) bru_available_com[BRU_CNT] ();
-  sig_com #(.DataT(logic)) lsu_available_com[LSU_CNT] ();
-  sig_com #(.DataT(logic)) issue_regist_available_com ();
-  uni_com #(.DataT(alu_exec_packet_t)) alu_exec_com[ALU_CNT] ();
-  uni_com #(.DataT(alu_exec_packet_t)) alu_buffered_exec_com[ALU_CNT] ();
-  uni_com #(.DataT(mul_exec_packet_t)) mul_exec_com[MUL_CNT] ();
-  uni_com #(.DataT(mul_exec_packet_t)) mul_buffered_exec_com[MUL_CNT] ();
-  uni_com #(.DataT(div_exec_packet_t)) div_exec_com[DIV_CNT] ();
-  uni_com #(.DataT(div_exec_packet_t)) div_buffered_exec_com[DIV_CNT] ();
-  uni_com #(.DataT(bru_exec_packet_t)) bru_exec_com[BRU_CNT] ();
-  uni_com #(.DataT(bru_exec_packet_t)) bru_buffered_exec_com[BRU_CNT] ();
-  uni_com #(.DataT(lsu_exec_packet_t)) lsu_exec_com[LSU_CNT] ();
-  uni_com #(.DataT(lsu_exec_packet_t)) lsu_buffered_exec_com[LSU_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) alu_completion_com[ALU_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) mul_completion_com[MUL_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) div_completion_com[DIV_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) bru_completion_com[BRU_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) lsu_completion_com[LSU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) alu_fu_pipeline_ctrl_com[ALU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) mul_fu_pipeline_ctrl_com[MUL_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) div_fu_pipeline_ctrl_com[DIV_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) bru_fu_pipeline_ctrl_com[BRU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) lsu_fu_pipeline_ctrl_com[LSU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) alu_exec_pipeline_ctrl_com[ALU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) mul_exec_pipeline_ctrl_com[MUL_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) div_exec_pipeline_ctrl_com[DIV_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) bru_exec_pipeline_ctrl_com[BRU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) lsu_exec_pipeline_ctrl_com[LSU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) alu_reg_read_pipeline_ctrl_com[ALU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) mul_reg_read_pipeline_ctrl_com[MUL_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) div_reg_read_pipeline_ctrl_com[DIV_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) bru_reg_read_pipeline_ctrl_com[BRU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::ctrl_t)) lsu_reg_read_pipeline_ctrl_com[LSU_CNT] ();
-  uni_com #(.DataT(core_backend_pkg::br_packet_t)) br_packet_com[BRU_CNT] ();
-  uni_com #(.DataT(completion_packet_t)) completion_buffer_head_com ();
-
-  logic unused_backend_signals;
-
-  assign busy_o = dispatch_busy || completion_buffer_full_com.data;
-  assign rob_head_req = core_backend_pkg::rob_head_req_t'(rob_head_com.req_data);
-  assign rob_head_resp = core_backend_pkg::rob_head_resp_t'(rob_head_com.resp_data);
-  assign rob_head = rob_head_resp.entry;
-  assign rob_head_ack = rob_head_com.valid && rob_head_com.accept && rob_head_req.consume;
-  assign creg_wreq = core_backend_pkg::creg_wreq_t'(creg_wreq_com.data);
-  assign preg_wreq_issue_com.valid = preg_wreq_wb_com.valid;
-  assign preg_wreq_issue_com.data = preg_wreq_wb_com.data;
-  assign preg_wreq_file_com.valid = preg_wreq_wb_com.valid;
-  assign preg_wreq_file_com.data = preg_wreq_wb_com.data;
-  assign preg_wreq_wb_com.consume = preg_wreq_issue_com.consume & preg_wreq_file_com.consume;
-  assign unused_backend_signals = &{
-      1'b0, rat_dispatch_com.done, rob_regist_com.done, lsq_regist_com.done, 1'b0
+  assign busy_o = dispatch_iq_io.valid_cnt == core_common_pkg::issue_size_t'(ISSUE_WIDTH);
+  assign prf_alloc_io.valid_cnt = get_alloc_cnt(rat_dispatch_io.valid, rat_dispatch_io.preg_path.dst);
+  assign prf_alloc_io.rd[0] = rat_dispatch_io.preg_path.dst.rd;
+  assign prf_free_io.valid_cnt = rat_free_io.valid_cnt;
+  assign rob_head = rob_cmt_io.entries[0];
+  assign rob_head_ack = rob_cmt_io.cmt_cnt != '0;
+  assign creg_wreq = '{
+    en: crf_write_io[0].valid,
+    rd: crf_write_io[0].rd,
+    data: crf_write_io[0].data
   };
 
+  for (genvar i = 0; i < ISSUE_WIDTH; i++) begin : gen_prf_free
+    assign prf_free_io.addr[i] = rat_free_io.addr[i];
+  end
+
+  for (genvar i = 1; i < ISSUE_WIDTH; i++) begin : gen_prf_alloc_zero
+    assign prf_alloc_io.rd[i] = '0;
+  end
+
+  assign lsu_available[0] = lsu_available_raw[0];
+  for (genvar i = 1; i < LSU_CNT; i++) begin : gen_unused_lsu_select
+    assign lsu_available[i] = 1'b0;
+    assign iq_lsu_io[i].valid = 1'b0;
+    assign iq_lsu_io[i].exec_packet = '0;
+  end
+
   dispatch dispatch_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .instr_packet_i(instr_packet_i),
-      .rat_dispatch_o(rat_dispatch_com),
-      .spec_step_o(spec_step_com),
-      .curr_spec_tag_i(curr_spec_tag_com),
-      .pipeline_ctrl_i(issue_queue_pipeline_ctrl_com),
-      .rob_regist_o(rob_regist_com),
-      .lsq_regist_o(lsq_regist_com),
-      .preg_alloc_o(preg_alloc_com),
-      .issue_packet_o(issue_regist_com),
-      .issue_regist_available_i(issue_regist_available_com),
-      .busy_o(dispatch_busy)
+    .clk(clk_i),
+    .rst(rst_i),
+    .instr_packet_i(instr_packet_i),
+    .issue_packet_o(dispatch_iq_io),
+    .rob_dispatch_io(rob_dispatch_io),
+    .rat_dispatch_io(rat_dispatch_io),
+    .lsq_dispatch_io(lsq_dispatch_io),
+    .curr_spec_tag_o(curr_spec_tag),
+    .step_io(spec_step_io)
   );
 
   reg_alias_table reg_alias_table_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .dispatch_i(rat_dispatch_com),
-      .free_preg_dst_i(rat_free_com),
-      .state_o(rat_state_com),
-      .recover_i(rat_recover_com)
+    .clk_i(clk_i),
+    .rst_i(rst_i),
+    .dispatch_i(rat_dispatch_io),
+    .free_preg_dst_i(rat_free_io),
+    .state_o(rat_state),
+    .recover_i(rat_recover_io)
   );
 
   reorder_buffer reorder_buffer_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .regist_i(rob_regist_com),
-      .head_i(rob_head_com),
-      .complete_i(rob_complete_com),
-      .tail_o(rob_tail_com),
-      .recover_i(rob_recover_com),
-      .reorder_buffer_head_o(reorder_buffer_head_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .dispatch_resp_io(rob_dispatch_io),
+    .head_ptr(rob_head_ptr),
+    .tail_ptr(rob_tail_ptr),
+    .complete_i(rob_complete_io),
+    .cmt_resp_io(rob_cmt_io),
+    .recover_i(rob_recover_io)
   );
 
   load_store_queue load_store_queue_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .regist_i(lsq_regist_com),
-      .tail_o(lsq_tail_com),
-      .recover_i(lsq_recover_com),
-      .head_i(lsq_head_com),
-      .free_i(lsq_free_com),
-      .addr_sync_req_i(addr_lsq_sync_com),
-      .sync_req_i(lsu_lsq_sync_com),
-      .issue_status_o(lsq_status_com),
-      .fwd_i(lsu_lsq_fwd_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .dispatch_i(lsq_dispatch_io),
+    .tail_ptr(lsq_tail_ptr),
+    .issue_status_o(lsq_issue_status),
+    .addr_update_i(lsq_addr_update_io),
+    .data_update_i(lsq_data_update_io),
+    .fwd_i(lsq_fwd_io),
+    .cmt_resp_io(lsq_cmt_io),
+    .recover_i(lsq_recover_io)
   );
 
   issue_queue issue_queue_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .pipeline_ctrl_i(reg_read_pipeline_ctrl_com),
-      .pipeline_ctrl_o(issue_queue_pipeline_ctrl_com),
-      .preg_status_i(preg_status_com),
-      .preg_wreq_i(preg_wreq_issue_com),
-      .lsq_status_i(lsq_status_com),
-      .reorder_buffer_head_i(reorder_buffer_head_com),
-      .issue_packet_available_i(issue_packet_available_com),
-      .regist_i(issue_regist_com),
-      .regist_available_o(issue_regist_available_com),
-      .entries_o(issue_queue_entries_com),
-      .issue_packet_o(issue_select_com),
-      .alu_available_i(alu_available_com),
-      .mul_available_i(mul_available_com),
-      .div_available_i(div_available_com),
-      .bru_available_i(bru_available_com),
-      .lsu_available_i(lsu_available_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .dispatch_i(dispatch_iq_io),
+    .rr_packet_o(iq_rr_io),
+    .lsu_packet_o(iq_lsu_io[0]),
+    .preg_status_i(preg_status),
+    .preg_wreq_i(prf_write_io),
+    .entries_o(issue_queue_entries),
+    .lsq_status_i(lsq_issue_status),
+    .rob_head_idx_i(rob_head_ptr),
+    .alu_available_i(alu_available),
+    .mul_available_i(mul_available),
+    .div_available_i(div_available),
+    .bru_available_i(bru_available),
+    .lsu_available_i(lsu_available)
   );
 
   addr_gen addr_gen_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .entries_i(issue_queue_entries_com),
-      .lsq_status_i(lsq_status_com),
-      .reorder_buffer_head_i(reorder_buffer_head_com),
-      .preg_read_o(addr_preg_read_com),
-      .lsq_sync_req_o(addr_lsq_sync_com)
-  );
-
-  reg_read reg_read_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .alu_pipeline_ctrl_i(alu_reg_read_pipeline_ctrl_com),
-      .mul_pipeline_ctrl_i(mul_reg_read_pipeline_ctrl_com),
-      .div_pipeline_ctrl_i(div_reg_read_pipeline_ctrl_com),
-      .bru_pipeline_ctrl_i(bru_reg_read_pipeline_ctrl_com),
-      .lsu_pipeline_ctrl_i(lsu_reg_read_pipeline_ctrl_com),
-      .pipeline_ctrl_o(reg_read_pipeline_ctrl_com),
-      .issue_packet_i(issue_select_com),
-      .issue_packet_available_o(issue_packet_available_com),
-      .alu_exec_o(alu_exec_com),
-      .mul_exec_o(mul_exec_com),
-      .div_exec_o(div_exec_com),
-      .bru_exec_o(bru_exec_com),
-      .lsu_exec_o(lsu_exec_com),
-      .preg_read_o(preg_read_com)
-  );
-
-  spec_ctrl spec_ctrl_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .curr_tag_o(curr_spec_tag_com),
-      .step_i(spec_step_com),
-      .rat_state_i(rat_state_com),
-      .rob_tail_i(rob_tail_com),
-      .lsq_tail_i(lsq_tail_com),
-      .rat_free_i(rat_snapshot_free_com),
-      .br_packet_i(br_packet_com),
-      .pipeline_ctrl_o(pipeline_ctrl_com),
-      .recover_rat_o(rat_recover_com),
-      .recover_rob_o(rob_recover_com),
-      .recover_lsq_o(lsq_recover_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .entries_i(issue_queue_entries),
+    .lsq_status_i(lsq_issue_status),
+    .rob_head_idx_i(rob_head_ptr),
+    .prf_rreq(addr_prf_read_io),
+    .lsq_addr_update_o(lsq_addr_update_io)
   );
 
   preg_file preg_file_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .status_o(preg_status_com),
-      .read_i(preg_read_com),
-      .addr_read_i(addr_preg_read_com),
-      .alloc_i(preg_alloc_com),
-      .write_i(preg_wreq_file_com),
-      .free_i(preg_free_com)
+    .clk_i(clk_i),
+    .rst_i(rst_i),
+    .status_o(preg_status),
+    .read_i(prf_read_io),
+    .addr_read_i(addr_prf_read_io),
+    .alloc_i(prf_alloc_io),
+    .write_i(prf_write_io),
+    .free_i(prf_free_io)
+  );
+
+  reg_read reg_read_i (
+    .clk(clk_i),
+    .rst(rst_i),
+    .issue_packet_i(iq_rr_io),
+    .alu_exec_o(rr_alu_io),
+    .mul_exec_o(rr_mul_io),
+    .div_exec_o(rr_div_io),
+    .bru_exec_o(rr_bru_io),
+    .preg_read_o(prf_read_io)
+  );
+
+  spec_ctrl spec_ctrl_i (
+    .clk(clk_i),
+    .rst(rst_i),
+    .curr_tag_o(curr_spec_tag),
+    .step_io(spec_step_io),
+    .rat_state_i(rat_state),
+    .rob_tail_i(rob_tail_ptr),
+    .lsq_tail_i(lsq_tail_ptr),
+    .br_packet_i(br_exec_io),
+    .pipeline_ctrl_o(pipeline_ctrl_io),
+    .recover_rat_o(rat_recover_io),
+    .recover_rob_o(rob_recover_io),
+    .recover_lsq_o(lsq_recover_io)
   );
 
   for (genvar i = 0; i < ALU_CNT; i++) begin : gen_alu_path
     exec_buffer #(
-        .exec_packet_t(alu_exec_packet_t)
+      .ExecPacketT(alu_exec_packet_t)
     ) alu_exec_buffer_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(alu_exec_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(alu_reg_read_pipeline_ctrl_com[i]),
-        .available_o(alu_available_com[i]),
-        .packet_in_i(alu_exec_com[i]),
-        .packet_out_o(alu_buffered_exec_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .valid_i(rr_alu_io[i].valid),
+      .consume_o(rr_alu_io[i].consume),
+      .exec_packet_i(rr_alu_io[i].exec_packet),
+      .ctrl_i(rr_alu_buffered_io[i].ctrl),
+      .ctrl_data_i(rr_alu_buffered_io[i].ctrl_data),
+      .valid_o(rr_alu_buffered_io[i].valid),
+      .consume_i(rr_alu_buffered_io[i].consume),
+      .exec_packet_o(rr_alu_buffered_io[i].exec_packet),
+      .ctrl_o(rr_alu_io[i].ctrl),
+      .ctrl_data_o(rr_alu_io[i].ctrl_data),
+      .avail_o(alu_available[i])
     );
 
     alu alu_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(alu_fu_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(alu_exec_pipeline_ctrl_com[i]),
-        .exec_packet_i(alu_buffered_exec_com[i]),
-        .completion_packet_o(alu_completion_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .exec_packet_i(rr_alu_buffered_io[i]),
+      .completion_packet_o(alu_completion_io[i])
     );
   end
 
   for (genvar i = 0; i < MUL_CNT; i++) begin : gen_mul_path
     exec_buffer #(
-        .exec_packet_t(mul_exec_packet_t)
+      .ExecPacketT(mul_exec_packet_t)
     ) mul_exec_buffer_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(mul_exec_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(mul_reg_read_pipeline_ctrl_com[i]),
-        .available_o(mul_available_com[i]),
-        .packet_in_i(mul_exec_com[i]),
-        .packet_out_o(mul_buffered_exec_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .valid_i(rr_mul_io[i].valid),
+      .consume_o(rr_mul_io[i].consume),
+      .exec_packet_i(rr_mul_io[i].exec_packet),
+      .ctrl_i(rr_mul_buffered_io[i].ctrl),
+      .ctrl_data_i(rr_mul_buffered_io[i].ctrl_data),
+      .valid_o(rr_mul_buffered_io[i].valid),
+      .consume_i(rr_mul_buffered_io[i].consume),
+      .exec_packet_o(rr_mul_buffered_io[i].exec_packet),
+      .ctrl_o(rr_mul_io[i].ctrl),
+      .ctrl_data_o(rr_mul_io[i].ctrl_data),
+      .avail_o(mul_available[i])
     );
 
     mul mul_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(mul_fu_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(mul_exec_pipeline_ctrl_com[i]),
-        .exec_packet_i(mul_buffered_exec_com[i]),
-        .completion_packet_o(mul_completion_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .exec_packet_i(rr_mul_buffered_io[i]),
+      .completion_packet_o(mul_completion_io[i])
     );
   end
 
   for (genvar i = 0; i < DIV_CNT; i++) begin : gen_div_path
     exec_buffer #(
-        .exec_packet_t(div_exec_packet_t)
+      .ExecPacketT(div_exec_packet_t)
     ) div_exec_buffer_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(div_exec_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(div_reg_read_pipeline_ctrl_com[i]),
-        .available_o(div_available_com[i]),
-        .packet_in_i(div_exec_com[i]),
-        .packet_out_o(div_buffered_exec_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .valid_i(rr_div_io[i].valid),
+      .consume_o(rr_div_io[i].consume),
+      .exec_packet_i(rr_div_io[i].exec_packet),
+      .ctrl_i(rr_div_buffered_io[i].ctrl),
+      .ctrl_data_i(rr_div_buffered_io[i].ctrl_data),
+      .valid_o(rr_div_buffered_io[i].valid),
+      .consume_i(rr_div_buffered_io[i].consume),
+      .exec_packet_o(rr_div_buffered_io[i].exec_packet),
+      .ctrl_o(rr_div_io[i].ctrl),
+      .ctrl_data_o(rr_div_io[i].ctrl_data),
+      .avail_o(div_available[i])
     );
 
     div div_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(div_fu_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(div_exec_pipeline_ctrl_com[i]),
-        .exec_packet_i(div_buffered_exec_com[i]),
-        .completion_packet_o(div_completion_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .exec_packet_i(rr_div_buffered_io[i]),
+      .completion_packet_o(div_completion_io[i])
     );
   end
 
   for (genvar i = 0; i < BRU_CNT; i++) begin : gen_bru_path
     exec_buffer #(
-        .exec_packet_t(bru_exec_packet_t)
+      .ExecPacketT(bru_exec_packet_t)
     ) bru_exec_buffer_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(bru_exec_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(bru_reg_read_pipeline_ctrl_com[i]),
-        .available_o(bru_available_com[i]),
-        .packet_in_i(bru_exec_com[i]),
-        .packet_out_o(bru_buffered_exec_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .valid_i(rr_bru_io[i].valid),
+      .consume_o(rr_bru_io[i].consume),
+      .exec_packet_i(rr_bru_io[i].exec_packet),
+      .ctrl_i(rr_bru_buffered_io[i].ctrl),
+      .ctrl_data_i(rr_bru_buffered_io[i].ctrl_data),
+      .valid_o(rr_bru_buffered_io[i].valid),
+      .consume_i(rr_bru_buffered_io[i].consume),
+      .exec_packet_o(rr_bru_buffered_io[i].exec_packet),
+      .ctrl_o(rr_bru_io[i].ctrl),
+      .ctrl_data_o(rr_bru_io[i].ctrl_data),
+      .avail_o(bru_available[i])
     );
 
     bru bru_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(bru_fu_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(bru_exec_pipeline_ctrl_com[i]),
-        .exec_packet_i(bru_buffered_exec_com[i]),
-        .completion_packet_o(bru_completion_com[i]),
-        .br_packet_o(br_packet_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .exec_packet_i(rr_bru_buffered_io[i]),
+      .completion_packet_o(bru_completion_io[i]),
+      .br_packet_o(br_exec_io[i])
     );
   end
 
   for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsu_path
     exec_buffer #(
-        .exec_packet_t(lsu_exec_packet_t)
+      .ExecPacketT(lsu_exec_packet_t)
     ) lsu_exec_buffer_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(lsu_exec_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(lsu_reg_read_pipeline_ctrl_com[i]),
-        .available_o(lsu_available_com[i]),
-        .packet_in_i(lsu_exec_com[i]),
-        .packet_out_o(lsu_buffered_exec_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .valid_i(iq_lsu_io[i].valid),
+      .consume_o(iq_lsu_io[i].consume),
+      .exec_packet_i(iq_lsu_io[i].exec_packet),
+      .ctrl_i(iq_lsu_buffered_io[i].ctrl),
+      .ctrl_data_i(iq_lsu_buffered_io[i].ctrl_data),
+      .valid_o(iq_lsu_buffered_io[i].valid),
+      .consume_i(iq_lsu_buffered_io[i].consume),
+      .exec_packet_o(iq_lsu_buffered_io[i].exec_packet),
+      .ctrl_o(iq_lsu_io[i].ctrl),
+      .ctrl_data_o(iq_lsu_io[i].ctrl_data),
+      .avail_o(lsu_available_raw[i])
     );
 
     lsu lsu_i (
-        .clk_i(clk_i),
-        .rst_i(rst_i),
-        .pipeline_ctrl_i(lsu_fu_pipeline_ctrl_com[i]),
-        .pipeline_ctrl_o(lsu_exec_pipeline_ctrl_com[i]),
-        .exec_packet_i(lsu_buffered_exec_com[i]),
-        .lsq_sync_req_o(lsu_lsq_sync_com[i]),
-        .lsq_fwd_o(lsu_lsq_fwd_com[i]),
-        .mem_read_o(mem_read_o[i]),
-        .completion_packet_o(lsu_completion_com[i])
+      .clk(clk_i),
+      .rst(rst_i),
+      .exec_packet_i(iq_lsu_buffered_io[i]),
+      .completion_packet_o(lsu_completion_io[i]),
+      .lsq_data_update_o(lsq_data_update_io[i]),
+      .lsq_fwd_o(lsq_fwd_io[i]),
+      .dcache_rreq_io(dcache_read_io[i])
     );
   end
 
   completion_buffer completion_buffer_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .pipeline_ctrl_i(write_back_pipeline_ctrl_com),
-      .alu_pipeline_ctrl_o(alu_fu_pipeline_ctrl_com),
-      .mul_pipeline_ctrl_o(mul_fu_pipeline_ctrl_com),
-      .div_pipeline_ctrl_o(div_fu_pipeline_ctrl_com),
-      .bru_pipeline_ctrl_o(bru_fu_pipeline_ctrl_com),
-      .lsu_pipeline_ctrl_o(lsu_fu_pipeline_ctrl_com),
-      .full_o(completion_buffer_full_com),
-      .alu_completion_i(alu_completion_com),
-      .mul_completion_i(mul_completion_com),
-      .div_completion_i(div_completion_com),
-      .bru_completion_i(bru_completion_com),
-      .lsu_completion_i(lsu_completion_com),
-      .head_o(completion_buffer_head_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .alu_completion_i(alu_completion_io),
+    .mul_completion_i(mul_completion_io),
+    .div_completion_i(div_completion_io),
+    .bru_completion_i(bru_completion_io),
+    .lsu_completion_i(lsu_completion_io),
+    .head_o(completion_wb_io)
   );
 
   write_back write_back_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .pipeline_ctrl_i(pipeline_ctrl_com),
-      .pipeline_ctrl_o(write_back_pipeline_ctrl_com),
-      .completion_packet_i(completion_buffer_head_com),
-      .rob_complete_o(rob_complete_com),
-      .preg_wreq_o(preg_wreq_wb_com)
+    .clk(clk_i),
+    .rst(rst_i),
+    .pipeline_ctrl_i(pipeline_ctrl_io),
+    .completion_packet_i(completion_wb_io),
+    .rob_complete_o(rob_complete_io),
+    .preg_wreq_o(prf_write_io)
   );
 
   commit commit_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .rob_head_o(rob_head_com),
-      .lsq_head_o(lsq_head_com),
-      .lsq_free_o(lsq_free_com),
-      .creg_wreq_o(creg_wreq_com),
-      .preg_free_o(preg_free_com),
-      .rat_free_o(rat_free_com),
-      .rat_snapshot_free_o(rat_snapshot_free_com),
-      .mem_write_o(mem_write_o)
+    .clk(clk_i),
+    .rst(rst_i),
+    .rob_cmt_req_io(rob_cmt_io),
+    .lsq_cmt_req_io(lsq_cmt_io),
+    .creg_wreq_o(crf_write_io),
+    .rat_free_o(rat_free_io),
+    .dcache_wreq_io(dcache_write_io)
   );
 
   creg_file creg_file_i (
-      .clk_i (clk_i),
-      .wreq_i(creg_wreq_com)
+    .clk_i(clk_i),
+    .wreq_i(crf_write_io)
   );
+
+  dcache dcache_i (
+    .clk_i(clk_i),
+    .rst_i(rst_i),
+    .read_i(dcache_read_io),
+    .write_i(dcache_write_io),
+    .dbus_o(dbus_o)
+  );
+
+  function automatic core_common_pkg::issue_size_t get_alloc_cnt(
+    input logic valid,
+    input core_backend_pkg::preg_dst_t dst
+  );
+    return valid && dst.wen ? core_common_pkg::issue_size_t'(1) : '0;
+  endfunction
 
 endmodule
 

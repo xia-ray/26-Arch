@@ -1,187 +1,306 @@
 `ifndef BACKEND_ISSUE_QUEUE_SV
 `define BACKEND_ISSUE_QUEUE_SV
 
-`include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
 
-`include "src/backend/issue_queue_storage.sv"
-`include "src/backend/issue_queue_wakeup.sv"
-`include "src/backend/issue_queue_select.sv"
+`include "src/backend/interface.sv"
 
 module issue_queue
-  import core_conf_pkg::ISSUE_QUEUE_LOG_SIZE;
   import core_conf_pkg::ISSUE_QUEUE_SIZE;
   import core_conf_pkg::ALU_CNT;
   import core_conf_pkg::MUL_CNT;
   import core_conf_pkg::DIV_CNT;
   import core_conf_pkg::BRU_CNT;
   import core_conf_pkg::LSU_CNT;
-  import core_backend_pkg::fu_lane_t;
-  import core_backend_pkg::issue_packet_t;
-  import core_backend_pkg::issue_select_packet_t;
   import core_backend_pkg::issue_queue_entry_t;
+  import core_backend_pkg::issue_packet_t;
 (
-    input logic clk_i,
-    input logic rst_i,
-    uni_com.dst pipeline_ctrl_i,
-    uni_com.src pipeline_ctrl_o,
-    sig_com.dst preg_status_i,
-    uni_com.dst preg_wreq_i,
-    sig_com.dst lsq_status_i,
-    sig_com.dst reorder_buffer_head_i,
-    sig_com.dst issue_packet_available_i,
-    uni_com.dst regist_i,
-    sig_com.src regist_available_o,
-    sig_com.src entries_o,
-    uni_com.src issue_packet_o,
-    sig_com.dst alu_available_i[ALU_CNT - 1 : 0],
-    sig_com.dst mul_available_i[MUL_CNT - 1 : 0],
-    sig_com.dst div_available_i[DIV_CNT - 1 : 0],
-    sig_com.dst bru_available_i[BRU_CNT - 1 : 0],
-    sig_com.dst lsu_available_i[LSU_CNT - 1 : 0]
+    input logic clk, rst,
+    // pipeline register
+    dispatch_iq_reg.dst dispatch_i,
+    iq_rr_reg.src rr_packet_o,
+    iq_lsu_reg.src lsu_packet_o,
+    // for insert
+    input core_backend_pkg::preg_status_t preg_status_i,
+    // for wakeup
+    prf_write.receive preg_wreq_i[core_conf_pkg::ISSUE_WIDTH],
+    // for addr_gen
+    output core_backend_pkg::issue_queue_entry_t entries_o[ISSUE_QUEUE_SIZE],
+    // for select
+    input core_backend_pkg::lsq_issue_status_t lsq_status_i[core_conf_pkg::LSQ_SIZE],
+    input core_backend_pkg::rob_ptr_t rob_head_idx_i,
+    input logic alu_available_i[ALU_CNT - 1 : 0],
+    input logic mul_available_i[MUL_CNT - 1 : 0],
+    input logic div_available_i[DIV_CNT - 1 : 0],
+    input logic bru_available_i[BRU_CNT - 1 : 0],
+    input logic lsu_available_i[LSU_CNT - 1 : 0]
 );
 
-  issue_packet_t new_packet_with_ready;
-  issue_packet_t new_packet;
-  core_backend_pkg::ctrl_t pipeline_ctrl;
-  core_backend_pkg::preg_status_t preg_status;
-  core_backend_pkg::preg_wreq_t preg_wreq;
-  logic full;
-  sig_com #(.DataT(logic)) full_com ();
-  sig_com #(.DataT(issue_queue_entry_t[ISSUE_QUEUE_SIZE-1 : 0])) entries_com ();
-  sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) wakeup_rs1_com ();
-  sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) wakeup_rs2_com ();
-  sig_com #(.DataT(logic [ISSUE_QUEUE_SIZE-1 : 0])) select_com ();
-  logic [63:0] regist_cnt_q;
-  logic [63:0] regist_stall_cnt_q;
-  logic [63:0] issue_cnt_q;
-  logic [63:0] issue_stall_cnt_q;
+  issue_queue_entry_t entries_d[ISSUE_QUEUE_SIZE];
+  issue_queue_entry_t entries_q[ISSUE_QUEUE_SIZE];
 
-  assign new_packet = issue_packet_t'(regist_i.data);
-  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
-  assign preg_status = core_backend_pkg::preg_status_t'(preg_status_i.data);
-  assign preg_wreq = core_backend_pkg::preg_wreq_t'(preg_wreq_i.data);
-  assign regist_available_o.data = !full;
-  assign regist_i.consume = regist_i.valid && regist_available_o.data;
-  assign preg_wreq_i.consume = preg_wreq_i.valid;
-  assign full = full_com.data;
-  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
-  assign pipeline_ctrl_o.data = pipeline_ctrl;
-  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
-  assign entries_o.data = entries_com.data;
+  assign entries_o = entries_q;
 
-  function automatic logic preg_ready_with_wb(input core_backend_pkg::preg_addr_t preg);
-    return preg_status[preg].valid || (preg_wreq_i.valid && preg_wreq.en && preg_wreq.rd == preg);
-  endfunction
+  always_comb begin
+    core_common_pkg::issue_size_t free_cnt;
+    core_common_pkg::issue_size_t insert_cnt;
+    int rr_idx;
+    int lsu_idx;
+    logic rr_valid;
+    logic lsu_valid;
+    core_backend_pkg::rob_size_t rr_order;
+    core_backend_pkg::rob_size_t lsu_order;
+    logic wb_valid[core_conf_pkg::ISSUE_WIDTH];
+    core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH];
 
-  always_comb begin : new_packet_ready_driver
-    new_packet_with_ready = new_packet;
-    new_packet_with_ready.rs1_ready = preg_ready_with_wb(new_packet.reg_path.src.rs1);
-    new_packet_with_ready.rs2_ready = !new_packet.reg_path.src.use_rs2 ||
-        preg_ready_with_wb(new_packet.reg_path.src.rs2);
-  end
+    // default
+    entries_d = entries_q;
+    free_cnt = '0;
+    insert_cnt = '0;
+    rr_idx = 0;
+    lsu_idx = 0;
+    rr_valid = 1'b0;
+    lsu_valid = 1'b0;
+    rr_order = '1;
+    lsu_order = '1;
+    wb_valid = '{default: 1'b0};
+    wb_rd = '{default: '0};
 
-  uni_com #(.DataT(issue_packet_t)) storage_regist_com ();
-  assign storage_regist_com.valid = regist_i.valid && regist_i.consume;
-  assign storage_regist_com.data  = new_packet_with_ready;
+    dispatch_i.ctrl = 1'b0;
+    dispatch_i.ctrl_data = '0;
+    rr_packet_o.valid_cnt = '0;
+    rr_packet_o.issue_packet = '{default: '0};
+    lsu_packet_o.valid = 1'b0;
+    lsu_packet_o.exec_packet = '0;
 
-  issue_queue_storage issue_queue_storage_i (
-      .clk_i(clk_i),
-      .rst_i(rst_i),
-      .pipeline_ctrl_valid_i(pipeline_ctrl_i.valid),
-      .pipeline_ctrl_i(pipeline_ctrl),
-      .full_o(full_com),
-      .entries_o(entries_com),
-      .regist_i(storage_regist_com),
-      .wakeup_rs1_i(wakeup_rs1_com),
-      .wakeup_rs2_i(wakeup_rs2_com),
-      .lsq_status_i(lsq_status_i),
-      .select_i(select_com)
-  );
+    // normal dataflow
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      wb_valid[i] = preg_wreq_i[i].valid;
+      wb_rd[i] = preg_wreq_i[i].rd;
+    end
 
-  issue_queue_wakeup issue_queue_wakeup_i (
-      .entries_i(entries_com),
-      .preg_wreq_i(preg_wreq_i),
-      .wakeup_rs1_o(wakeup_rs1_com),
-      .wakeup_rs2_o(wakeup_rs2_com)
-  );
-
-  issue_queue_select issue_queue_select_i (
-      .entries_i(entries_com),
-      .pipeline_ctrl_valid_i(pipeline_ctrl_i.valid),
-      .pipeline_ctrl_i(pipeline_ctrl),
-      .reorder_buffer_head_i(reorder_buffer_head_i),
-      .issue_packet_available_i(issue_packet_available_i),
-      .select_o(select_com),
-      .issue_packet_o(issue_packet_o),
-      .alu_available_i(alu_available_i),
-      .mul_available_i(mul_available_i),
-      .div_available_i(div_available_i),
-      .bru_available_i(bru_available_i),
-      .lsu_available_i(lsu_available_i)
-  );
-
-  always_ff @(posedge clk_i) begin : perf_counter_driver
-    if (rst_i) begin
-      regist_cnt_q <= '0;
-      regist_stall_cnt_q <= '0;
-      issue_cnt_q <= '0;
-      issue_stall_cnt_q <= '0;
-    end else begin
-      if (regist_i.valid && regist_i.consume) begin
-        regist_cnt_q <= regist_cnt_q + 64'd1;
-      end else if (regist_i.valid) begin
-        regist_stall_cnt_q <= regist_stall_cnt_q + 64'd1;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      if (!entries_q[i].valid) begin
+        free_cnt++;
       end
+    end
+    insert_cnt = dispatch_i.valid_cnt < free_cnt ? dispatch_i.valid_cnt : free_cnt;
+    dispatch_i.consume_cnt = insert_cnt;
 
-      if (issue_packet_o.valid && issue_packet_o.consume) begin
-        issue_cnt_q <= issue_cnt_q + 64'd1;
-      end else if (issue_packet_o.valid) begin
-        issue_stall_cnt_q <= issue_stall_cnt_q + 64'd1;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      if (entries_d[i].valid) begin
+        entries_d[i].packet.rs1_ready |= get_wakeup(
+          entries_d[i].packet.reg_path.src.rs1, wb_valid, wb_rd
+        );
+        entries_d[i].packet.rs2_ready |= entries_d[i].packet.reg_path.src.use_rs2 &&
+            get_wakeup(entries_d[i].packet.reg_path.src.rs2, wb_valid, wb_rd);
+        if (entries_d[i].packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
+          entries_d[i].packet.ls_possible_hazard =
+              !lsq_status_i[entries_d[i].packet.lsq_idx].addr_ready ||
+              lsq_status_i[entries_d[i].packet.lsq_idx].possible_hazard;
+        end
+      end
+    end
+
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      core_backend_pkg::rob_size_t order;
+
+      order = core_backend_pkg::rob_size_t'(
+        entries_d[i].packet.rob_idx - rob_head_idx_i[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]
+      );
+      if (is_issuable(entries_d[i])) begin
+        if (entries_d[i].packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
+          if ((|lsu_available_i) && (!lsu_valid || order < lsu_order)) begin
+            lsu_valid = 1'b1;
+            lsu_order = order;
+            lsu_idx = i;
+          end
+        end else if (fu_available(
+                       entries_d[i].packet.instr.instr_type,
+                       alu_available_i,
+                       mul_available_i,
+                       div_available_i,
+                       bru_available_i
+                     ) &&
+                     (!rr_valid || order < rr_order)) begin
+          rr_valid = 1'b1;
+          rr_order = order;
+          rr_idx = i;
+        end
+      end
+    end
+
+    if (rr_valid) begin
+      rr_packet_o.valid_cnt = core_common_pkg::issue_size_t'(1);
+      rr_packet_o.issue_packet[0] = '{
+        packet: entries_d[rr_idx].packet,
+        lane: get_lane(
+          entries_d[rr_idx].packet.instr.instr_type,
+          alu_available_i,
+          mul_available_i,
+          div_available_i,
+          bru_available_i
+        )
+      };
+      if (rr_packet_o.consume_cnt != '0) begin
+        entries_d[rr_idx].valid = 1'b0;
+      end
+    end
+
+    if (lsu_valid) begin
+      lsu_packet_o.valid = 1'b1;
+      lsu_packet_o.exec_packet = make_lsu_packet(entries_d[lsu_idx].packet);
+      if (lsu_packet_o.consume) begin
+        entries_d[lsu_idx].valid = 1'b0;
+      end
+    end
+
+    for (int pkt = 0; pkt < core_conf_pkg::ISSUE_WIDTH; pkt++) begin
+      if (core_common_pkg::issue_size_t'(pkt) < insert_cnt) begin
+        for (int slot = 0; slot < ISSUE_QUEUE_SIZE; slot++) begin
+          if (!entries_d[slot].valid) begin
+            entries_d[slot] = '{
+              valid: 1'b1,
+              packet: set_ready(dispatch_i.issue_packet[pkt], preg_status_i, wb_valid, wb_rd)
+            };
+            break;
+          end
+        end
+      end
+    end
+
+    // control overwrite
+    `ASSERT(!rr_packet_o.ctrl || !lsu_packet_o.ctrl ||
+        rr_packet_o.ctrl_data === lsu_packet_o.ctrl_data)
+
+    dispatch_i.ctrl = rr_packet_o.ctrl || lsu_packet_o.ctrl;
+    dispatch_i.ctrl_data = rr_packet_o.ctrl ? rr_packet_o.ctrl_data : lsu_packet_o.ctrl_data;
+    if (dispatch_i.ctrl) begin
+      for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+        if (entries_d[i].valid) begin
+          if (core_backend_pkg::ctrl_flush_packet(dispatch_i.ctrl_data, entries_d[i].packet.instr_mask)) begin
+            entries_d[i].valid = 1'b0;
+          end else begin
+            entries_d[i].packet.instr_mask =
+                core_backend_pkg::ctrl_apply_mask(dispatch_i.ctrl_data, entries_d[i].packet.instr_mask);
+          end
+        end
       end
     end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("issue_queue", $sformatf(
-                           "rst=%0b full=%0b regist_valid=%0b regist_consume=%0b regist_available=%0b new_rob=%0d new_type=%0d new_mask=%0h issue_valid=%0b issue_consume=%0b ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h preg_wreq_valid=%0b preg_wreq_en=%0b preg_wreq_rd=%0d\n",
-                           rst_i,
-                           full,
-                           regist_i.valid,
-                           regist_i.consume,
-                           regist_available_o.data,
-                           new_packet.reorder_buffer_idx,
-                           new_packet.instr.instr_type,
-                           new_packet.instr_mask,
-                           issue_packet_o.valid,
-                           issue_packet_o.consume,
-                           pipeline_ctrl_i.valid,
-                           pipeline_ctrl_i.consume,
-                           pipeline_ctrl.ctrl_type,
-                           pipeline_ctrl.spec_mask,
-                           preg_wreq_i.valid,
-                           preg_wreq.en,
-                           preg_wreq.rd
-                           ));
-    core_log_pkg::perf_log("issue_queue", $sformatf(
-                           "regist=%0d regist_stall=%0d issue=%0d issue_stall=%0d full=%0b regist_valid=%0b issue_valid=%0b issue_consume=%0b ctrl_valid=%0b\n",
-                           regist_cnt_q,
-                           regist_stall_cnt_q,
-                           issue_cnt_q,
-                           issue_stall_cnt_q,
-                           full,
-                           regist_i.valid,
-                           issue_packet_o.valid,
-                           issue_packet_o.consume,
-                           pipeline_ctrl_i.valid
-                           ));
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      entries_q <= '{default: '0};
+    end else begin
+      entries_q <= entries_d;
+    end
   end
+
+  function automatic issue_packet_t set_ready(
+    input issue_packet_t packet,
+    input core_backend_pkg::preg_status_t status,
+    input logic wb_valid[core_conf_pkg::ISSUE_WIDTH],
+    input core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH]
+  );
+    issue_packet_t out;
+
+    out = packet;
+    out.rs1_ready = status[packet.reg_path.src.rs1] ||
+        get_wakeup(packet.reg_path.src.rs1, wb_valid, wb_rd);
+    out.rs2_ready = !packet.reg_path.src.use_rs2 ||
+        status[packet.reg_path.src.rs2] ||
+        get_wakeup(packet.reg_path.src.rs2, wb_valid, wb_rd);
+    return out;
+  endfunction
+
+  function automatic logic get_wakeup(
+    input core_backend_pkg::preg_addr_t rs,
+    input logic wb_valid[core_conf_pkg::ISSUE_WIDTH],
+    input core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH]
+  );
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (wb_valid[i] && wb_rd[i] != '0 && wb_rd[i] == rs) begin
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+  function automatic logic is_issuable(input issue_queue_entry_t entry);
+    return entry.valid &&
+        entry.packet.rs1_ready &&
+        entry.packet.rs2_ready &&
+        !entry.packet.ls_possible_hazard;
+  endfunction
+
+  function automatic logic fu_available(
+    input core_common_pkg::instr_type_e instr_type,
+    input logic alu_available[ALU_CNT],
+    input logic mul_available[MUL_CNT],
+    input logic div_available[DIV_CNT],
+    input logic bru_available[BRU_CNT]
+  );
+    unique case (instr_type)
+      core_common_pkg::INSTR_ALU: return |alu_available;
+      core_common_pkg::INSTR_MUL: return |mul_available;
+      core_common_pkg::INSTR_DIV: return |div_available;
+      core_common_pkg::INSTR_BR:  return |bru_available;
+      default: return 1'b0;
+    endcase
+  endfunction
+
+  function automatic core_backend_pkg::fu_lane_t get_lane(
+    input core_common_pkg::instr_type_e instr_type,
+    input logic alu_available[ALU_CNT],
+    input logic mul_available[MUL_CNT],
+    input logic div_available[DIV_CNT],
+    input logic bru_available[BRU_CNT]
+  );
+    unique case (instr_type)
+      core_common_pkg::INSTR_ALU: begin
+        for (int i = 0; i < ALU_CNT; i++) if (alu_available[i]) return core_backend_pkg::fu_lane_t'(i);
+      end
+      core_common_pkg::INSTR_MUL: begin
+        for (int i = 0; i < MUL_CNT; i++) if (mul_available[i]) return core_backend_pkg::fu_lane_t'(i);
+      end
+      core_common_pkg::INSTR_DIV: begin
+        for (int i = 0; i < DIV_CNT; i++) if (div_available[i]) return core_backend_pkg::fu_lane_t'(i);
+      end
+      core_common_pkg::INSTR_BR: begin
+        for (int i = 0; i < BRU_CNT; i++) if (bru_available[i]) return core_backend_pkg::fu_lane_t'(i);
+      end
+      default: begin
+      end
+    endcase
+    return '0;
+  endfunction
+
+  function automatic core_backend_pkg::pdata_src_t make_lsu_src_data(
+    input issue_packet_t packet
+  );
+    return '{
+      data1: '0,
+      data2: packet.reg_path.src.use_rs2 ? '0 : packet.reg_path.src.imm,
+      imm: packet.reg_path.src.imm,
+      pc: packet.pc
+    };
+  endfunction
+
+  function automatic core_backend_pkg::lsu_exec_packet_t make_lsu_packet(
+    input issue_packet_t packet
+  );
+    return '{
+      src_data: make_lsu_src_data(packet),
+      dst_reg: packet.reg_path.dst,
+      instr: packet.instr.instr.ls_instr,
+      rob_idx: packet.rob_idx,
+      lsq_idx: packet.lsq_idx,
+      instr_mask: packet.instr_mask
+    };
+  endfunction
 
 endmodule
 

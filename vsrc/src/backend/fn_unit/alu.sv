@@ -2,139 +2,141 @@
 `define BACKEND_FN_UNIT_ALU_SV
 
 `include "include/common.sv"
-`include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/uni_com.sv"
+
+`include "src/backend/interface.sv"
 
 module alu
-  import core_common_pkg::ALU_NONE;
-  import core_common_pkg::ALU_XOR;
-  import core_common_pkg::ALU_OR;
-  import core_common_pkg::ALU_AND;
-  import core_common_pkg::ALU_ANDN;
-  import core_common_pkg::ALU_LT;
-  import core_common_pkg::ALU_GT;
-  import core_common_pkg::ALU_SL;
-  import core_common_pkg::ALU_SR;
-  import core_common_pkg::ALU_ADD;
-  import core_common_pkg::ALU_SUB;
   import core_backend_pkg::alu_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
 (
-    input logic clk_i,
-    input logic rst_i,
-    uni_com.dst pipeline_ctrl_i,
-    uni_com.src pipeline_ctrl_o,
-    uni_com.dst exec_packet_i,
-    uni_com.src completion_packet_o
+    input logic clk, rst,
+    rr_alu_reg.dst exec_packet_i,
+    fu_completion_reg.src completion_packet_o
 );
 
-  common::word_t op1, op2, raw_res, res;
-  alu_exec_packet_t exec_packet;
-  completion_packet_t completion_packet;
-  logic can_update;
-  core_backend_pkg::ctrl_t pipeline_ctrl;
-  logic exec_flushed;
-  logic completion_flushed;
+  completion_packet_t completion_packet_d, completion_packet_q;
+  logic valid_d, valid_q;
 
-  assign exec_packet = alu_exec_packet_t'(exec_packet_i.data);
-  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
-  assign exec_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, exec_packet.instr_mask);
-  assign completion_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, completion_packet.instr_mask);
-  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
-  assign pipeline_ctrl_o.data = pipeline_ctrl;
-  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
-  assign can_update = !completion_packet_o.valid || completion_packet_o.consume;
-  assign exec_packet_i.consume = exec_packet_i.valid && can_update;
-  assign completion_packet_o.data = completion_packet;
+  assign completion_packet_o.valid = valid_q;
+  assign completion_packet_o.completion_packet = completion_packet_q;
+  assign exec_packet_i.ctrl = completion_packet_o.ctrl;
+  assign exec_packet_i.ctrl_data = completion_packet_o.ctrl_data;
 
-  always_comb begin : res_driver
-    op1 = exec_packet.instr.wd ?
-        (exec_packet.instr.sgn ? XLEN'($signed(exec_packet.src_data.data1[31:0])) :
-         {32'b0, exec_packet.src_data.data1[31:0]}) : exec_packet.src_data.data1;
-    op2 = exec_packet.instr.wd ?
-        (exec_packet.instr.sgn ? XLEN'($signed(exec_packet.src_data.data2[31:0])) :
-         {32'b0, exec_packet.src_data.data2[31:0]}) : exec_packet.src_data.data2;
-    case (exec_packet.instr.arith)
-      ALU_NONE: raw_res = op1;
-      ALU_XOR: raw_res = op1 ^ op2;
-      ALU_OR: raw_res = op1 | op2;
-      ALU_AND: raw_res = op1 & op2;
-      ALU_ANDN: raw_res = op1 & ~op2;
-      ALU_ADD: raw_res = op1 + op2;
-      ALU_SUB: raw_res = op1 - op2;
-      ALU_LT: raw_res = {63'b0, exec_packet.instr.sgn ? $signed(op1) < $signed(op2) : op1 < op2};
-      ALU_GT: raw_res = {63'b0, exec_packet.instr.sgn ? $signed(op1) > $signed(op2) : op1 > op2};
-      ALU_SL: raw_res = exec_packet.instr.wd ? op1 << op2[4:0] : op1 << op2[5:0];
-      ALU_SR:
-      raw_res = exec_packet.instr.sgn ?
-          (exec_packet.instr.wd ? $signed(op1) >>> op2[4:0] : $signed(op1) >>> op2[5:0]) :
-          (exec_packet.instr.wd ? op1 >> op2[4:0] : op1 >> op2[5:0]);
-      default: raw_res = '0;
-    endcase
-    res = exec_packet.instr.wd ? XLEN'($signed(raw_res[31:0])) : raw_res;
-  end
+  always_comb begin
+    logic ready;
+    completion_packet_t next_packet;
 
-  always_ff @(posedge clk_i) begin : output_driver
-    if (rst_i) begin
-      completion_packet_o.valid <= 1'b0;
-      completion_packet <= '0;
-    end else if (pipeline_ctrl_i.valid && completion_flushed) begin
-      completion_packet_o.valid <= 1'b0;
-      completion_packet <= '0;
-    end else if (can_update) begin
-      completion_packet_o.valid <= exec_packet_i.valid && !exec_flushed;
-      completion_packet <= exec_packet_i.valid ?
-      '{
-          dst_reg: exec_packet.dst_reg,
-          dst_data: res,
-          reorder_buffer_idx: exec_packet.reorder_buffer_idx,
-          instr_mask: pipeline_ctrl_i.valid ?
-              core_backend_pkg::ctrl_apply_mask(pipeline_ctrl, exec_packet.instr_mask) :
-              exec_packet.instr_mask
-      }
-      : '0;
-    end else if (pipeline_ctrl_i.valid) begin
-      completion_packet.instr_mask <= core_backend_pkg::ctrl_apply_mask(
-          pipeline_ctrl, completion_packet.instr_mask
-      );
+    // default
+    completion_packet_d = completion_packet_q;
+    valid_d = valid_q;
+
+    ready = !valid_q || completion_packet_o.consume;
+    next_packet = get_completion_packet(exec_packet_i.exec_packet);
+
+    exec_packet_i.consume = exec_packet_i.valid && ready;
+
+    // normal dataflow
+    if (completion_packet_o.consume) begin
+      valid_d = 1'b0;
+    end
+
+    if (exec_packet_i.valid && exec_packet_i.consume) begin
+      completion_packet_d = next_packet;
+      valid_d = 1'b1;
+    end
+
+    // control overwrite
+    if (completion_packet_o.ctrl && valid_d) begin
+      if (is_flushed(completion_packet_o.ctrl, completion_packet_o.ctrl_data,
+                     completion_packet_d.instr_mask)) begin
+        valid_d = 1'b0;
+      end else begin
+        completion_packet_d = packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data);
+      end
     end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("alu", $sformatf(
-                           "rst=%0b valid=%0b ack=%0b ready=%0b cp_ack=%0b op1=%016h op2=%016h res=%016h dst_wen=%0b dst=%0d rob=%0d instr_mask=%0h completion_valid=%0b completion_rob=%0d completion_dst_wen=%0b completion_dst=%0d completion_data=%016h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b completion_flushed=%0b\n",
-                           rst_i,
-                           exec_packet_i.valid,
-                           exec_packet_i.consume,
-                           completion_packet_o.valid,
-                           completion_packet_o.consume,
-                           op1,
-                           op2,
-                           res,
-                           exec_packet.dst_reg.wen,
-                           exec_packet.dst_reg.rd,
-                           exec_packet.reorder_buffer_idx,
-                           exec_packet.instr_mask,
-                           completion_packet_o.valid,
-                           completion_packet.reorder_buffer_idx,
-                           completion_packet.dst_reg.wen,
-                           completion_packet.dst_reg.rd,
-                           completion_packet.dst_data,
-                           completion_packet.instr_mask,
-                           pipeline_ctrl_i.valid,
-                           pipeline_ctrl_i.consume,
-                           pipeline_ctrl.ctrl_type,
-                           pipeline_ctrl.spec_mask,
-                           exec_flushed,
-                           completion_flushed
-                           ));
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      completion_packet_q <= '0;
+      valid_q <= 1'b0;
+    end else begin
+      completion_packet_q <= completion_packet_d;
+      valid_q <= valid_d;
+    end
   end
+
+  function automatic logic is_flushed(
+    input logic ctrl,
+    input core_backend_pkg::ctrl_data_t ctrl_data,
+    input core_backend_pkg::spec_mask_t instr_mask
+  );
+    return ctrl && core_backend_pkg::ctrl_flush_packet(ctrl_data, instr_mask);
+  endfunction
+
+  function automatic completion_packet_t packet_after_ctrl(
+    input completion_packet_t packet,
+    input core_backend_pkg::ctrl_data_t ctrl_data
+  );
+    completion_packet_t out;
+
+    out = packet;
+    out.instr_mask = core_backend_pkg::ctrl_apply_mask(ctrl_data, packet.instr_mask);
+    return out;
+  endfunction
+
+  function automatic completion_packet_t get_completion_packet(
+    input alu_exec_packet_t packet
+  );
+    return '{
+      dst_reg: packet.dst_reg,
+      dst_data: get_result(packet),
+      rob_idx: packet.rob_idx,
+      instr_mask: packet.instr_mask
+    };
+  endfunction
+
+  function automatic common::word_t get_result(input alu_exec_packet_t packet);
+    common::word_t op1;
+    common::word_t op2;
+    common::word_t raw_res;
+
+    op1 = get_word_operand(packet.src_data.data1, packet.instr.wd, packet.instr.sgn);
+    op2 = get_word_operand(packet.src_data.data2, packet.instr.wd, packet.instr.sgn);
+    unique case (packet.instr.arith)
+      core_common_pkg::ALU_NONE: raw_res = op1;
+      core_common_pkg::ALU_XOR:  raw_res = op1 ^ op2;
+      core_common_pkg::ALU_OR:   raw_res = op1 | op2;
+      core_common_pkg::ALU_AND:  raw_res = op1 & op2;
+      core_common_pkg::ALU_ANDN: raw_res = op1 & ~op2;
+      core_common_pkg::ALU_ADD:  raw_res = op1 + op2;
+      core_common_pkg::ALU_SUB:  raw_res = op1 - op2;
+      core_common_pkg::ALU_LT:   raw_res = {63'b0, packet.instr.sgn ? $signed(op1) < $signed(op2) : op1 < op2};
+      core_common_pkg::ALU_GT:   raw_res = {63'b0, packet.instr.sgn ? $signed(op1) > $signed(op2) : op1 > op2};
+      core_common_pkg::ALU_SL:   raw_res = packet.instr.wd ? op1 << op2[4:0] : op1 << op2[5:0];
+      core_common_pkg::ALU_SR: begin
+        raw_res = packet.instr.sgn ?
+            (packet.instr.wd ? common::word_t'($signed(op1) >>> op2[4:0]) :
+                               common::word_t'($signed(op1) >>> op2[5:0])) :
+            (packet.instr.wd ? op1 >> op2[4:0] : op1 >> op2[5:0]);
+      end
+      default: raw_res = '0;
+    endcase
+    return packet.instr.wd ? common::word_t'($signed(raw_res[31:0])) : raw_res;
+  endfunction
+
+  function automatic common::word_t get_word_operand(
+    input common::word_t value,
+    input logic wd,
+    input logic sgn
+  );
+    if (!wd) begin
+      return value;
+    end
+    return sgn ? common::word_t'($signed(value[31:0])) : {32'b0, value[31:0]};
+  endfunction
 
 endmodule
 

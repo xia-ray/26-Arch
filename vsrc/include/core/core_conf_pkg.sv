@@ -1,15 +1,24 @@
 `ifndef CORE_CONF_PKG_SV
 `define CORE_CONF_PKG_SV
 
+function automatic bit static_assert(input bit expr);
+  if (!expr) $fatal(1, "static assert failed");
+  else return 1;
+endfunction
+
 package core_conf_pkg;
 
-  /* Fusion Queue */
-  parameter int FUSION_BUFFER_LOG_SIZE = 2;
-  parameter int FUSION_BUFFER_SIZE = 1 << FUSION_BUFFER_LOG_SIZE;
+  /* Issue Width */
+  parameter int ISSUE_LOG_WIDTH = 1;
+  parameter int ISSUE_WIDTH = 1 << ISSUE_LOG_WIDTH;
 
   /* Branch Prediction */
   parameter int BR_PRED_BTB_LOG_SIZE = 4;
   parameter int BR_PRED_BTB_SIZE = 1 << BR_PRED_BTB_LOG_SIZE;
+
+  /* Fusion Queue */
+  parameter int FUSION_QUEUE_LOG_SIZE = 2;
+  parameter int FUSION_QUEUE_SIZE = 1 << FUSION_QUEUE_LOG_SIZE;
 
   /* Reorder buffer */
   parameter int ROB_LOG_SIZE = 4;
@@ -45,21 +54,26 @@ package core_conf_pkg;
   parameter bit LSQ_FORWARD_ENABLE = 1'b1;
 
   /* Data Cache */
-  parameter int DCACHE_LOG_SIZE = 6;
-  parameter int DCACHE_SIZE = 1 << DCACHE_LOG_SIZE;
   parameter int DCACHE_ASSOC_LOG_SIZE = 1;
   parameter int DCACHE_ASSOC_SIZE = 1 << DCACHE_ASSOC_LOG_SIZE;
-  parameter int DCACHE_SET_LOG_SIZE = DCACHE_LOG_SIZE - DCACHE_ASSOC_LOG_SIZE;
-  parameter int DCACHE_SET_SIZE = 1 << DCACHE_SET_LOG_SIZE;
+  parameter int DCACHE_SET_LOG_CNT = 5;
+  parameter int DCACHE_SET_CNT = 1 << DCACHE_SET_LOG_CNT;
+  parameter int DCACHE_LINE_SIZE = 8;
+  bit dcache_assert = static_assert(
+    8 /* Memory Bus Width */ >= DCACHE_LINE_SIZE &&
+    DCACHE_LINE_SIZE >= 8 /* Max Store Size */
+  );
 
   /* Instruction Cache */
-  parameter int ICACHE_LOG_SIZE = 6;
-  parameter int ICACHE_SIZE = 1 << ICACHE_LOG_SIZE;
   parameter int ICACHE_ASSOC_LOG_SIZE = 1;
   parameter int ICACHE_ASSOC_SIZE = 1 << ICACHE_ASSOC_LOG_SIZE;
-  parameter int ICACHE_SET_LOG_SIZE = ICACHE_LOG_SIZE - ICACHE_ASSOC_LOG_SIZE;
-  parameter int ICACHE_SET_SIZE = 1 << ICACHE_SET_LOG_SIZE;
-  parameter int ICACHE_HIT_LATENCY = 1;
+  parameter int ICACHE_SET_LOG_CNT = 5;
+  parameter int ICACHE_SET_CNT = 1 << ICACHE_SET_LOG_CNT;
+  parameter int ICACHE_LINE_SIZE = 8;
+  bit icache_assert = static_assert(
+    8 /* Memory Bus Width */ >= ICACHE_LINE_SIZE &&
+    ICACHE_LINE_SIZE >= 4 * ISSUE_WIDTH
+  );
 
   /* Speculative Execution */
   parameter int SPEC_EXEC_LOG_DEPTH = 1;

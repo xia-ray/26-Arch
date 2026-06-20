@@ -37,6 +37,14 @@ sim:
 	mkdir -p build
 	make EMU_TRACE=1 emu -j12 NOOP_HOME=$(NOOP_HOME) NEMU_HOME=$(NEMU_HOME)
 
+sim-fast:
+	mkdir -p build
+	@if [ ! -x build/emu ] || find vsrc -type f \( -name '*.sv' -o -name '*.v' \) -newer build/emu | grep -q .; then \
+		rm -rf build; \
+		mkdir -p build; \
+	fi
+	make EMU_TRACE=0 emu -j12 NOOP_HOME=$(NOOP_HOME) NEMU_HOME=$(NEMU_HOME)
+
 test-lab1: sim
 	TEST=$(TEST) ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/lab1/lab1-test.bin $(VOPT) || true
 
@@ -77,6 +85,18 @@ test-lab5-nodiff: sim
 test-lab6: sim
 	TEST=sys ./build/emu --no-diff -i ./ready-to-run/lab6/lab6-test.bin $(VOPT) || true
 
+test-torture: sim-fast
+	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/labtorture-test.bin $(VOPT) || true
+
+test-torture-extra: sim-fast
+	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/labtorture-extra-test.bin $(VOPT) || true
+
+test-coremark: sim-fast
+	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/coremark-test.bin $(VOPT) || true
+
+test-coremark-extra: sim-fast
+	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/coremark-extra-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 
@@ -84,4 +104,4 @@ include verilate/Makefile.include
 include verilate/Makefile.verilate.mk
 include verilate/Makefile.vsim.mk
 
-.PHONY: emu clean sim
+.PHONY: emu clean sim sim-fast

@@ -1,147 +1,125 @@
 `ifndef BACKEND_REORDER_BUFFER_SV
 `define BACKEND_REORDER_BUFFER_SV
 
-`include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/bi_com.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
+
+`include "src/backend/interface.sv"
 
 module reorder_buffer
-  import core_conf_pkg::ROB_LOG_SIZE;
   import core_conf_pkg::ROB_SIZE;
-  import core_backend_pkg::reorder_buffer_entry_t;
-  import core_backend_pkg::rob_regist_req_t;
-  import core_backend_pkg::rob_regist_resp_t;
-  import core_backend_pkg::rob_head_req_t;
-  import core_backend_pkg::rob_head_resp_t;
-  import core_backend_pkg::completion_packet_t;
+  import core_backend_pkg::rob_entry_t;
 (
-    input logic clk_i,
-    input logic rst_i,
-    bi_com.resp regist_i,
-    bi_com.resp head_i,
-    uni_com.dst complete_i,
-    sig_com.src tail_o,
-    uni_com.dst recover_i,
-    sig_com.src reorder_buffer_head_o
+    input logic clk, rst,
+    rob_dispatch.resp dispatch_resp_io,
+    output core_backend_pkg::rob_ptr_t head_ptr,
+    output core_backend_pkg::rob_ptr_t tail_ptr,
+    rob_complete.receive complete_i,
+    rob_cmt.resp cmt_resp_io,
+    rob_recover.receive recover_i
 );
 
-  reorder_buffer_entry_t entries[ROB_SIZE - 1 : 0];
-  logic [ROB_LOG_SIZE : 0] head_idx, tail_idx;
-  rob_regist_req_t regist_req;
-  rob_regist_resp_t regist_resp;
-  rob_head_req_t head_req;
-  rob_head_resp_t head_resp;
-  completion_packet_t completion_packet;
-  core_backend_pkg::reorder_buffer_ptr_t recover_tail;
-  logic [ROB_LOG_SIZE - 1 : 0] completion_entry_idx;
-  logic completion_match;
-  logic full, head_valid;
+  rob_entry_t entries_d[ROB_SIZE];
+  rob_entry_t entries_q[ROB_SIZE];
+  core_backend_pkg::rob_ptr_t head_ptr_d, head_ptr_q;
+  core_backend_pkg::rob_ptr_t tail_ptr_d, tail_ptr_q;
+  core_backend_pkg::rob_size_t count_d, count_q;
 
-  assign regist_req = rob_regist_req_t'(regist_i.req_data);
-  assign head_req = rob_head_req_t'(head_i.req_data);
-  assign completion_packet = completion_packet_t'(complete_i.data);
-  assign recover_tail = core_backend_pkg::reorder_buffer_ptr_t'(recover_i.data);
-  assign reorder_buffer_head_o.data = head_idx;
-  assign completion_entry_idx = completion_packet.reorder_buffer_idx[ROB_LOG_SIZE-1 : 0];
-  assign completion_match =
-      entries[completion_entry_idx].idx == completion_packet.reorder_buffer_idx;
-  assign tail_o.data = tail_idx;
-  assign head_valid = head_idx != tail_idx;
-  assign full = head_idx[ROB_LOG_SIZE] != tail_idx[ROB_LOG_SIZE] &&
-  head_idx[ROB_LOG_SIZE - 1 : 0] == tail_idx[ROB_LOG_SIZE - 1 : 0];
-  assign regist_i.accept = !full;
-  assign regist_i.done = !full;
-  assign regist_resp = '{idx: tail_idx};
-  assign regist_i.resp_data = regist_resp;
-  assign head_i.accept = head_valid;
-  assign head_i.done = head_valid;
-  assign head_resp = '{
-          idx: head_idx,
-          entry: head_valid ? entries[head_idx[ROB_LOG_SIZE-1 : 0]] : '0
-      };
-  assign head_i.resp_data = head_resp;
-  assign complete_i.consume = complete_i.valid;
-  assign recover_i.consume = recover_i.valid;
+  assign head_ptr = head_ptr_q;
+  assign tail_ptr = tail_ptr_q;
+  assign dispatch_resp_io.free_cnt = core_backend_pkg::rob_size_t'(ROB_SIZE) - count_q;
+  assign dispatch_resp_io.next_idx = tail_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
 
-  always_ff @(posedge clk_i) begin : rob_driver
-    if (rst_i) begin
-      head_idx <= '0;
-      tail_idx <= '0;
-    end else if (recover_i.valid) begin
-      tail_idx <= recover_tail;
-      if (complete_i.valid && completion_match) begin
-        entries[completion_entry_idx].complete <= 1'b1;
-        entries[completion_entry_idx].dst_data <= completion_packet.dst_data;
+  always_comb begin
+    // default
+    entries_d = entries_q;
+    head_ptr_d = head_ptr_q;
+    tail_ptr_d = tail_ptr_q;
+    count_d = count_q;
+    cmt_resp_io.valid_cnt = '0;
+    cmt_resp_io.entries = '{default: '0};
+
+    // normal dataflow
+    cmt_resp_io.valid_cnt = get_head_cnt(count_q);
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (core_backend_pkg::rob_size_t'(i) < count_q) begin
+        cmt_resp_io.entries[i] =
+            entries_q[head_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0] + core_backend_pkg::rob_idx_t'(i)];
       end
-      if (head_i.valid && head_i.accept && head_req.consume) begin
-        head_idx <= head_idx + 1;
+    end
+
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (dispatch_resp_io.valid[i]) begin
+        entries_d[tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]] =
+            make_entry(
+              tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0],
+              dispatch_resp_io.instr_packet[i]
+            );
+        tail_ptr_d++;
+        count_d++;
       end
-    end else begin
-      // register
-      if (regist_i.valid && regist_i.accept) begin
-        entries[tail_idx[ROB_LOG_SIZE-1 : 0]] <= '{
-            idx: tail_idx,
-            complete: 1'b0,
-            instr_word: regist_req.instr_word,
-            pc: regist_req.pc,
-            creg_dst: regist_req.creg_dst,
-            preg_dst: regist_req.preg_dst,
-            stale_preg_dst: regist_req.stale_preg_dst,
-            dst_data: '0,
-            is_ls: regist_req.is_ls
-        };
-        tail_idx <= tail_idx + 1;
+    end
+
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < complete_i.valid_cnt) begin
+        entries_d[complete_i.rob_indices[i]].complete = 1'b1;
       end
-      // complete_i
-      if (complete_i.valid && completion_match) begin
-        entries[completion_entry_idx].complete <= 1'b1;
-        entries[completion_entry_idx].dst_data <= completion_packet.dst_data;
+    end
+
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < cmt_resp_io.cmt_cnt && count_d != '0) begin
+        entries_d[head_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]] = '0;
+        head_ptr_d++;
+        count_d--;
       end
-      // retire
-      if (head_i.valid && head_i.accept && head_req.consume) head_idx <= head_idx + 1;
+    end
+
+    // control overwrite
+    if (recover_i.valid) begin
+      tail_ptr_d = recover_i.rob_tail;
+      count_d = recover_i.rob_tail - head_ptr_q;
     end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("rob", $sformatf(
-                           "rst_i=%0b regist_i=%0b complete_i=%0b complete_match=%0b complete_idx=%0d head_ack_i=%0b full_o=%0b head_idx=%0d tail_idx=%0d head_valid_o=%0b head_o=%0d next=%0d\n",
-                           rst_i,
-                           regist_i.valid,
-                           complete_i.valid,
-                           completion_match,
-                           completion_packet.reorder_buffer_idx,
-                           head_i.valid && head_i.accept && head_req.consume,
-                           full,
-                           head_idx,
-                           tail_idx,
-                           head_valid,
-                           reorder_buffer_head_o.data,
-                           regist_resp.idx
-                           ));
-    for (int i = 0; i < ROB_SIZE; i++)
-    core_log_pkg::file_log("rob", $sformatf(
-                           "entry[%0d] idx=%0d complete_i=%0b is_ls_i=%0b pc_i=%016h instr=%08h creg_wen=%0b creg_rd=%0d preg_wen=%0b preg_rd=%0d stale_wen=%0b stale_rd=%0d data=%016h\n",
-                           i,
-                           entries[i].idx,
-                           entries[i].complete,
-                           entries[i].is_ls,
-                           entries[i].pc,
-                           entries[i].instr_word,
-                           entries[i].creg_dst.wen,
-                           entries[i].creg_dst.rd,
-                           entries[i].preg_dst.wen,
-                           entries[i].preg_dst.rd,
-                           entries[i].stale_preg_dst.wen,
-                           entries[i].stale_preg_dst.rd,
-                           entries[i].dst_data
-                           ));
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      entries_q <= '{default: '0};
+      head_ptr_q <= '0;
+      tail_ptr_q <= '0;
+      count_q <= '0;
+    end else begin
+      entries_q <= entries_d;
+      head_ptr_q <= head_ptr_d;
+      tail_ptr_q <= tail_ptr_d;
+      count_q <= count_d;
+    end
   end
+
+  function automatic rob_entry_t make_entry(
+    input core_backend_pkg::rob_idx_t idx,
+    input core_common_pkg::instr_packet_t instr_packet
+  );
+    return '{
+      idx: idx,
+      complete: 1'b0,
+      instr_word: instr_packet.instr_word,
+      pc: instr_packet.pc,
+      creg_dst: instr_packet.reg_path.dst,
+      preg_dst: '0,
+      stale_preg_dst: '0,
+      dst_data: '0,
+      is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS
+    };
+  endfunction
+
+  function automatic core_common_pkg::issue_size_t get_head_cnt(
+    input core_backend_pkg::rob_size_t count
+  );
+    return count < core_conf_pkg::ISSUE_WIDTH ?
+        core_common_pkg::issue_size_t'(count) :
+        core_common_pkg::issue_size_t'(core_conf_pkg::ISSUE_WIDTH);
+  endfunction
 
 endmodule
 

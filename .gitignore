@@ -16,3 +16,4 @@ docs/*.zip
 log/*.log
 log/*.json
 .codex
+AGENTS.md

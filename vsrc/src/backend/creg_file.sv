@@ -3,39 +3,25 @@
 
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
-`include "include/core/core_common_pkg.sv"
-`include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/uni_com.sv"
+`include "src/backend/interface.sv"
 
 module creg_file
-  import core_backend_pkg::creg_wreq_t;
+  import core_conf_pkg::ISSUE_WIDTH;
 (
     input logic clk_i,
-    uni_com.dst wreq_i
+    crf_write.receive wreq_i[ISSUE_WIDTH]
 );
 
-  common::word_t regs[30:0];  // x0 is always 0
-  creg_wreq_t wreq;
+  common::word_t regs_q[31];
 
-  assign wreq = creg_wreq_t'(wreq_i.data);
-  assign wreq_i.consume = wreq_i.valid;
-
-  always_ff @(posedge clk_i) begin : write_driver
-    if (wreq_i.valid && wreq.en && wreq.rd != 0) regs[wreq.rd-1] <= wreq.data;
-  end
-
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log(
-        "creg_file", $sformatf(
-        "w_en=%0b w_rd=%0d w_data=%016h\n", wreq_i.valid && wreq.en, wreq.rd, wreq.data));
-    core_log_pkg::file_log("creg_file", "x0=0000000000000000\n");
-    for (int i = 0; i < 31; i++)
-    core_log_pkg::file_log("creg_file", $sformatf("x%0d=%016h\n", i + 1, regs[i]));
+  always_ff @(posedge clk_i) begin
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (wreq_i[i].valid && wreq_i[i].rd != '0) begin
+        regs_q[wreq_i[i].rd - 1'b1] <= wreq_i[i].data;
+      end
+    end
   end
 
 endmodule
-;
 
 `endif

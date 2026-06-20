@@ -1,51 +1,61 @@
 `ifndef BACKEND_ISSUE_QUEUE_WAKEUP_SV
 `define BACKEND_ISSUE_QUEUE_WAKEUP_SV
 
-`include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
-`include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
+
+`include "src/backend/interface.sv"
 
 module issue_queue_wakeup
-  import core_conf_pkg::ISSUE_QUEUE_LOG_SIZE;
   import core_conf_pkg::ISSUE_QUEUE_SIZE;
-  import core_backend_pkg::issue_packet_t;
-  import core_backend_pkg::issue_queue_entry_t;
 (
-    sig_com.dst entries_i,
-    uni_com.dst preg_wreq_i,
-    sig_com.src wakeup_rs1_o,
-    sig_com.src wakeup_rs2_o
+    output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs1_o,
+    output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs2_o,
+    input core_backend_pkg::issue_queue_entry_t entries_i[ISSUE_QUEUE_SIZE],
+    prf_write.receive preg_wreq_i[core_conf_pkg::ISSUE_WIDTH]
 );
 
-  issue_queue_entry_t entries[ISSUE_QUEUE_SIZE - 1 : 0];
-  core_backend_pkg::preg_wreq_t preg_wreq;
-  logic [ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs1;
-  logic [ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs2;
+  always_comb begin
+    logic wb_valid[core_conf_pkg::ISSUE_WIDTH];
+    core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH];
 
-  assign preg_wreq = core_backend_pkg::preg_wreq_t'(preg_wreq_i.data);
-  assign preg_wreq_i.consume = preg_wreq_i.valid;
-  assign wakeup_rs1_o.data = wakeup_rs1;
-  assign wakeup_rs2_o.data = wakeup_rs2;
+    // default
+    wakeup_rs1_o = '0;
+    wakeup_rs2_o = '0;
+    wb_valid = '{default: 1'b0};
+    wb_rd = '{default: '0};
 
-  for (genvar i = 0; i < ISSUE_QUEUE_SIZE; i++) begin : gen_entries_com
-    assign entries[i] = entries_i.data[i];
+    // normal dataflow
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      wb_valid[i] = preg_wreq_i[i].valid;
+      wb_rd[i] = preg_wreq_i[i].rd;
+    end
+
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      wakeup_rs1_o[i] =
+          entries_i[i].valid &&
+          get_wakeup(entries_i[i].packet.reg_path.src.rs1, wb_valid, wb_rd);
+      wakeup_rs2_o[i] =
+          entries_i[i].valid &&
+          entries_i[i].packet.reg_path.src.use_rs2 &&
+          get_wakeup(entries_i[i].packet.reg_path.src.rs2, wb_valid, wb_rd);
+    end
+
+    // control overwrite
   end
 
-  always_comb begin : wakeup_driver
-    wakeup_rs1 = '0;
-    wakeup_rs2 = '0;
-    if (preg_wreq_i.valid && preg_wreq.en) begin
-      for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
-        if (preg_wreq.rd == entries[i].packet.reg_path.src.rs1) wakeup_rs1[i] = 1'b1;
-        if (entries[i].packet.reg_path.src.use_rs2
-        & preg_wreq.rd == entries[i].packet.reg_path.src.rs2)
-          wakeup_rs2[i] = 1'b1;
+  function automatic logic get_wakeup(
+    input core_backend_pkg::preg_addr_t rs,
+    input logic wb_valid[core_conf_pkg::ISSUE_WIDTH],
+    input core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH]
+  );
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (wb_valid[i] && wb_rd[i] != '0 && wb_rd[i] == rs) begin
+        return 1'b1;
       end
     end
-  end
+    return 1'b0;
+  endfunction
 
 endmodule
 

@@ -12,6 +12,22 @@
 `include "src/backend.sv"
 `include "src/mem_adapter.sv"
 
+/*
+ * core
+ *
+ * Top-level CPU wrapper that connects frontend, backend, and memory adapter to
+ * the external memory bus and difftest trace signals.
+ *
+ * Timing contract:
+ * - The frontend/backend instruction channel is a pipeline_com. Backend control
+ *   may be visible to the frontend combinationally in the same cycle.
+ * - External instruction requests are intentionally unused; all memory traffic
+ *   is routed through the external data bus via mem_adapter.
+ * - Trap reporting is derived from committed instructions only. Speculative or
+ *   flushed instructions must never affect trace/trap outputs.
+ * - The top level does not add storage between pipeline stages; ordering and
+ *   recovery guarantees are provided by the submodules.
+ */
 module core
   import common::*;
 (

@@ -5,124 +5,93 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/bi_com.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
 
+`include "src/backend/interface.sv"
+
+/**
+ * Physical register file.
+ *
+ * Does not forward data from write ports to the read ports.
+ */
 module preg_file
-  import core_conf_pkg::PREG_LOG_SIZE;
+  import core_conf_pkg::ISSUE_WIDTH;
   import core_conf_pkg::PREG_SIZE;
-  import core_backend_pkg::preg_status_t;
-  import core_backend_pkg::preg_rreq_t;
-  import core_backend_pkg::preg_rresp_t;
-  import core_backend_pkg::preg_dst_t;
-  import core_backend_pkg::preg_wreq_t;
-  import core_backend_pkg::preg_freq_t;
 (
     input logic clk_i,
     input logic rst_i,
-    sig_com.src status_o,
-    bi_com.resp read_i,
-    bi_com.resp addr_read_i,
-    uni_com.dst alloc_i,
-    uni_com.dst write_i,
-    uni_com.dst free_i
+    output core_backend_pkg::preg_status_t status_o,
+    prf_read.resp read_i[ISSUE_WIDTH],
+    prf_read.resp addr_read_i,
+    prf_alloc.receive alloc_i,
+    prf_write.receive write_i[ISSUE_WIDTH],
+    prf_free.receive free_i
 );
 
-  /* Types */
   typedef struct packed {
     logic valid;
-    common::word_t value;
+    common::word_t data;
   } preg_t;
 
-  /* Physical Registers */
-  preg_t var_regs[core_conf_pkg::PREG_SIZE - 2 : 0];
-  preg_t regs[core_conf_pkg::PREG_SIZE - 1 : 0];
-  preg_status_t status;
-  preg_rreq_t rreq;
-  preg_rreq_t addr_rreq;
-  preg_rresp_t rresp;
-  preg_rresp_t addr_rresp;
-  preg_dst_t alloc;
-  preg_wreq_t wreq;
-  preg_freq_t freq;
+  preg_t regs_d[PREG_SIZE];
+  preg_t regs_q[PREG_SIZE];
 
-  assign status_o.data = status;
-  assign rreq = preg_rreq_t'(read_i.req_data);
-  assign addr_rreq = preg_rreq_t'(addr_read_i.req_data);
-  assign read_i.accept = 1'b1;
-  assign read_i.done = 1'b1;
-  assign read_i.resp_data = rresp;
-  assign addr_read_i.accept = 1'b1;
-  assign addr_read_i.done = 1'b1;
-  assign addr_read_i.resp_data = addr_rresp;
-  assign alloc = preg_dst_t'(alloc_i.data);
-  assign wreq = preg_wreq_t'(write_i.data);
-  assign freq = preg_freq_t'(free_i.data);
-  assign alloc_i.consume = alloc_i.valid;
-  assign write_i.consume = write_i.valid;
-  assign free_i.consume = free_i.valid;
+  assign status_o = get_status(regs_q);
 
-  function automatic common::word_t read_value_with_wb(input core_backend_pkg::preg_addr_t addr);
-    if (write_i.valid && wreq.en && wreq.rd == addr) begin
-      return wreq.data;
+  always_comb begin : read_driver
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      read_i[i].data1 = regs_q[read_i[i].rs1].data;
+      read_i[i].data2 = regs_q[read_i[i].rs2].data;
     end
-    return regs[addr].value;
-  endfunction
+    addr_read_i.data1 = regs_q[addr_read_i.rs1].data;
+    addr_read_i.data2 = regs_q[addr_read_i.rs2].data;
+  end : read_driver
 
-  always_comb begin : regs_driver
-    regs[0] = '{valid: 1'b1, value: '0};
-    for (int i = 1; i < PREG_SIZE; i++) regs[i] = var_regs[i-1];
+  always_comb begin
+    // default
+    regs_d = regs_q;
+    regs_d[0].valid = 1'b1;
+    regs_d[0].data = '0;
+
+    // normal dataflow
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < alloc_i.valid_cnt &&
+          alloc_i.rd[i] != '0) begin
+        regs_d[alloc_i.rd[i]].valid = 1'b0;
+      end
+    end
+
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < free_i.valid_cnt &&
+          free_i.addr[i] != '0) begin
+        regs_d[free_i.addr[i]].valid = 1'b0;
+      end
+    end
+
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (write_i[i].valid && write_i[i].rd != '0) begin
+        regs_d[write_i[i].rd] = '{valid: 1'b1, data: write_i[i].data};
+      end
+    end
   end
 
-  /* Control Logic */
-  always_comb begin : status_driver
-    for (int i = 0; i < PREG_SIZE; i++) status[i].valid = regs[i].valid;
-  end
-  always_ff @(posedge clk_i) begin : action_driver
+  always_ff @(posedge clk_i) begin
     if (rst_i) begin
-      rresp <= '0;
-      addr_rresp <= '0;
-      for (int i = 1; i < PREG_SIZE; i++) begin
-        var_regs[i-1].valid <= i < 32;
-        var_regs[i-1].value <= '0;
+      for (int i = 0; i < PREG_SIZE; i++) begin
+        regs_q[i] <= '{valid: i < 32, data: '0};
       end
     end else begin
-      // read request
-      rresp.data1 <= read_value_with_wb(rreq.rs1);
-      rresp.data2 <= read_value_with_wb(rreq.rs2);
-      addr_rresp.data1 <= read_value_with_wb(addr_rreq.rs1);
-      addr_rresp.data2 <= read_value_with_wb(addr_rreq.rs2);
-      // allocation reserves the physical register for a future producer
-      if (alloc_i.valid && alloc.wen && alloc.rd != '0) var_regs[alloc.rd-1].valid <= 1'b0;
-      // write request
-      if (write_i.valid && wreq.en && wreq.rd != '0)
-        var_regs[wreq.rd-1] <= '{valid: 1'b1, value: wreq.data};
-      // free request
-      if (free_i.valid && freq.en && freq.addr != 0) var_regs[freq.addr-1].valid <= 1'b0;
+      regs_q <= regs_d;
     end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("preg_file", $sformatf(
-                           "rst_i=%0b rreq_i.rs1=%0d rreq_i.rs2=%0d rresp_o.data1=%016h rresp_o.data2=%016h w_en=%0b w_rd=%0d w_data=%016h f_en=%0b f_addr=%0d\n",
-                           rst_i,
-                           rreq.rs1,
-                           rreq.rs2,
-                           rresp.data1,
-                           rresp.data2,
-                           write_i.valid && wreq.en,
-                           wreq.rd,
-                           wreq.data,
-                           free_i.valid && freq.en,
-                           freq.addr
-                           ));
-    for (int i = 0; i < PREG_SIZE; i++)
-    core_log_pkg::file_log("preg_file", $sformatf(
-                           "preg[%0d] valid=%0b value=%016h\n", i, regs[i].valid, regs[i].value));
-  end
+  function automatic core_backend_pkg::preg_status_t get_status(input preg_t regs[PREG_SIZE]);
+    core_backend_pkg::preg_status_t status;
+
+    for (int i = 0; i < PREG_SIZE; i++) begin
+      status[i] = regs[i].valid;
+    end
+    return status;
+  endfunction
 
 endmodule
 

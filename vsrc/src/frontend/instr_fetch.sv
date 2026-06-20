@@ -6,124 +6,243 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
-`include "src/pipeline_com.sv"
-`include "src/bi_com.sv"
 
-module instr_fetch (
-    input logic clk_i,
-    input logic rst_i,
-    // pc
-    pipeline_com.dst pc_i,
-    // ibus
-    bi_com.req ibus,
-    // output
-    pipeline_com.src fetch_packet_o
+`include "src/frontend/interface.sv"
+
+module instr_fetch
+  import common::addr_t;
+  import core_conf_pkg::ISSUE_WIDTH;
+  import core_common_pkg::instr_word_t;
+  import core_frontend_pkg::fetch_packet_t;
+(
+    input logic clk, rst,
+    pc_if_reg.dst pc_if_reg_dst_i,
+    if_id_reg.src if_id_reg_src_o,
+    // icache
+    icache_bus.req icache_req_io
 );
 
-  core_frontend_pkg::pc_packet_t pc_packet;
-  common::addr_t curr_pc;
-  common::addr_t req_pc_q;
-  common::addr_t active_req_pc;
-  core_common_pkg::br_pred_info_t req_pred_info_q;
-  core_common_pkg::br_pred_info_t active_req_pred_info;
-  common::ibus_req_t ibus_req;
-  common::u32 ibus_data;
-  core_frontend_pkg::fetch_packet_t fetch_packet;
-  core_common_pkg::br_packet_t ctrl_packet;
-  logic can_update;
-  logic req_valid_q;
-  logic req_kill_q;
-  logic flush;
-  logic new_req;
-  logic active_req_valid;
-  logic active_req_killed;
-  logic response_fire;
 
-  assign pc_packet = core_frontend_pkg::pc_packet_t'(pc_i.data);
-  assign ctrl_packet = core_common_pkg::br_packet_t'(fetch_packet_o.ctrl_data);
-  assign flush = fetch_packet_o.ctrl && !ctrl_packet.pred_correct;
-  assign curr_pc = pc_packet.pc;
-  assign ibus_data = common::u32'(ibus.resp_data);
-  assign ibus.req_data = ibus_req;
+  localparam int ICACHE_INSTR_CNT = core_conf_pkg::ICACHE_LINE_SIZE / 4;
+  localparam int ICACHE_INSTR_LOG_CNT = $clog2(ICACHE_INSTR_CNT);
 
-  assign can_update = !fetch_packet_o.valid || fetch_packet_o.consume;
-  assign new_req = pc_i.valid && !req_valid_q && can_update && !flush;
-  assign active_req_valid = req_valid_q || new_req;
-  assign active_req_pc = req_valid_q ? req_pc_q : curr_pc;
-  assign active_req_pred_info = req_valid_q ? req_pred_info_q : pc_packet.pred_info;
-  assign active_req_killed = req_valid_q ? req_kill_q : 1'b0;
-  assign response_fire = active_req_valid && ibus.done && can_update;
-  assign pc_i.consume = response_fire && !active_req_killed && !flush;
-  assign pc_i.ctrl = fetch_packet_o.ctrl;
-  assign pc_i.ctrl_data = fetch_packet_o.ctrl_data;
-  assign ibus.valid = active_req_valid;
-  assign ibus_req = '{valid: active_req_valid, addr: active_req_pc};
+  // recovery state
+  logic in_recover_q, in_recover_d;
+  // icache recovery request
+  addr_t icache_recover_addr_q, icache_recover_addr_d;
+  // pipeline register
+  logic[ISSUE_WIDTH - 1 : 0] valid_d;
+  fetch_packet_t fetch_packet_d[ISSUE_WIDTH];
 
-  always_ff @(posedge clk_i) begin : output_driver
-    if (rst_i || flush) begin
-      fetch_packet_o.valid <= 1'b0;
-    end else begin
-      if (can_update) begin
-        fetch_packet_o.valid <= response_fire && !active_req_killed;
-        fetch_packet_o.data  <= fetch_packet;
+  // icache driver
+  assign icache_req_io.valid = get_icache_valid(
+      in_recover_q,
+      pc_if_reg_dst_i.valid,
+      pc_if_reg_dst_i.mask
+  );
+  assign icache_req_io.addr = get_icache_addr(
+      in_recover_q,
+      icache_recover_addr_q,
+      pc_if_reg_dst_i.pc_base
+  );
+  assign icache_req_io.ack = get_icache_ack(
+      in_recover_q,
+      pc_if_reg_dst_i.valid,
+      pc_if_reg_dst_i.mask,
+      if_id_reg_src_o.valid,
+      if_id_reg_src_o.consume,
+      if_id_reg_src_o.flush,
+      icache_req_io.done
+  );
+
+  // relay flush signal
+  assign pc_if_reg_dst_i.flush = if_id_reg_src_o.flush;
+  assign pc_if_reg_dst_i.flush_info = if_id_reg_src_o.flush_info;
+  assign pc_if_reg_dst_i.consume = get_normal_response_fire(
+      in_recover_q,
+      pc_if_reg_dst_i.valid,
+      pc_if_reg_dst_i.mask,
+      if_id_reg_src_o.valid,
+      if_id_reg_src_o.consume,
+      if_id_reg_src_o.flush,
+      icache_req_io.done
+  );
+
+  /* Combination Block for the Register Values Next Cycle */
+  always_comb begin
+    logic output_valid;
+    logic normal_response_fire;
+    logic recover_response_fire;
+
+    // recovery
+    in_recover_d = in_recover_q;
+    icache_recover_addr_d = icache_recover_addr_q;
+    // pipeline register
+    valid_d = if_id_reg_src_o.valid;
+    fetch_packet_d = if_id_reg_src_o.fetch_packet;
+
+    output_valid = get_output_valid(if_id_reg_src_o.valid);
+    normal_response_fire = get_normal_response_fire(
+        in_recover_q,
+        pc_if_reg_dst_i.valid,
+        pc_if_reg_dst_i.mask,
+        if_id_reg_src_o.valid,
+        if_id_reg_src_o.consume,
+        if_id_reg_src_o.flush,
+        icache_req_io.done
+    );
+    recover_response_fire = get_recover_response_fire(
+        in_recover_q,
+        icache_req_io.done
+    );
+
+    if (output_valid && if_id_reg_src_o.consume) begin
+      valid_d = '0;
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        fetch_packet_d[i] = '0;
+      end
+    end
+
+    if (recover_response_fire) begin
+      in_recover_d = 1'b0;
+    end
+
+    if (normal_response_fire) begin
+      valid_d = pc_if_reg_dst_i.mask;
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        fetch_packet_d[i] = get_fetch_packet(pc_if_reg_dst_i.pc_base,
+                                             icache_req_io.instr_word,
+                                             i);
+      end
+    end
+
+    if (if_id_reg_src_o.flush) begin
+      valid_d = '0;
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        fetch_packet_d[i] = '0;
+      end
+
+      if (icache_req_io.valid && !icache_req_io.done) begin
+        in_recover_d = 1'b1;
+        icache_recover_addr_d = icache_req_io.addr;
       end
     end
   end
 
-  always_ff @(posedge clk_i) begin : req_driver
-    if (rst_i) begin
-      req_valid_q <= 1'b0;
-      req_kill_q  <= 1'b0;
-      req_pc_q    <= '0;
-      req_pred_info_q <= '0;
+  /* FF Block to Drive the Register */
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      in_recover_q <= 1'b0;
+      icache_recover_addr_q <= '0;
+      if_id_reg_src_o.valid <= '0;
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        if_id_reg_src_o.fetch_packet[i] <= '0;
+      end
     end else begin
-      if (flush && req_valid_q && !response_fire) begin
-        req_kill_q <= 1'b1;
-      end
-
-      if (response_fire) begin
-        req_valid_q <= 1'b0;
-        req_kill_q  <= 1'b0;
-        req_pc_q    <= '0;
-        req_pred_info_q <= '0;
-      end else if (new_req) begin
-        req_valid_q <= 1'b1;
-        req_kill_q  <= 1'b0;
-        req_pc_q    <= curr_pc;
-        req_pred_info_q <= pc_packet.pred_info;
-      end
+      in_recover_q <= in_recover_d;
+      icache_recover_addr_q <= icache_recover_addr_d;
+      if_id_reg_src_o.valid <= valid_d;
+      if_id_reg_src_o.fetch_packet <= fetch_packet_d;
     end
   end
 
-  always_comb begin : fetch_packet_driver
-    fetch_packet = '{instr_word: ibus_data, pc: active_req_pc, pred_info: active_req_pred_info};
-  end
+  /* Function */
+  function automatic logic get_icache_valid(
+    input logic in_recover,
+    input logic pc_valid,
+    input logic[ISSUE_WIDTH - 1 : 0] pc_mask
+  );
+    return in_recover || (pc_valid && |pc_mask);
+  endfunction
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("instr_fetch", $sformatf(
-                           "rst_i=%0b ack=%0b valid=%0b curr_pc=%016h pred_target=%016h pc_ack=%0b ctrl=%0b flush=%0b req_valid=%0b req_kill=%0b new_req=%0b response_fire=%0b ibus_valid=%0b ibus_addr=%016h accept=%0b done=%0b data=%08h fetch_pc=%016h fetch_instr=%08h\n",
-                           rst_i,
-                           fetch_packet_o.consume,
-                           fetch_packet_o.valid,
-                           curr_pc,
-                           pc_packet.pred_info.target,
-                           pc_i.consume,
-                           fetch_packet_o.ctrl,
-                           flush,
-                           req_valid_q,
-                           req_kill_q,
-                           new_req,
-                           response_fire,
-                           ibus.valid,
-                           ibus_req.addr,
-                           ibus.accept,
-                           ibus.done,
-                           ibus_data,
-                           fetch_packet.pc,
-                           fetch_packet.instr_word
-                           ));
-  end
+  function automatic addr_t get_icache_addr(
+    input logic in_recover,
+    input addr_t recover_addr,
+    input addr_t pc_base
+  );
+    return in_recover ? recover_addr : pc_base;
+  endfunction
+
+  function automatic logic get_icache_ack(
+    input logic in_recover,
+    input logic pc_valid,
+    input logic[ISSUE_WIDTH - 1 : 0] pc_mask,
+    input logic[ISSUE_WIDTH - 1 : 0] if_id_valid,
+    input logic if_id_consume,
+    input logic flush,
+    input logic icache_done
+  );
+    return icache_done && (
+        get_recover_response_fire(in_recover, icache_done) ||
+        get_normal_response_fire(
+            in_recover,
+            pc_valid,
+            pc_mask,
+            if_id_valid,
+            if_id_consume,
+            flush,
+            icache_done
+        ) ||
+        flush
+    );
+  endfunction
+
+  function automatic logic get_output_valid(
+    input logic[ISSUE_WIDTH - 1 : 0] if_id_valid
+  );
+    return |if_id_valid;
+  endfunction
+
+  function automatic logic get_output_ready(
+    input logic[ISSUE_WIDTH - 1 : 0] if_id_valid,
+    input logic if_id_consume
+  );
+    return !get_output_valid(if_id_valid) || if_id_consume;
+  endfunction
+
+  function automatic logic get_normal_response_fire(
+    input logic in_recover,
+    input logic pc_valid,
+    input logic[ISSUE_WIDTH - 1 : 0] pc_mask,
+    input logic[ISSUE_WIDTH - 1 : 0] if_id_valid,
+    input logic if_id_consume,
+    input logic flush,
+    input logic icache_done
+  );
+    return !in_recover &&
+        get_icache_valid(in_recover, pc_valid, pc_mask) &&
+        icache_done &&
+        get_output_ready(if_id_valid, if_id_consume) &&
+        !flush;
+  endfunction
+
+  function automatic logic get_recover_response_fire(
+    input logic in_recover,
+    input logic icache_done
+  );
+    return in_recover && icache_done;
+  endfunction
+
+  function automatic fetch_packet_t get_fetch_packet(
+    input addr_t pc_base,
+    input instr_word_t instr_word[ICACHE_INSTR_CNT],
+    input int idx
+  );
+    fetch_packet_t fetch_packet;
+    int unsigned instr_idx;
+    instr_idx = int'(get_icache_idx(pc_base)) + idx;
+    fetch_packet = '{
+      instr_word: instr_word[instr_idx],
+      pc:         pc_base + addr_t'(idx) * addr_t'(4)
+    };
+    return fetch_packet;
+  endfunction
+
+  function automatic logic[ICACHE_INSTR_LOG_CNT - 1 : 0] get_icache_idx(
+    input addr_t pc
+  );
+    return pc[ICACHE_INSTR_LOG_CNT + 1 : 2];
+  endfunction
 
 endmodule
 

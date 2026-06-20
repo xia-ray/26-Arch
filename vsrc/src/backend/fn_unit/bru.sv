@@ -1,164 +1,178 @@
 `ifndef BACKEND_FN_UNIT_BRU_SV
 `define BACKEND_FN_UNIT_BRU_SV
 
+`include "include/common.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/uni_com.sv"
+
+`include "src/backend/interface.sv"
 
 module bru
-  import core_common_pkg::BR_BEQ;
-  import core_common_pkg::BR_BNE;
-  import core_common_pkg::BR_BLT;
-  import core_common_pkg::BR_BGE;
-  import core_common_pkg::BR_BLTU;
-  import core_common_pkg::BR_BGEU;
   import core_backend_pkg::bru_exec_packet_t;
-  import core_backend_pkg::br_packet_t;
   import core_backend_pkg::completion_packet_t;
+  import core_backend_pkg::br_packet_t;
 (
-    input logic clk_i,
-    input logic rst_i,
-    uni_com.dst pipeline_ctrl_i,
-    uni_com.src pipeline_ctrl_o,
-    uni_com.dst exec_packet_i,
-    uni_com.src completion_packet_o,
-    uni_com.src br_packet_o
+    input logic clk, rst,
+    rr_bru_reg.dst exec_packet_i,
+    fu_completion_reg.src completion_packet_o,
+    br_exec.req br_packet_o
 );
 
-  bru_exec_packet_t exec_packet;
   completion_packet_t completion_packet_d, completion_packet_q;
-  logic take_branch;
-  common::addr_t branch_base, branch_sum, branch_target, actual_target;
-  br_packet_t br_packet;
-  core_backend_pkg::ctrl_t pipeline_ctrl;
-  logic exec_flushed;
-  logic completion_flushed;
+  br_packet_t br_packet_d, br_packet_q;
+  logic completion_valid_d, completion_valid_q;
+  logic br_valid_d, br_valid_q;
 
-  assign exec_packet = exec_packet_i.data;
-  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
-  assign exec_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, exec_packet.instr_mask);
-  assign completion_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, completion_packet_q.instr_mask);
-  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
-  assign pipeline_ctrl_o.data = pipeline_ctrl;
-  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
-  assign completion_packet_o.data = completion_packet_q;
-  assign br_packet_o.data = br_packet;
-  assign br_packet_o.valid = exec_packet_i.valid && !exec_flushed
-      && (!completion_packet_o.valid || completion_packet_o.consume);
-  assign completion_packet_d = '{
-      dst_reg: exec_packet.dst_reg,
-      dst_data: exec_packet.src_data.pc + 4,
-      reorder_buffer_idx: exec_packet.reorder_buffer_idx,
-      instr_mask: pipeline_ctrl_i.valid ?
-          core_backend_pkg::ctrl_apply_mask(pipeline_ctrl, exec_packet.instr_mask) :
-          exec_packet.instr_mask
-  };
-  always_comb begin : take_branch_driver
-    if (exec_packet.instr.jmp) begin
-      take_branch = 1'b1;
-    end else begin
-      case (exec_packet.instr.br_type)
-        BR_BEQ: take_branch =
-            exec_packet.src_data.data1 == exec_packet.src_data.data2;
-        BR_BNE: take_branch =
-            exec_packet.src_data.data1 != exec_packet.src_data.data2;
-        BR_BLT: take_branch = $signed(exec_packet.src_data.data1) <
-            $signed(exec_packet.src_data.data2);
-        BR_BGE: take_branch = $signed(exec_packet.src_data.data1) >=
-            $signed(exec_packet.src_data.data2);
-        BR_BLTU: take_branch =
-            exec_packet.src_data.data1 < exec_packet.src_data.data2;
-        BR_BGEU: take_branch =
-            exec_packet.src_data.data1 >= exec_packet.src_data.data2;
-        default: take_branch = 1'b0;
-      endcase
+  assign exec_packet_i.ctrl = completion_packet_o.ctrl;
+  assign exec_packet_i.ctrl_data = completion_packet_o.ctrl_data;
+  assign completion_packet_o.valid = completion_valid_q;
+  assign completion_packet_o.completion_packet = completion_packet_q;
+  assign br_packet_o.valid = br_valid_q;
+  assign br_packet_o.br_packet = br_packet_q;
+
+  always_comb begin
+    logic completion_ready;
+    logic ready;
+    completion_packet_t next_completion_packet;
+    br_packet_t next_br_packet;
+
+    // default
+    completion_packet_d = completion_packet_q;
+    completion_valid_d = completion_valid_q;
+    br_packet_d = br_packet_q;
+    br_valid_d = br_valid_q;
+
+    completion_ready = !completion_valid_q || completion_packet_o.consume;
+    ready = completion_ready && !br_valid_q;
+    next_completion_packet = get_completion_packet(exec_packet_i.exec_packet);
+    next_br_packet = get_br_packet(exec_packet_i.exec_packet);
+
+    exec_packet_i.consume = exec_packet_i.valid && ready;
+
+    // normal dataflow
+    if (completion_packet_o.consume) begin
+      completion_valid_d = 1'b0;
     end
-  end : take_branch_driver
-  assign branch_base = exec_packet.instr.use_pc ? exec_packet.src_data.pc :
-                                                   exec_packet.src_data.data1;
-  assign branch_sum = branch_base + $signed(exec_packet.src_data.imm);
-  assign branch_target = exec_packet.instr.jmp && !exec_packet.instr.use_pc ?
-                         {branch_sum[XLEN-1 : 1], 1'b0} :
-                         branch_sum;
-  assign actual_target = take_branch ? branch_target : exec_packet.src_data.pc + 4;
-  assign br_packet = '{
-    pred_correct: actual_target == exec_packet.instr.pred_info.target,
-    take_branch:  take_branch,
-    origin:       exec_packet.src_data.pc,
-    target:       actual_target,
-    spec_mask:    exec_packet.spec_mask,
-    instr_mask:   exec_packet.instr_mask
-  };
+    if (br_valid_q && br_packet_o.done) begin
+      br_valid_d = 1'b0;
+      completion_valid_d = 1'b1;
+    end
 
-  assign exec_packet_i.consume = exec_packet_i.valid &&
-      (exec_flushed || (br_packet_o.consume &&
-      (!completion_packet_o.valid || completion_packet_o.consume)));
+    if (exec_packet_i.valid && exec_packet_i.consume) begin
+      completion_packet_d = next_completion_packet;
+      completion_valid_d = 1'b0;
+      br_packet_d = next_br_packet;
+      br_valid_d = 1'b1;
+    end
 
-  always_ff @(posedge clk_i) begin
-    if (rst_i) begin : reset
-      completion_packet_o.valid <= 1'b0;
-    end : reset
-    else begin : branch_logic
-      if (pipeline_ctrl_i.valid && completion_flushed) begin
-        completion_packet_o.valid <= 1'b0;
-      end else if (pipeline_ctrl_i.valid) begin
-        completion_packet_q.instr_mask <= core_backend_pkg::ctrl_apply_mask(
-            pipeline_ctrl, completion_packet_q.instr_mask
-        );
+    // control overwrite
+    if (completion_packet_o.ctrl && completion_valid_d) begin
+      if (is_flushed(completion_packet_o.ctrl, completion_packet_o.ctrl_data,
+                     completion_packet_d.instr_mask)) begin
+        completion_valid_d = 1'b0;
+      end else begin
+        completion_packet_d = packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data);
       end
+    end
 
-      if (exec_packet_i.valid
-          && br_packet_o.consume
-          && (!completion_packet_o.valid
-              || completion_packet_o.consume
-          )
-          && !exec_flushed
-      ) begin : append_completion
-        completion_packet_o.valid <= 1'b1;
-        completion_packet_q <= completion_packet_d;
-      end : append_completion
-      else if (completion_packet_o.consume) begin : finish_completion
-        completion_packet_o.valid <= 1'b0;
-      end : finish_completion
-    end : branch_logic
+    if (completion_packet_o.ctrl && br_valid_d) begin
+      if (is_flushed(completion_packet_o.ctrl, completion_packet_o.ctrl_data,
+                     br_packet_d.instr_mask)) begin
+        br_valid_d = 1'b0;
+        completion_valid_d = 1'b0;
+        completion_packet_d = '0;
+      end else begin
+        br_packet_d.instr_mask =
+            core_backend_pkg::ctrl_apply_mask(completion_packet_o.ctrl_data, br_packet_d.instr_mask);
+        completion_packet_d = packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data);
+      end
+    end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("bru", $sformatf(
-                           "rst=%0b valid=%0b consume=%0b br_valid=%0b br_consume=%0b cp_valid=%0b cp_consume=%0b completion_valid=%0b completion_rob=%0d rob=%0d pc=%016h op1=%016h op2=%016h imm=%016h take=%0b pred_target=%016h actual_target=%016h pred_correct=%0b instr_mask=%0h spec_mask=%0h completion_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h exec_flushed=%0b completion_flushed=%0b\n",
-                           rst_i,
-                           exec_packet_i.valid,
-                           exec_packet_i.consume,
-                           br_packet_o.valid,
-                           br_packet_o.consume,
-                           completion_packet_o.valid,
-                           completion_packet_o.consume,
-                           completion_packet_o.valid,
-                           completion_packet_q.reorder_buffer_idx,
-                           exec_packet.reorder_buffer_idx,
-                           exec_packet.src_data.pc,
-                           exec_packet.src_data.data1,
-                           exec_packet.src_data.data2,
-                           exec_packet.src_data.imm,
-                           take_branch,
-                           exec_packet.instr.pred_info.target,
-                           actual_target,
-                           br_packet.pred_correct,
-                           exec_packet.instr_mask,
-                           exec_packet.spec_mask,
-                           completion_packet_q.instr_mask,
-                           pipeline_ctrl_i.valid,
-                           pipeline_ctrl_i.consume,
-                           pipeline_ctrl.ctrl_type,
-                           pipeline_ctrl.spec_mask,
-                           exec_flushed,
-                           completion_flushed
-                           ));
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      completion_packet_q <= '0;
+      completion_valid_q <= 1'b0;
+      br_packet_q <= '0;
+      br_valid_q <= 1'b0;
+    end else begin
+      completion_packet_q <= completion_packet_d;
+      completion_valid_q <= completion_valid_d;
+      br_packet_q <= br_packet_d;
+      br_valid_q <= br_valid_d;
+    end
   end
+
+  function automatic logic is_flushed(
+    input logic ctrl,
+    input core_backend_pkg::ctrl_data_t ctrl_data,
+    input core_backend_pkg::spec_mask_t instr_mask
+  );
+    return ctrl && core_backend_pkg::ctrl_flush_packet(ctrl_data, instr_mask);
+  endfunction
+
+  function automatic completion_packet_t packet_after_ctrl(
+    input completion_packet_t packet,
+    input core_backend_pkg::ctrl_data_t ctrl_data
+  );
+    completion_packet_t out;
+
+    out = packet;
+    out.instr_mask = core_backend_pkg::ctrl_apply_mask(ctrl_data, packet.instr_mask);
+    return out;
+  endfunction
+
+  function automatic completion_packet_t get_completion_packet(
+    input bru_exec_packet_t packet
+  );
+    return '{
+      dst_reg: packet.dst_reg,
+      dst_data: packet.src_data.pc + 64'd4,
+      rob_idx: packet.rob_idx,
+      instr_mask: packet.instr_mask
+    };
+  endfunction
+
+  function automatic br_packet_t get_br_packet(input bru_exec_packet_t packet);
+    common::addr_t target;
+
+    target = get_actual_target(packet);
+    return '{
+      pred_correct: target == packet.src_data.pc + 64'd4,
+      take_branch: get_take_branch(packet),
+      origin: packet.src_data.pc,
+      target: target,
+      spec_mask: packet.spec_mask,
+      instr_mask: packet.instr_mask
+    };
+  endfunction
+
+  function automatic logic get_take_branch(input bru_exec_packet_t packet);
+    if (packet.instr.jmp) begin
+      return 1'b1;
+    end
+    unique case (packet.instr.br_type)
+      core_common_pkg::BR_BEQ:  return packet.src_data.data1 == packet.src_data.data2;
+      core_common_pkg::BR_BNE:  return packet.src_data.data1 != packet.src_data.data2;
+      core_common_pkg::BR_BLT:  return $signed(packet.src_data.data1) < $signed(packet.src_data.data2);
+      core_common_pkg::BR_BGE:  return $signed(packet.src_data.data1) >= $signed(packet.src_data.data2);
+      core_common_pkg::BR_BLTU: return packet.src_data.data1 < packet.src_data.data2;
+      core_common_pkg::BR_BGEU: return packet.src_data.data1 >= packet.src_data.data2;
+      default: return 1'b0;
+    endcase
+  endfunction
+
+  function automatic common::addr_t get_actual_target(input bru_exec_packet_t packet);
+    common::addr_t base;
+    common::addr_t target;
+
+    if (!get_take_branch(packet)) begin
+      return packet.src_data.pc + 64'd4;
+    end
+    base = packet.instr.use_pc ? packet.src_data.pc : packet.src_data.data1;
+    target = base + packet.src_data.imm;
+    return packet.instr.jmp && !packet.instr.use_pc ? {target[63:1], 1'b0} : target;
+  endfunction
 
 endmodule
 

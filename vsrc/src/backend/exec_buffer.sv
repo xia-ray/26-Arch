@@ -2,99 +2,95 @@
 `define BACKEND_EXEC_BUFFER_SV
 
 `include "include/core/core_backend_pkg.sv"
-`include "include/core/core_log_pkg.sv"
-`include "src/sig_com.sv"
-`include "src/uni_com.sv"
 
 module exec_buffer
-  import core_backend_pkg::alu_exec_packet_t;
 #(
-    parameter type exec_packet_t = alu_exec_packet_t
+    parameter type ExecPacketT = core_backend_pkg::alu_exec_packet_t
 ) (
-    input logic clk_i,
-    input logic rst_i,
-
-    uni_com.dst pipeline_ctrl_i,
-    uni_com.src pipeline_ctrl_o,
-    sig_com.src available_o,
-    uni_com.dst packet_in_i,
-    uni_com.src packet_out_o
+    input logic clk, rst,
+    input logic valid_i,
+    output logic consume_o,
+    input ExecPacketT exec_packet_i,
+    input logic ctrl_i,
+    input core_backend_pkg::ctrl_data_t ctrl_data_i,
+    output logic valid_o,
+    input logic consume_i,
+    output ExecPacketT exec_packet_o,
+    output logic ctrl_o,
+    output core_backend_pkg::ctrl_data_t ctrl_data_o,
+    output logic avail_o
 );
 
-  logic filled;
-  exec_packet_t packet_in;
-  exec_packet_t packet_out;
-  exec_packet_t packet_out_reg;
-  core_backend_pkg::ctrl_t pipeline_ctrl;
-  logic packet_out_flushed;
-  logic packet_in_flushed;
+  ExecPacketT packet_d, packet_q;
+  logic valid_d, valid_q;
 
-  assign packet_in = exec_packet_t'(packet_in_i.data);
-  assign pipeline_ctrl = core_backend_pkg::ctrl_t'(pipeline_ctrl_i.data);
-  assign packet_in_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, packet_in.instr_mask);
-  assign packet_out = filled ? packet_out_reg : packet_in;
-  assign packet_out_flushed = pipeline_ctrl_i.valid &&
-      core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, packet_out.instr_mask);
-  assign pipeline_ctrl_o.valid = pipeline_ctrl_i.valid;
-  assign pipeline_ctrl_o.data = pipeline_ctrl;
-  assign pipeline_ctrl_i.consume = pipeline_ctrl_o.consume;
-  assign available_o.data = !filled | packet_out_o.consume;
-  assign packet_in_i.consume = packet_in_i.valid && available_o.data;
-  assign packet_out_o.valid = filled || (packet_in_i.valid && !packet_in_flushed);
-  assign packet_out_o.data = packet_out;
+  assign valid_o = valid_q || valid_i;
+  assign consume_o = get_input_ready(valid_q, consume_i);
+  assign exec_packet_o = get_output_packet(packet_q, exec_packet_i, valid_q);
+  assign ctrl_o = ctrl_i;
+  assign ctrl_data_o = ctrl_data_i;
+  assign avail_o = consume_o;
 
-  always_ff @(posedge clk_i) begin : latch_logic
-    if (rst_i) begin
-      filled <= 1'b0;
-    end else begin
-      if (pipeline_ctrl_i.valid && filled) begin
-        if (core_backend_pkg::ctrl_flush_packet(pipeline_ctrl, packet_out_reg.instr_mask)) begin
-          filled <= 1'b0;
-        end else begin
-          packet_out_reg.instr_mask <= core_backend_pkg::ctrl_apply_mask(
-              pipeline_ctrl, packet_out_reg.instr_mask
-          );
-        end
-      end
+  always_comb begin
+    logic accept_input;
 
-      if (filled) begin
-        if (packet_out_o.consume) begin
-          if (packet_in_i.valid && !packet_in_flushed) packet_out_reg <= packet_in;
-          else filled <= 1'b0;
-        end
+    // default
+    valid_d = valid_q;
+    packet_d = packet_q;
+    accept_input = valid_i && consume_o;
+
+    // normal dataflow
+    if (consume_i) begin
+      valid_d = 1'b0;
+    end
+
+    if (accept_input && (valid_q || !consume_i)) begin
+      valid_d = 1'b1;
+      packet_d = exec_packet_i;
+    end
+
+    // control overwrite
+    if (ctrl_i && valid_d) begin
+      if (core_backend_pkg::ctrl_flush_packet(ctrl_data_i, packet_d.instr_mask)) begin
+        valid_d = 1'b0;
       end else begin
-        if (packet_in_i.valid && !packet_in_flushed && !packet_out_o.consume) begin
-          packet_out_reg <= packet_in;
-          filled <= 1'b1;
-        end
+        packet_d.instr_mask = core_backend_pkg::ctrl_apply_mask(ctrl_data_i, packet_d.instr_mask);
       end
     end
   end
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("exec_buffer", $sformatf(
-                           "rst=%0b filled=%0b available=%0b in_valid=%0b in_consume=%0b out_valid=%0b out_consume=%0b in_rob=%0d out_rob=%0d in_mask=%0h out_mask=%0h ctrl_valid=%0b ctrl_consume=%0b ctrl_type=%0d ctrl_mask=%0h in_flushed=%0b out_flushed=%0b\n",
-                           rst_i,
-                           filled,
-                           available_o.data,
-                           packet_in_i.valid,
-                           packet_in_i.consume,
-                           packet_out_o.valid,
-                           packet_out_o.consume,
-                           packet_in.reorder_buffer_idx,
-                           packet_out.reorder_buffer_idx,
-                           packet_in.instr_mask,
-                           packet_out.instr_mask,
-                           pipeline_ctrl_i.valid,
-                           pipeline_ctrl_i.consume,
-                           pipeline_ctrl.ctrl_type,
-                           pipeline_ctrl.spec_mask,
-                           packet_in_flushed,
-                           packet_out_flushed
-                           ));
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      valid_q <= 1'b0;
+      packet_q <= '0;
+    end else begin
+      valid_q <= valid_d;
+      packet_q <= packet_d;
+    end
   end
+
+  function automatic logic get_input_ready(
+    input logic buffered_valid,
+    input logic output_consumed
+  );
+    return !buffered_valid || output_consumed;
+  endfunction
+
+  function automatic ExecPacketT get_selected_packet(
+    input ExecPacketT buffered_packet,
+    input ExecPacketT input_packet,
+    input logic buffered_valid
+  );
+    return buffered_valid ? buffered_packet : input_packet;
+  endfunction
+
+  function automatic ExecPacketT get_output_packet(
+    input ExecPacketT buffered_packet,
+    input ExecPacketT input_packet,
+    input logic buffered_valid
+  );
+    return get_selected_packet(buffered_packet, input_packet, buffered_valid);
+  endfunction
 
 endmodule
 

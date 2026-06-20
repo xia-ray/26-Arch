@@ -9,7 +9,9 @@ import common::*;
 package core_common_pkg;
 
   /* Types */
-  typedef logic [31:0] instr_word_t;
+  typedef logic[31:0] instr_word_t;
+  typedef logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] issue_idx_t;
+  typedef logic[core_conf_pkg::ISSUE_WIDTH : 0] issue_size_t;
 
   /* ALU Instruction */
   typedef enum logic [3:0] {
@@ -59,14 +61,9 @@ package core_common_pkg;
     BR_BLTU,
     BR_BGEU
   } br_type_e;
-  /* Branch Prediction */
-  typedef struct packed {
-    common::addr_t target;
-  } br_pred_info_t;
   typedef struct packed {
     logic jmp, use_pc;
     br_type_e br_type;
-    br_pred_info_t pred_info;
   } br_instr_t;
 
   /* Load Store Instruction */
@@ -129,6 +126,11 @@ package core_common_pkg;
     logic take_branch;
     common::addr_t origin, target;
   } br_packet_t;
+
+  /* Control */
+  typedef struct packed {
+    common::addr_t pc;
+  } flush_info_t;
 
 endpackage
 

@@ -7,7 +7,7 @@
 `include "include/core/core_log_pkg.sv"
 `include "src/bi_com.sv"
 `include "src/icache.sv"
-`include "src/dcache.sv"
+`include "src/backend/dcache.sv"
 
 module mem_adapter
   import common::ibus_req_t;
