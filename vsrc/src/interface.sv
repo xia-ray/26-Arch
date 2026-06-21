@@ -57,6 +57,42 @@ interface ibus;
   );
 endinterface // ibus
 
+/**
+ * Request/response channel for backend memory reads and writes.
+ */
+interface dbus;
+  logic valid;
+  logic ack;
+  common::addr_t addr;
+  common::msize_t size;
+  common::strobe_t strobe;
+  common::word_t data_w;
+  logic done;
+  common::word_t data_r;
+
+  modport req(
+    output valid,
+    output ack,
+    output addr,
+    output size,
+    output strobe,
+    output data_w,
+    input done,
+    input data_r
+  );
+
+  modport resp(
+    input valid,
+    input ack,
+    input addr,
+    input size,
+    input strobe,
+    input data_w,
+    output done,
+    output data_r
+  );
+endinterface // dbus
+
 interface br_pred_update;
   logic valid;
   core_common_pkg::br_packet_t br_packet;

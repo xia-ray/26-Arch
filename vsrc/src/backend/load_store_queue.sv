@@ -5,6 +5,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -22,9 +23,9 @@ module load_store_queue
     // from addr_gen
     lsq_addr_update.receive addr_update_i,
     // from lsu
-    lsq_data_update.receive data_update_i[LSU_CNT - 1 : 0],
+    lsq_data_update.receive data_update_i,
     // to lsu
-    lsq_fwd.resp fwd_i[LSU_CNT - 1 : 0],
+    lsq_fwd.resp fwd_i,
     // commit
     lsq_cmt.resp cmt_resp_io,
     // recover
@@ -56,15 +57,17 @@ module load_store_queue
     cmt_resp_io.valid_cnt = '0;
     cmt_resp_io.entries = '{default: '0};
     for (int i = 0; i < LSU_CNT; i++) begin
-      fwd_i[i].valid = 1'b0;
-      fwd_i[i].data = '0;
+      fwd_i.valid[i] = 1'b0;
+      fwd_i.data[i] = '0;
     end
 
     // normal dataflow
     for (int i = 0; i < LSQ_SIZE; i++) begin
       issue_status_o[i] = '{
-        addr_ready: entries_q[i].addr_valid,
-        possible_hazard: get_possible_hazard(entries_q, i)
+        addr_ready: entries_q[i].valid && entries_q[i].addr_valid,
+        possible_hazard: get_possible_hazard(entries_q, head_ptr_q, tail_ptr_q, i),
+        addr: entries_q[i].addr,
+        store_data: entries_q[i].data
       };
     end
 
@@ -77,8 +80,22 @@ module load_store_queue
     end
 
     for (int i = 0; i < LSU_CNT; i++) begin
-      fwd_i[i].valid = get_forward_valid(entries_q, fwd_i[i].idx, fwd_i[i].addr, fwd_i[i].size);
-      fwd_i[i].data = get_forward_data(entries_q, fwd_i[i].idx, fwd_i[i].addr, fwd_i[i].size);
+      fwd_i.valid[i] = get_forward_valid(
+        entries_q,
+        head_ptr_q,
+        tail_ptr_q,
+        fwd_i.idx[i],
+        fwd_i.addr[i],
+        fwd_i.size[i]
+      );
+      fwd_i.data[i] = get_forward_data(
+        entries_q,
+        head_ptr_q,
+        tail_ptr_q,
+        fwd_i.idx[i],
+        fwd_i.addr[i],
+        fwd_i.size[i]
+      );
     end
 
     if (addr_update_i.valid) begin
@@ -86,12 +103,20 @@ module load_store_queue
       entries_d[addr_update_i.entry_idx].addr_valid = 1'b1;
       entries_d[addr_update_i.entry_idx].strobe =
           get_strobe(entries_q[addr_update_i.entry_idx].size, addr_update_i.addr);
+      if (addr_update_i.data_valid) begin
+        entries_d[addr_update_i.entry_idx].data = align_store_data(
+          addr_update_i.data,
+          entries_q[addr_update_i.entry_idx].size,
+          addr_update_i.addr
+        );
+        entries_d[addr_update_i.entry_idx].data_valid = 1'b1;
+      end
     end
 
     for (int i = 0; i < LSU_CNT; i++) begin
-      if (data_update_i[i].valid) begin
-        entries_d[data_update_i[i].entry_idx].data = data_update_i[i].data;
-        entries_d[data_update_i[i].entry_idx].data_valid = 1'b1;
+      if (data_update_i.valid[i]) begin
+        entries_d[data_update_i.entry_idx[i]].data = data_update_i.data[i];
+        entries_d[data_update_i.entry_idx[i]].data_valid = 1'b1;
       end
     end
 
@@ -114,6 +139,11 @@ module load_store_queue
     // control overwrite
     if (recover_i.valid) begin
       tail_ptr_d = recover_i.lsq_tail;
+      for (int i = 0; i < LSQ_SIZE; i++) begin
+        if (!is_live_idx(core_backend_pkg::lsq_idx_t'(i), head_ptr_q, recover_i.lsq_tail)) begin
+          entries_d[i] = '0;
+        end
+      end
     end
   end
 
@@ -138,6 +168,7 @@ module load_store_queue
 
   function automatic lsq_entry_t make_entry(input core_common_pkg::instr_packet_t instr_packet);
     return '{
+      valid: 1'b1,
       ls_type: instr_packet.generic_instr.instr.ls_instr.ls_type,
       size: instr_packet.generic_instr.instr.ls_instr.size,
       strobe: '0,
@@ -152,7 +183,7 @@ module load_store_queue
   function automatic core_common_pkg::issue_size_t get_head_cnt(
     input core_backend_pkg::lsq_size_t count
   );
-    return count < core_conf_pkg::ISSUE_WIDTH ?
+    return count < core_backend_pkg::lsq_size_t'(core_conf_pkg::ISSUE_WIDTH) ?
         core_common_pkg::issue_size_t'(count) :
         core_common_pkg::issue_size_t'(core_conf_pkg::ISSUE_WIDTH);
   endfunction
@@ -175,54 +206,181 @@ module load_store_queue
 
   function automatic logic get_possible_hazard(
     input lsq_entry_t entries[LSQ_SIZE],
+    input core_backend_pkg::lsq_ptr_t head_ptr,
+    input core_backend_pkg::lsq_ptr_t tail_ptr,
     input int idx
   );
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      if (entries[i].ls_type == core_common_pkg::LS_STORE && !entries[i].addr_valid &&
-          core_backend_pkg::lsq_idx_t'(i) < core_backend_pkg::lsq_idx_t'(idx)) begin
-        return 1'b1;
+    common::strobe_t load_strobe;
+    common::strobe_t covered_strobe;
+
+    if (!entries[core_backend_pkg::lsq_idx_t'(idx)].valid ||
+        entries[core_backend_pkg::lsq_idx_t'(idx)].ls_type != core_common_pkg::LS_LOAD ||
+        !entries[core_backend_pkg::lsq_idx_t'(idx)].addr_valid) begin
+      return 1'b0;
+    end
+
+    load_strobe = get_strobe(
+      entries[core_backend_pkg::lsq_idx_t'(idx)].size,
+      entries[core_backend_pkg::lsq_idx_t'(idx)].addr
+    );
+    covered_strobe = '0;
+
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      core_backend_pkg::lsq_idx_t entry_idx;
+
+      if (core_backend_pkg::lsq_size_t'(off) >= get_count(head_ptr, tail_ptr)) begin
+        return 1'b0;
+      end
+      entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr + core_backend_pkg::lsq_ptr_t'(off));
+      if (entry_idx == core_backend_pkg::lsq_idx_t'(idx)) begin
+        return covered_strobe != '0 && (covered_strobe & load_strobe) != load_strobe;
+      end
+      if (entries[entry_idx].valid &&
+          entries[entry_idx].ls_type == core_common_pkg::LS_STORE) begin
+        if (!entries[entry_idx].addr_valid) begin
+          return 1'b1;
+        end
+        if (get_addr_overlap(entries[entry_idx], entries[core_backend_pkg::lsq_idx_t'(idx)])) begin
+          if (!entries[entry_idx].data_valid) begin
+            return 1'b1;
+          end
+          covered_strobe |= entries[entry_idx].strobe;
+        end
       end
     end
-    return 1'b0;
+    return covered_strobe != '0 && (covered_strobe & load_strobe) != load_strobe;
   endfunction
 
   function automatic logic get_forward_valid(
     input lsq_entry_t entries[LSQ_SIZE],
+    input core_backend_pkg::lsq_ptr_t head_ptr,
+    input core_backend_pkg::lsq_ptr_t tail_ptr,
     input core_backend_pkg::lsq_idx_t idx,
     input common::addr_t addr,
     input common::msize_t size
   );
+    common::strobe_t load_strobe;
+    common::strobe_t covered_strobe;
+
+    load_strobe = get_strobe(size, addr);
+    covered_strobe = '0;
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      core_backend_pkg::lsq_idx_t entry_idx;
+
+      if (core_backend_pkg::lsq_size_t'(off) >= get_count(head_ptr, tail_ptr)) begin
+        return (covered_strobe & load_strobe) == load_strobe;
+      end
+      entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr + core_backend_pkg::lsq_ptr_t'(off));
+      if (entry_idx == idx) begin
+        return (covered_strobe & load_strobe) == load_strobe;
+      end
+      if (get_forward_match(entries[entry_idx], addr)) begin
+        covered_strobe |= entries[entry_idx].strobe;
+      end
+    end
+    return (covered_strobe & load_strobe) == load_strobe;
+  endfunction
+
+  function automatic common::word_t get_forward_data(
+    input lsq_entry_t entries[LSQ_SIZE],
+    input core_backend_pkg::lsq_ptr_t head_ptr,
+    input core_backend_pkg::lsq_ptr_t tail_ptr,
+    input core_backend_pkg::lsq_idx_t idx,
+    input common::addr_t addr,
+    input common::msize_t size
+  );
+    common::word_t data;
+
     `UNUSED_OK(size);
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      if (core_backend_pkg::lsq_idx_t'(i) < idx &&
-          entries[i].ls_type == core_common_pkg::LS_STORE &&
-          entries[i].addr_valid &&
-          entries[i].data_valid &&
-          entries[i].addr == addr) begin
+    data = '0;
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      core_backend_pkg::lsq_idx_t entry_idx;
+
+      if (core_backend_pkg::lsq_size_t'(off) >= get_count(head_ptr, tail_ptr)) begin
+        return data;
+      end
+      entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr + core_backend_pkg::lsq_ptr_t'(off));
+      if (entry_idx == idx) begin
+        return data;
+      end
+      if (get_forward_match(entries[entry_idx], addr)) begin
+        for (int byte_idx = 0; byte_idx < 8; byte_idx++) begin
+          if (entries[entry_idx].strobe[byte_idx]) begin
+            data[byte_idx*8+:8] = entries[entry_idx].data[byte_idx*8+:8];
+          end
+        end
+      end
+    end
+    return data;
+  endfunction
+
+  function automatic logic get_forward_match(
+    input lsq_entry_t entry,
+    input common::addr_t addr
+  );
+    return entry.valid &&
+        entry.ls_type == core_common_pkg::LS_STORE &&
+        entry.addr_valid &&
+        entry.data_valid &&
+        entry.addr[common::XLEN - 1 : 3] == addr[common::XLEN - 1 : 3];
+  endfunction
+
+  function automatic logic get_addr_overlap(
+    input lsq_entry_t store_entry,
+    input lsq_entry_t load_entry
+  );
+    return load_entry.valid &&
+        load_entry.addr_valid &&
+        store_entry.addr[common::XLEN - 1 : 3] == load_entry.addr[common::XLEN - 1 : 3] &&
+        |(store_entry.strobe & get_strobe(load_entry.size, load_entry.addr));
+  endfunction
+
+  function automatic logic is_live_idx(
+    input core_backend_pkg::lsq_idx_t idx,
+    input core_backend_pkg::lsq_ptr_t head_ptr,
+    input core_backend_pkg::lsq_ptr_t tail_ptr
+  );
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      if (core_backend_pkg::lsq_size_t'(off) >= get_count(head_ptr, tail_ptr)) begin
+        return 1'b0;
+      end
+      if (idx == core_backend_pkg::lsq_idx_t'(head_ptr + core_backend_pkg::lsq_ptr_t'(off))) begin
         return 1'b1;
       end
     end
     return 1'b0;
   endfunction
 
-  function automatic common::word_t get_forward_data(
-    input lsq_entry_t entries[LSQ_SIZE],
-    input core_backend_pkg::lsq_idx_t idx,
-    input common::addr_t addr,
-    input common::msize_t size
+  function automatic common::word_t align_store_data(
+    input common::word_t data,
+    input common::msize_t size,
+    input common::addr_t addr
   );
     `UNUSED_OK(size);
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      if (core_backend_pkg::lsq_idx_t'(i) < idx &&
-          entries[i].ls_type == core_common_pkg::LS_STORE &&
-          entries[i].addr_valid &&
-          entries[i].data_valid &&
-          entries[i].addr == addr) begin
-        return entries[i].data;
-      end
-    end
-    return '0;
+    return data << (int'(addr[2:0]) * 8);
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "load_store_queue",
+        $sformatf(
+          "count=%0d head=%0d tail=%0d dispatch_valid0=%0b addr_update=%0b addr_idx=%0d data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          get_count(head_ptr_q, tail_ptr_q),
+          head_ptr_q,
+          tail_ptr_q,
+          dispatch_i.valid[0],
+          addr_update_i.valid,
+          addr_update_i.entry_idx,
+          data_update_i.valid[0],
+          fwd_i.valid[0],
+          cmt_resp_io.valid_cnt,
+          cmt_resp_io.cmt_cnt,
+          recover_i.valid
+        )
+      );
+    end
+  end
 
 endmodule
 

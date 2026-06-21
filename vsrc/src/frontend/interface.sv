@@ -19,18 +19,24 @@
  */
 interface br_pred;
   common::addr_t curr_pc;
+  logic tail_pc_br;
+  common::addr_t tail_pc_br_target;
   common::addr_t next_pc;
   logic[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0] tail_idx;
 
   modport req(
     output curr_pc,
     input next_pc,
+    input tail_pc_br,
+    input tail_pc_br_target,
     input tail_idx
   );
 
   modport resp(
     input curr_pc,
     output next_pc,
+    output tail_pc_br,
+    output tail_pc_br_target,
     output tail_idx
   );
 endinterface // br_pred
@@ -53,6 +59,7 @@ interface pc_if_reg;
   logic                                     valid;
   common::addr_t                            pc_base;
   logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] mask;
+  core_common_pkg::pred_info_t              pred_info[core_conf_pkg::ISSUE_WIDTH];
   logic                                     consume;
   logic                                     flush;
   core_common_pkg::flush_info_t             flush_info;
@@ -61,6 +68,7 @@ interface pc_if_reg;
     output  valid,
     output  pc_base,
     output  mask,
+    output  pred_info,
     input   consume,
     input   flush,
     input   flush_info
@@ -70,6 +78,7 @@ interface pc_if_reg;
     input   valid,
     input   pc_base,
     input   mask,
+    input   pred_info,
     output  consume,
     output  flush,
     output  flush_info

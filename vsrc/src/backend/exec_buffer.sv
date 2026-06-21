@@ -2,6 +2,7 @@
 `define BACKEND_EXEC_BUFFER_SV
 
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 module exec_buffer
 #(
@@ -91,6 +92,25 @@ module exec_buffer
   );
     return get_selected_packet(buffered_packet, input_packet, buffered_valid);
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "exec_buffer",
+        $sformatf(
+          "valid_i=%0b consume_o=%0b valid_q=%0b valid_d=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
+          valid_i,
+          consume_o,
+          valid_q,
+          valid_d,
+          valid_o,
+          consume_i,
+          avail_o,
+          ctrl_i
+        )
+      );
+    end
+  end
 
 endmodule
 

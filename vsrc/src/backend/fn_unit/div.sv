@@ -4,12 +4,16 @@
 `include "include/common.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
 module div
   import core_backend_pkg::div_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
+  #(
+    parameter int unsigned DivIdx = 0
+  )
 (
     input logic clk, rst,
     rr_div_reg.dst exec_packet_i,
@@ -19,10 +23,10 @@ module div
   completion_packet_t completion_packet_d, completion_packet_q;
   logic valid_d, valid_q;
 
-  assign completion_packet_o.valid = valid_q;
-  assign completion_packet_o.completion_packet = completion_packet_q;
-  assign exec_packet_i.ctrl = completion_packet_o.ctrl;
-  assign exec_packet_i.ctrl_data = completion_packet_o.ctrl_data;
+  assign completion_packet_o.valid[DivIdx] = valid_q;
+  assign completion_packet_o.completion_packet[DivIdx] = completion_packet_q;
+  assign exec_packet_i.ctrl[DivIdx] = completion_packet_o.ctrl[DivIdx];
+  assign exec_packet_i.ctrl_data[DivIdx] = completion_packet_o.ctrl_data[DivIdx];
 
   always_comb begin
     logic ready;
@@ -32,28 +36,29 @@ module div
     completion_packet_d = completion_packet_q;
     valid_d = valid_q;
 
-    ready = !valid_q || completion_packet_o.consume;
-    next_packet = get_completion_packet(exec_packet_i.exec_packet);
+    ready = !valid_q || completion_packet_o.consume[DivIdx];
+    next_packet = get_completion_packet(exec_packet_i.exec_packet[DivIdx]);
 
-    exec_packet_i.consume = exec_packet_i.valid && ready;
+    exec_packet_i.consume[DivIdx] = exec_packet_i.valid[DivIdx] && ready;
 
     // normal dataflow
-    if (completion_packet_o.consume) begin
+    if (completion_packet_o.consume[DivIdx]) begin
       valid_d = 1'b0;
     end
 
-    if (exec_packet_i.valid && exec_packet_i.consume) begin
+    if (exec_packet_i.valid[DivIdx] && exec_packet_i.consume[DivIdx]) begin
       completion_packet_d = next_packet;
       valid_d = 1'b1;
     end
 
     // control overwrite
-    if (completion_packet_o.ctrl && valid_d) begin
-      if (is_flushed(completion_packet_o.ctrl, completion_packet_o.ctrl_data,
+    if (completion_packet_o.ctrl[DivIdx] && valid_d) begin
+      if (is_flushed(completion_packet_o.ctrl[DivIdx], completion_packet_o.ctrl_data[DivIdx],
                      completion_packet_d.instr_mask)) begin
         valid_d = 1'b0;
       end else begin
-        completion_packet_d = packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data);
+        completion_packet_d =
+            packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[DivIdx]);
       end
     end
   end
@@ -127,6 +132,27 @@ module div
     end
     return sgn ? common::word_t'($signed(value[31:0])) : {32'b0, value[31:0]};
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "div",
+        $sformatf(
+          "idx=%0d in_valid=%0b in_consume=%0b valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
+          DivIdx,
+          exec_packet_i.valid[DivIdx],
+          exec_packet_i.consume[DivIdx],
+          valid_q,
+          valid_d,
+          completion_packet_o.consume[DivIdx],
+          completion_packet_d.rob_idx,
+          completion_packet_d.dst_reg.rd,
+          completion_packet_d.dst_data,
+          completion_packet_o.ctrl[DivIdx]
+        )
+      );
+    end
+  end
 
 endmodule
 

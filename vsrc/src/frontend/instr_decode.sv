@@ -193,7 +193,7 @@ module instr_decode
 
       OPCODE_JAL: begin
         decode_packet.generic_instr = make_generic_br_instr(
-            1'b1, 1'b1, core_common_pkg::BR_BEQ
+            1'b1, 1'b1, core_common_pkg::BR_BEQ, fetch_packet.pred_info
         );
         decode_packet.reg_path.src = '{rs1: '0, rs2: '0, use_rs2: 1'b0,
                                        imm: get_imm_j(instr_word)};
@@ -203,7 +203,7 @@ module instr_decode
       OPCODE_JALR: begin
         if (funct3 == 3'b000) begin
           decode_packet.generic_instr = make_generic_br_instr(
-              1'b1, 1'b0, core_common_pkg::BR_BEQ
+              1'b1, 1'b0, core_common_pkg::BR_BEQ, fetch_packet.pred_info
           );
           decode_packet.reg_path.src = '{rs1: rs1, rs2: '0, use_rs2: 1'b0,
                                          imm: get_imm_i(instr_word)};
@@ -213,7 +213,7 @@ module instr_decode
 
       OPCODE_BRANCH: begin
         decode_packet.generic_instr = make_generic_br_instr(
-            1'b0, 1'b1, get_br_type(funct3)
+            1'b0, 1'b1, get_br_type(funct3), fetch_packet.pred_info
         );
         decode_packet.reg_path.src = '{rs1: rs1, rs2: rs2, use_rs2: 1'b1,
                                        imm: get_imm_b(instr_word)};
@@ -449,11 +449,12 @@ module instr_decode
   function automatic core_common_pkg::generic_instr_t make_generic_br_instr(
     input logic jmp,
     input logic use_pc,
-    input core_common_pkg::br_type_e br_type
+    input core_common_pkg::br_type_e br_type,
+    input core_common_pkg::pred_info_t pred_info
   );
     core_common_pkg::instr_val_t instr;
     instr = '0;
-    instr.br_instr = '{jmp: jmp, use_pc: use_pc, br_type: br_type};
+    instr.br_instr = '{jmp: jmp, use_pc: use_pc, br_type: br_type, pred_info: pred_info};
     return '{instr_type: core_common_pkg::INSTR_BR, instr: instr};
   endfunction
 
@@ -530,6 +531,23 @@ module instr_decode
     return word_t'($signed({instr_word[31], instr_word[19:12], instr_word[20],
                             instr_word[30:21], 1'b0}));
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "instr_decode",
+        $sformatf(
+          "if_valid=%b id_valid=%b consume_cnt=%0d flush=%0b first_pc=%016h first_instr=%08h\n",
+          if_id_reg_dst_i.valid,
+          valid_d,
+          id_fusion_reg_src_o.consume_cnt,
+          id_fusion_reg_src_o.flush,
+          if_id_reg_dst_i.fetch_packet[0].pc,
+          if_id_reg_dst_i.fetch_packet[0].instr_word
+        )
+      );
+    end
+  end
 
 endmodule
 

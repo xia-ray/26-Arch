@@ -3,6 +3,7 @@
 
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -17,11 +18,11 @@ module completion_buffer
   import core_backend_pkg::completion_packet_t;
 (
     input logic clk, rst,
-    fu_completion_reg.dst alu_completion_i[ALU_CNT - 1 : 0],
-    fu_completion_reg.dst mul_completion_i[MUL_CNT - 1 : 0],
-    fu_completion_reg.dst div_completion_i[DIV_CNT - 1 : 0],
-    fu_completion_reg.dst bru_completion_i[BRU_CNT - 1 : 0],
-    fu_completion_reg.dst lsu_completion_i[LSU_CNT - 1 : 0],
+    fu_completion_reg.dst alu_completion_i,
+    fu_completion_reg.dst mul_completion_i,
+    fu_completion_reg.dst div_completion_i,
+    fu_completion_reg.dst bru_completion_i,
+    fu_completion_reg.dst lsu_completion_i,
     completion_wb_reg.src head_o
 );
 
@@ -50,29 +51,29 @@ module completion_buffer
     compact_count = '0;
 
     for (int i = 0; i < ALU_CNT; i++) begin
-      alu_completion_i[i].consume = 1'b0;
-      alu_completion_i[i].ctrl = head_o.ctrl;
-      alu_completion_i[i].ctrl_data = head_o.ctrl_data;
+      alu_completion_i.consume[i] = 1'b0;
+      alu_completion_i.ctrl[i] = head_o.ctrl;
+      alu_completion_i.ctrl_data[i] = head_o.ctrl_data;
     end
     for (int i = 0; i < MUL_CNT; i++) begin
-      mul_completion_i[i].consume = 1'b0;
-      mul_completion_i[i].ctrl = head_o.ctrl;
-      mul_completion_i[i].ctrl_data = head_o.ctrl_data;
+      mul_completion_i.consume[i] = 1'b0;
+      mul_completion_i.ctrl[i] = head_o.ctrl;
+      mul_completion_i.ctrl_data[i] = head_o.ctrl_data;
     end
     for (int i = 0; i < DIV_CNT; i++) begin
-      div_completion_i[i].consume = 1'b0;
-      div_completion_i[i].ctrl = head_o.ctrl;
-      div_completion_i[i].ctrl_data = head_o.ctrl_data;
+      div_completion_i.consume[i] = 1'b0;
+      div_completion_i.ctrl[i] = head_o.ctrl;
+      div_completion_i.ctrl_data[i] = head_o.ctrl_data;
     end
     for (int i = 0; i < BRU_CNT; i++) begin
-      bru_completion_i[i].consume = 1'b0;
-      bru_completion_i[i].ctrl = head_o.ctrl;
-      bru_completion_i[i].ctrl_data = head_o.ctrl_data;
+      bru_completion_i.consume[i] = 1'b0;
+      bru_completion_i.ctrl[i] = head_o.ctrl;
+      bru_completion_i.ctrl_data[i] = head_o.ctrl_data;
     end
     for (int i = 0; i < LSU_CNT; i++) begin
-      lsu_completion_i[i].consume = 1'b0;
-      lsu_completion_i[i].ctrl = head_o.ctrl;
-      lsu_completion_i[i].ctrl_data = head_o.ctrl_data;
+      lsu_completion_i.consume[i] = 1'b0;
+      lsu_completion_i.ctrl[i] = head_o.ctrl;
+      lsu_completion_i.ctrl_data[i] = head_o.ctrl_data;
     end
 
     // normal dataflow
@@ -82,37 +83,37 @@ module completion_buffer
     end
 
     for (int i = 0; i < ALU_CNT; i++) begin
-      if (alu_completion_i[i].valid && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        alu_completion_i[i].consume = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = alu_completion_i[i].completion_packet;
+      if (alu_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
+        alu_completion_i.consume[i] = 1'b1;
+        entries_d[get_idx(tail_ptr_d)] = alu_completion_i.completion_packet[i];
         tail_ptr_d++;
       end
     end
     for (int i = 0; i < MUL_CNT; i++) begin
-      if (mul_completion_i[i].valid && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        mul_completion_i[i].consume = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = mul_completion_i[i].completion_packet;
+      if (mul_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
+        mul_completion_i.consume[i] = 1'b1;
+        entries_d[get_idx(tail_ptr_d)] = mul_completion_i.completion_packet[i];
         tail_ptr_d++;
       end
     end
     for (int i = 0; i < DIV_CNT; i++) begin
-      if (div_completion_i[i].valid && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        div_completion_i[i].consume = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = div_completion_i[i].completion_packet;
+      if (div_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
+        div_completion_i.consume[i] = 1'b1;
+        entries_d[get_idx(tail_ptr_d)] = div_completion_i.completion_packet[i];
         tail_ptr_d++;
       end
     end
     for (int i = 0; i < BRU_CNT; i++) begin
-      if (bru_completion_i[i].valid && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        bru_completion_i[i].consume = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = bru_completion_i[i].completion_packet;
+      if (bru_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
+        bru_completion_i.consume[i] = 1'b1;
+        entries_d[get_idx(tail_ptr_d)] = bru_completion_i.completion_packet[i];
         tail_ptr_d++;
       end
     end
     for (int i = 0; i < LSU_CNT; i++) begin
-      if (lsu_completion_i[i].valid && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        lsu_completion_i[i].consume = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = lsu_completion_i[i].completion_packet;
+      if (lsu_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
+        lsu_completion_i.consume[i] = 1'b1;
+        entries_d[get_idx(tail_ptr_d)] = lsu_completion_i.completion_packet[i];
         tail_ptr_d++;
       end
     end
@@ -193,6 +194,28 @@ module completion_buffer
     out.instr_mask = core_backend_pkg::ctrl_apply_mask(ctrl_data, packet.instr_mask);
     return out;
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "completion_buffer",
+        $sformatf(
+          "count=%0d head=%0d tail=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
+          get_count(head_ptr_q, tail_ptr_q),
+          head_ptr_q,
+          tail_ptr_q,
+          head_o.valid,
+          head_o.consume,
+          alu_completion_i.valid[0],
+          mul_completion_i.valid[0],
+          div_completion_i.valid[0],
+          bru_completion_i.valid[0],
+          lsu_completion_i.valid[0],
+          head_o.ctrl
+        )
+      );
+    end
+  end
 
 endmodule
 

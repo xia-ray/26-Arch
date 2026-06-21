@@ -4,6 +4,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/interface.sv"
 `include "src/backend/interface.sv"
@@ -23,6 +24,9 @@ module dispatch
     spec_step.req step_io
 );
 
+  typedef logic[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0] issue_array_idx_t;
+  typedef logic[core_conf_pkg::ISSUE_LOG_WIDTH : 0] issue_count_port_t;
+
   issue_packet_t issue_packet_d[ISSUE_WIDTH];
   issue_packet_t issue_packet_q[ISSUE_WIDTH];
   core_common_pkg::issue_size_t valid_cnt_d, valid_cnt_q;
@@ -31,16 +35,21 @@ module dispatch
   assign issue_packet_o.issue_packet = issue_packet_q;
 
   always_comb begin
-    logic instr_valid;
+    logic branch_seen;
+    logic stop_dispatch;
+    logic dispatch_ready;
+    core_common_pkg::issue_size_t consume_cnt;
+    core_common_pkg::issue_size_t input_cnt;
+    core_common_pkg::issue_size_t queue_space;
+    core_common_pkg::issue_size_t dispatch_cnt;
+    core_common_pkg::issue_size_t ctrl_cnt;
+    core_backend_pkg::lsq_size_t lsq_cnt;
+    issue_packet_t ctrl_packet[ISSUE_WIDTH];
+    core_backend_pkg::lsq_size_t lsq_idx_offset;
+    issue_array_idx_t dispatch_idx;
+    issue_array_idx_t ctrl_idx;
     logic is_ls;
     logic is_br;
-    logic ready;
-    logic has_space;
-    instr_packet_t instr_packet;
-    issue_packet_t issue_packet;
-    core_common_pkg::issue_size_t consume_cnt;
-    core_common_pkg::issue_size_t ctrl_cnt;
-    issue_packet_t ctrl_packet[ISSUE_WIDTH];
 
     // default
     issue_packet_d = issue_packet_q;
@@ -48,16 +57,30 @@ module dispatch
     instr_packet_i.consume_cnt = '0;
     instr_packet_i.flush = 1'b0;
     instr_packet_i.flush_info = '0;
-    rat_dispatch_io.valid = 1'b0;
-    rat_dispatch_io.creg_path = '0;
+    rat_dispatch_io.valid_cnt = '0;
+    rat_dispatch_io.creg_path = '{default: '0};
     rob_dispatch_io.valid = '0;
     rob_dispatch_io.instr_packet = '{default: '0};
+    rob_dispatch_io.preg_dst = '{default: '0};
+    rob_dispatch_io.stale_preg_dst = '{default: '0};
     lsq_dispatch_io.valid = '0;
     lsq_dispatch_io.instr_packet = '{default: '0};
     step_io.valid = 1'b0;
-    issue_packet = '0;
+    branch_seen = 1'b0;
+    stop_dispatch = 1'b0;
+    dispatch_ready = 1'b0;
+    input_cnt = '0;
+    queue_space = '0;
+    dispatch_cnt = '0;
+    lsq_cnt = '0;
     ctrl_packet = '{default: '0};
     ctrl_cnt = '0;
+    lsq_idx_offset = '0;
+    dispatch_idx = '0;
+    ctrl_idx = '0;
+    is_ls = 1'b0;
+    is_br = 1'b0;
+    consume_cnt = '0;
 
     // normal dataflow
     consume_cnt = get_consume_cnt(valid_cnt_q, issue_packet_o.consume_cnt);
@@ -65,48 +88,69 @@ module dispatch
       issue_packet_d[i] = get_remaining_packet(issue_packet_q, consume_cnt, i);
     end
     valid_cnt_d = valid_cnt_q - consume_cnt;
+    input_cnt = get_valid_cnt(instr_packet_i.valid);
+    queue_space = core_common_pkg::issue_size_t'(ISSUE_WIDTH) - valid_cnt_d;
 
-    instr_valid = instr_packet_i.valid[0];
-    instr_packet = instr_packet_i.instr_packet[0];
-    is_ls = instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS;
-    is_br = instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_BR;
-    has_space = valid_cnt_d < core_common_pkg::issue_size_t'(ISSUE_WIDTH);
-    ready = instr_valid &&
-        has_space &&
-        !rat_dispatch_io.full &&
-        rob_dispatch_io.free_cnt != '0 &&
-        (!is_ls || lsq_dispatch_io.free_cnt != '0) &&
-        (!is_br || !step_io.full);
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      is_ls = instr_packet_i.instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_LS;
+      is_br = instr_packet_i.instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_BR;
 
-    instr_packet_i.consume_cnt = ready ? core_common_pkg::issue_size_t'(1) : '0;
+      if (core_common_pkg::issue_size_t'(i) < input_cnt && !stop_dispatch) begin
+        if (is_br && dispatch_cnt != '0) begin
+          stop_dispatch = 1'b1;
+        end else if (dispatch_cnt < queue_space &&
+            core_backend_pkg::rob_size_t'(dispatch_cnt) < rob_dispatch_io.free_cnt &&
+            (!is_ls || lsq_cnt < lsq_dispatch_io.free_cnt) &&
+            (!is_br || !step_io.full)) begin
+          dispatch_idx = dispatch_cnt[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0];
+          rat_dispatch_io.creg_path[dispatch_idx] = instr_packet_i.instr_packet[i].reg_path;
+          rob_dispatch_io.instr_packet[dispatch_idx] = instr_packet_i.instr_packet[i];
+          lsq_dispatch_io.instr_packet[dispatch_idx] = instr_packet_i.instr_packet[i];
+          dispatch_cnt++;
+          if (is_ls) begin
+            lsq_cnt++;
+          end
+          if (is_br) begin
+            branch_seen = 1'b1;
+            stop_dispatch = 1'b1;
+          end
+        end else begin
+          stop_dispatch = 1'b1;
+        end
+      end
+    end
 
-    rat_dispatch_io.valid = ready;
-    rat_dispatch_io.creg_path = instr_packet.reg_path;
+    rat_dispatch_io.valid_cnt = dispatch_cnt;
+    dispatch_ready = dispatch_cnt != '0 && !rat_dispatch_io.full;
+    instr_packet_i.consume_cnt = dispatch_ready ? issue_count_port_t'(dispatch_cnt) : '0;
+    step_io.valid = dispatch_ready && branch_seen;
 
-    rob_dispatch_io.valid[0] = ready;
-    rob_dispatch_io.instr_packet[0] = instr_packet;
+    if (dispatch_ready) begin
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        is_ls = 1'b0;
+        is_br = 1'b0;
 
-    lsq_dispatch_io.valid[0] = ready && is_ls;
-    lsq_dispatch_io.instr_packet[0] = instr_packet;
-
-    step_io.valid = ready && is_br;
-
-    issue_packet = '{
-      reg_path: rat_dispatch_io.preg_path,
-      rs1_ready: 1'b0,
-      rs2_ready: 1'b0,
-      ls_possible_hazard: is_ls,
-      instr: instr_packet.generic_instr,
-      pc: instr_packet.pc,
-      rob_idx: rob_dispatch_io.next_idx,
-      lsq_idx: lsq_dispatch_io.next_idx,
-      instr_mask: curr_spec_tag_o.mask,
-      spec_mask: is_br ? step_io.spec_mask : '0
-    };
-
-    if (ready) begin
-      issue_packet_d[valid_cnt_d] = issue_packet;
-      valid_cnt_d++;
+        if (core_common_pkg::issue_size_t'(i) < dispatch_cnt) begin
+          is_ls = rob_dispatch_io.instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_LS;
+          is_br = rob_dispatch_io.instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_BR;
+          rob_dispatch_io.valid[i] = 1'b1;
+          rob_dispatch_io.preg_dst[i] = rat_dispatch_io.preg_path[i].dst;
+          rob_dispatch_io.stale_preg_dst[i] = rat_dispatch_io.stale_reg[i];
+          lsq_dispatch_io.valid[i] = is_ls;
+          issue_packet_d[valid_cnt_d[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0]] = make_issue_packet(
+            rob_dispatch_io.instr_packet[i],
+            rat_dispatch_io.preg_path[i],
+            core_backend_pkg::rob_idx_t'(rob_dispatch_io.next_idx + core_backend_pkg::rob_ptr_t'(i)),
+            core_backend_pkg::lsq_idx_t'(lsq_dispatch_io.next_idx + lsq_idx_offset),
+            curr_spec_tag_o.mask,
+            is_br ? step_io.spec_mask : '0
+          );
+          valid_cnt_d++;
+          if (is_ls) begin
+            lsq_idx_offset++;
+          end
+        end
+      end
     end
 
     // control overwrite
@@ -120,8 +164,9 @@ module dispatch
                 issue_packet_o.ctrl_data,
                 issue_packet_d[i].instr_mask
               )) begin
-            ctrl_packet[ctrl_cnt] = issue_packet_d[i];
-            ctrl_packet[ctrl_cnt].instr_mask = core_backend_pkg::ctrl_apply_mask(
+            ctrl_idx = ctrl_cnt[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0];
+            ctrl_packet[ctrl_idx] = issue_packet_d[i];
+            ctrl_packet[ctrl_idx].instr_mask = core_backend_pkg::ctrl_apply_mask(
               issue_packet_o.ctrl_data,
               issue_packet_d[i].instr_mask
             );
@@ -146,12 +191,17 @@ module dispatch
 
   function automatic core_common_pkg::issue_size_t get_consume_cnt(
     input core_common_pkg::issue_size_t valid_cnt,
-    input logic[core_conf_pkg::ISSUE_LOG_WIDTH : 0] consume_cnt
+    input core_common_pkg::issue_size_t consume_cnt
   );
+    core_common_pkg::issue_size_t cnt;
+
+    cnt = valid_cnt;
     if (consume_cnt > valid_cnt) begin
-      return valid_cnt;
+      cnt = valid_cnt;
+    end else begin
+      cnt = consume_cnt;
     end
-    return core_common_pkg::issue_size_t'(consume_cnt);
+    return cnt;
   endfunction
 
   function automatic issue_packet_t get_remaining_packet(
@@ -160,12 +210,50 @@ module dispatch
     input int idx
   );
     int src_idx;
+    issue_packet_t remaining_packet;
 
     src_idx = idx + int'(consume_cnt);
+    remaining_packet = '0;
     if (src_idx < ISSUE_WIDTH) begin
-      return packet[src_idx];
+      remaining_packet = packet[src_idx];
     end
-    return '0;
+    return remaining_packet;
+  endfunction
+
+  function automatic core_common_pkg::issue_size_t get_valid_cnt(
+    input logic[ISSUE_WIDTH - 1 : 0] valid
+  );
+    core_common_pkg::issue_size_t cnt;
+
+    cnt = '0;
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (valid[i] && cnt == core_common_pkg::issue_size_t'(i)) begin
+        cnt = core_common_pkg::issue_size_t'(i + 1);
+      end
+    end
+    return cnt;
+  endfunction
+
+  function automatic issue_packet_t make_issue_packet(
+    input instr_packet_t instr_packet,
+    input core_backend_pkg::preg_path_t preg_path,
+    input core_backend_pkg::rob_idx_t rob_idx,
+    input core_backend_pkg::lsq_idx_t lsq_idx,
+    input core_backend_pkg::spec_mask_t instr_mask,
+    input core_backend_pkg::spec_mask_t spec_mask
+  );
+    return '{
+      reg_path: preg_path,
+      rs1_ready: 1'b0,
+      rs2_ready: 1'b0,
+      ls_possible_hazard: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS,
+      instr: instr_packet.generic_instr,
+      pc: instr_packet.pc,
+      rob_idx: rob_idx,
+      lsq_idx: lsq_idx,
+      instr_mask: instr_mask,
+      spec_mask: spec_mask
+    };
   endfunction
 
   function automatic logic get_flush(
@@ -179,6 +267,27 @@ module dispatch
   );
     return '{pc: ctrl_data.br_packet.target};
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "dispatch",
+        $sformatf(
+          "in_valid=%b in_consume=%0d pipe_valid=%0d pipe_valid_d=%0d rat_req=%0d rat_full=%0b rob_free=%0d lsq_free=%0d step_valid=%0b ctrl=%0b\n",
+          instr_packet_i.valid,
+          instr_packet_i.consume_cnt,
+          valid_cnt_q,
+          valid_cnt_d,
+          rat_dispatch_io.valid_cnt,
+          rat_dispatch_io.full,
+          rob_dispatch_io.free_cnt,
+          lsq_dispatch_io.free_cnt,
+          step_io.valid,
+          issue_packet_o.ctrl
+        )
+      );
+    end
+  end
 
 endmodule
 

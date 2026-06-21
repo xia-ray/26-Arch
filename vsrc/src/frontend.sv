@@ -5,6 +5,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/interface.sv"
 `include "src/frontend/interface.sv"
@@ -73,6 +74,23 @@ module frontend (
     .id_fusion_reg_dst_i(id_fusion_reg_io),
     .frontend_backend_reg_src(frontend_backend_reg_src_o)
   );
+
+  always_ff @(posedge clk_i) begin
+    if (!rst_i) begin
+      core_log_pkg::file_log(
+        "frontend",
+        $sformatf(
+          "pc_valid=%0b pc_base=%016h if_valid=%b id_valid=%b fb_valid=%b fb_consume=%0d\n",
+          pc_if_reg_io.valid,
+          pc_if_reg_io.pc_base,
+          if_id_reg_io.valid,
+          id_fusion_reg_io.valid,
+          frontend_backend_reg_src_o.valid,
+          frontend_backend_reg_src_o.consume_cnt
+        )
+      );
+    end
+  end
 
 endmodule
 

@@ -22,6 +22,7 @@ module branch_pred
 );
 
   typedef common::u2 bp_t;
+  typedef logic[BR_PRED_BTB_LOG_SIZE - 1 : 0] btb_idx_t;
   localparam bp_t STRONG_NTAKE = 2'b00;
   localparam bp_t WEAK_NTAKE = 2'b01;
   localparam bp_t WEAK_TAKE = 2'b10;
@@ -29,7 +30,7 @@ module branch_pred
   localparam bp_t DEFAULT_BP = WEAK_NTAKE; // weakly not 
   typedef struct packed {
     logic valid;
-    logic[XLEN - BR_PRED_BTB_LOG_SIZE - 1 : 0] tag;
+    logic[XLEN - BR_PRED_BTB_LOG_SIZE - 3 : 0] tag;
     addr_t origin, target;
     bp_t bp;
   } btb_entry_t;
@@ -38,10 +39,15 @@ module branch_pred
   /* Prediction Response */
   always_comb begin
     resp_io.next_pc = pred_target(resp_io.curr_pc, btb_entries);
-    resp_io.tail_idx = ~1; // all valid
-    for (int i = 1; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (btb_hit(resp_io.next_pc + 4 * i, btb_entries)) begin
-        resp_io.tail_idx = core_conf_pkg::ISSUE_LOG_WIDTH'(i - 1);
+    resp_io.tail_idx = '1;
+    resp_io.tail_pc_br = 1'b0;
+    resp_io.tail_pc_br_target = '0;
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (btb_hit(resp_io.next_pc + 4 * i, btb_entries) &&
+          btb_entries[btb_idx(resp_io.next_pc + 4 * i)].bp >= WEAK_TAKE) begin
+        resp_io.tail_idx = core_conf_pkg::ISSUE_LOG_WIDTH'(i);
+        resp_io.tail_pc_br = 1'b1;
+        resp_io.tail_pc_br_target = btb_entries[btb_idx(resp_io.next_pc + 4 * i)].target;
         break;
       end
     end
@@ -55,28 +61,31 @@ module branch_pred
       end
     end else begin
       if (update_i.valid) begin
-        btb_entry_t entry_q = btb_entries[btb_idx(update_i.br_packet.origin)];
-        if (
-          btb_hit(update_i.br_packet.origin, btb_entries)
-        ) begin : update_entry
-          if (entry_q.target != update_i.br_packet.target) begin : update_target
-            entry_q <= new_btb_entry(update_i.br_packet);
+        btb_idx_t update_idx;
+        btb_entry_t entry_d;
+
+        update_idx = btb_idx(update_i.br_packet.origin);
+        entry_d = btb_entries[update_idx];
+        if (btb_entry_hit(update_i.br_packet.origin, entry_d)) begin : update_entry
+          if (entry_d.target != update_i.br_packet.target) begin : update_target
+            entry_d = new_btb_entry(update_i.br_packet);
           end : update_target
           else begin : update_bp
             if (
-                !(entry_q.bp == STRONG_NTAKE &&
+                !(entry_d.bp == STRONG_NTAKE &&
                     !update_i.br_packet.take_branch) &&
-                !(entry_q.bp == STRONG_TAKE &&
+                !(entry_d.bp == STRONG_TAKE &&
                     update_i.br_packet.take_branch)
             ) begin
-              entry_q.bp <= update_i.br_packet.take_branch ? entry_q.bp + 1 :
-                                                             entry_q.bp - 1;
+              entry_d.bp = update_i.br_packet.take_branch ? entry_d.bp + 1 :
+                                                            entry_d.bp - 1;
             end
           end : update_bp
         end : update_entry
         else begin : insert_entry
-            entry_q <= new_btb_entry(update_i.br_packet);
+          entry_d = new_btb_entry(update_i.br_packet);
         end : insert_entry
+        btb_entries[update_idx] <= entry_d;
       end
     end
   end
@@ -105,56 +114,80 @@ module branch_pred
     input addr_t origin,
     input btb_entry_t entries[BR_PRED_BTB_SIZE]
   );
-    return entries[btb_idx(origin)].valid &&
-        entries[btb_idx(origin)].tag == btb_tag(origin);
+    return btb_entry_hit(origin, entries[btb_idx(origin)]);
   endfunction
 
-  function automatic logic[BR_PRED_BTB_LOG_SIZE - 1 : 0] btb_idx(
+  function automatic logic btb_entry_hit(
+    input addr_t origin,
+    input btb_entry_t entry
+  );
+    return entry.valid && entry.tag == btb_tag(origin);
+  endfunction
+
+  function automatic btb_idx_t btb_idx(
     input addr_t pc
   );
-    return pc[BR_PRED_BTB_LOG_SIZE - 1 : 0];
+    return pc[BR_PRED_BTB_LOG_SIZE + 1 : 2];
   endfunction
 
-  function automatic logic[XLEN - BR_PRED_BTB_LOG_SIZE - 1 : 0] btb_tag(
+  function automatic logic[XLEN - BR_PRED_BTB_LOG_SIZE - 3 : 0] btb_tag(
     input addr_t pc
   );
-    return pc[XLEN - 1 : BR_PRED_BTB_LOG_SIZE];
+    return pc[XLEN - 1 : BR_PRED_BTB_LOG_SIZE + 2];
   endfunction
 
-  /* Log */
-  /*
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("branch_pred", $sformatf(
-                           "rst=%0b valid=%0b pc=%016h idx=%0d hit=%0b ctrl=%0b ctrl_correct=%0b ctrl_take=%0b update_idx=%0d ctrl_origin=%016h ctrl_target=%016h pred_pc=%016h pred_target=%016h next_pc=%016h correct_cnt=%0d incorrect_cnt=%0d\n",
-                           rst_i,
-                           pred_i.valid,
-                           pred_req.pc,
-                           pred_idx,
-                           btb_hit,
-                           pred_req.ctrl,
-                           pred_req.ctrl_data.pred_correct,
-                           pred_req.ctrl_data.take_branch,
-                           update_idx,
-                           pred_req.ctrl_data.origin,
-                           pred_req.ctrl_data.target,
-                           pred_resp.pc_packet.pc,
-                           pred_resp.pc_packet.pred_info.target,
-                           pred_resp.next_pc,
-                           correct_cnt_q,
-                           incorrect_cnt_q
-                           ));
-    core_log_pkg::perf_log("branch_pred", $sformatf(
-                           "correct=%0d incorrect=%0d train=%0b pred_valid=%0b btb_hit=%0b pc=%016h target=%016h\n",
-                           correct_cnt_q,
-                           incorrect_cnt_q,
-                           train_fire,
-                           pred_i.valid,
-                           btb_hit,
-                           pred_req.pc,
-                           pred_target
-                           ));
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      if (update_i.valid) begin
+        btb_idx_t update_idx;
+        btb_entry_t entry_d;
+
+        update_idx = btb_idx(update_i.br_packet.origin);
+        entry_d = btb_entries[update_idx];
+        if (btb_entry_hit(update_i.br_packet.origin, entry_d)) begin
+          if (entry_d.target != update_i.br_packet.target) begin
+            entry_d = new_btb_entry(update_i.br_packet);
+          end else begin
+            if (
+                !(entry_d.bp == STRONG_NTAKE &&
+                    !update_i.br_packet.take_branch) &&
+                !(entry_d.bp == STRONG_TAKE &&
+                    update_i.br_packet.take_branch)
+            ) begin
+              entry_d.bp = update_i.br_packet.take_branch ? entry_d.bp + 1 :
+                                                            entry_d.bp - 1;
+            end
+          end
+        end else begin
+          entry_d = new_btb_entry(update_i.br_packet);
+        end
+        core_log_pkg::file_log(
+          "branch_pred",
+          $sformatf(
+            "update origin=%016h target=%016h taken=%0b correct=%0b idx=%0d bp=%0d\n",
+            update_i.br_packet.origin,
+            update_i.br_packet.target,
+            update_i.br_packet.take_branch,
+            update_i.br_packet.pred_correct,
+            update_idx,
+            entry_d.bp
+          )
+        );
+      end else begin
+        core_log_pkg::file_log(
+          "branch_pred",
+          $sformatf(
+            "predict curr_pc=%016h next_pc=%016h tail_idx=%0d tail_br=%0b tail_target=%016h\n",
+            resp_io.curr_pc,
+            resp_io.next_pc,
+            resp_io.tail_idx,
+            resp_io.tail_pc_br,
+            resp_io.tail_pc_br_target
+          )
+        );
+      end
+    end
   end
-  */
 
 endmodule
 

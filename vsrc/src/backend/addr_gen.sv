@@ -5,6 +5,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -17,11 +18,9 @@ module addr_gen
     input core_backend_pkg::issue_queue_entry_t entries_i[ISSUE_QUEUE_SIZE],
     input core_backend_pkg::lsq_issue_status_t lsq_status_i[LSQ_SIZE],
     input core_backend_pkg::rob_ptr_t rob_head_idx_i,
-    prf_read.req prf_rreq,
+    prf_addr_read.req prf_rreq,
     lsq_addr_update.emit lsq_addr_update_o
 );
-
-  `UNUSED_OK({clk, rst});
 
   always_comb begin
     issue_queue_entry_t candidate;
@@ -32,8 +31,10 @@ module addr_gen
     prf_rreq.rs1 = '0;
     prf_rreq.rs2 = '0;
     lsq_addr_update_o.valid = 1'b0;
+    lsq_addr_update_o.data_valid = 1'b0;
     lsq_addr_update_o.entry_idx = '0;
     lsq_addr_update_o.addr = '0;
+    lsq_addr_update_o.data = '0;
     candidate_order = '1;
     candidate_valid = 1'b0;
     candidate = '0;
@@ -56,8 +57,11 @@ module addr_gen
     prf_rreq.rs1 = candidate.packet.reg_path.src.rs1;
     prf_rreq.rs2 = candidate.packet.reg_path.src.rs2;
     lsq_addr_update_o.valid = candidate_valid;
+    lsq_addr_update_o.data_valid =
+        candidate_valid && candidate.packet.instr.instr.ls_instr.ls_type == core_common_pkg::LS_STORE;
     lsq_addr_update_o.entry_idx = candidate.packet.lsq_idx;
     lsq_addr_update_o.addr = prf_rreq.data1 + candidate.packet.reg_path.src.imm;
+    lsq_addr_update_o.data = prf_rreq.data2;
 
     // control overwrite
   end
@@ -69,8 +73,29 @@ module addr_gen
     return entry.valid &&
         entry.packet.instr.instr_type == core_common_pkg::INSTR_LS &&
         entry.packet.rs1_ready &&
+        (entry.packet.instr.instr.ls_instr.ls_type != core_common_pkg::LS_STORE ||
+         entry.packet.rs2_ready) &&
         !status.addr_ready;
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "addr_gen",
+        $sformatf(
+          "valid=%0b entry=%0d addr=%016h data_valid=%0b rs1=%0d rs2=%0d data1=%016h data2=%016h\n",
+          lsq_addr_update_o.valid,
+          lsq_addr_update_o.entry_idx,
+          lsq_addr_update_o.addr,
+          lsq_addr_update_o.data_valid,
+          prf_rreq.rs1,
+          prf_rreq.rs2,
+          prf_rreq.data1,
+          prf_rreq.data2
+        )
+      );
+    end
+  end
 
 endmodule
 

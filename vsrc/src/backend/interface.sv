@@ -82,11 +82,11 @@ endinterface // iq_rr_reg
  * ctrl & ctrl_data should be relayed through the backend pipeline.
  */
 interface iq_lsu_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::lsu_exec_packet_t exec_packet;
+  logic valid[core_conf_pkg::LSU_CNT];
+  logic consume[core_conf_pkg::LSU_CNT];
+  logic ctrl[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::lsu_exec_packet_t exec_packet[core_conf_pkg::LSU_CNT];
 
   modport src(
     output valid,
@@ -109,11 +109,11 @@ endinterface // iq_lsu_reg
  * register_read-alu pipeline register.
  */
 interface rr_alu_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::alu_exec_packet_t exec_packet;
+  logic valid[core_conf_pkg::ALU_CNT];
+  logic consume[core_conf_pkg::ALU_CNT];
+  logic ctrl[core_conf_pkg::ALU_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::ALU_CNT];
+  core_backend_pkg::alu_exec_packet_t exec_packet[core_conf_pkg::ALU_CNT];
 
   modport src(
     output valid,
@@ -136,11 +136,11 @@ endinterface // rr_alu_reg
  * register_read-mul pipeline register.
  */
 interface rr_mul_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::mul_exec_packet_t exec_packet;
+  logic valid[core_conf_pkg::MUL_CNT];
+  logic consume[core_conf_pkg::MUL_CNT];
+  logic ctrl[core_conf_pkg::MUL_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::MUL_CNT];
+  core_backend_pkg::mul_exec_packet_t exec_packet[core_conf_pkg::MUL_CNT];
 
   modport src(
     output valid,
@@ -163,11 +163,11 @@ endinterface // rr_mul_reg
  * register_read-div pipeline register.
  */
 interface rr_div_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::div_exec_packet_t exec_packet;
+  logic valid[core_conf_pkg::DIV_CNT];
+  logic consume[core_conf_pkg::DIV_CNT];
+  logic ctrl[core_conf_pkg::DIV_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::DIV_CNT];
+  core_backend_pkg::div_exec_packet_t exec_packet[core_conf_pkg::DIV_CNT];
 
   modport src(
     output valid,
@@ -190,11 +190,11 @@ endinterface // rr_div_reg
  * register_read-bru pipeline register.
  */
 interface rr_bru_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::bru_exec_packet_t exec_packet;
+  logic valid[core_conf_pkg::BRU_CNT];
+  logic consume[core_conf_pkg::BRU_CNT];
+  logic ctrl[core_conf_pkg::BRU_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::BRU_CNT];
+  core_backend_pkg::bru_exec_packet_t exec_packet[core_conf_pkg::BRU_CNT];
 
   modport src(
     output valid,
@@ -217,11 +217,11 @@ endinterface // rr_bru_reg
  * functional_unit-completion_buffer pipeline register.
  */
 interface fu_completion_reg;
-  logic valid;
-  logic consume;
-  logic ctrl;
-  core_backend_pkg::ctrl_data_t ctrl_data;
-  core_backend_pkg::completion_packet_t completion_packet;
+  logic valid[core_conf_pkg::COMPLETION_BUFFER_SIZE];
+  logic consume[core_conf_pkg::COMPLETION_BUFFER_SIZE];
+  logic ctrl[core_conf_pkg::COMPLETION_BUFFER_SIZE];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::COMPLETION_BUFFER_SIZE];
+  core_backend_pkg::completion_packet_t completion_packet[core_conf_pkg::COMPLETION_BUFFER_SIZE];
 
   modport src(
     output valid,
@@ -296,9 +296,9 @@ endinterface // spec_step
  * One-way valid-done channel for branch-resolution packets.
  */
 interface br_exec;
-  logic valid;
-  logic done;
-  core_backend_pkg::br_packet_t br_packet;
+  logic valid[core_conf_pkg::BRU_CNT];
+  logic done[core_conf_pkg::BRU_CNT];
+  core_backend_pkg::br_packet_t br_packet[core_conf_pkg::BRU_CNT];
 
   modport req(
     output valid,
@@ -320,14 +320,14 @@ endinterface // br_packet_reg
  * hardware change to rat state happens in 1 cycle unless rat is full.
  */
 interface rat_dispatch;
-  logic valid;
-  core_common_pkg::creg_path_t creg_path;
-  core_backend_pkg::preg_path_t preg_path;
-  core_backend_pkg::preg_dst_t stale_reg;
+  core_common_pkg::issue_size_t valid_cnt;
+  core_common_pkg::creg_path_t creg_path[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_path_t preg_path[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_dst_t stale_reg[core_conf_pkg::ISSUE_WIDTH];
   logic full;
 
   modport req(
-    output valid,
+    output valid_cnt,
     output creg_path,
     input full,
     input preg_path,
@@ -335,7 +335,7 @@ interface rat_dispatch;
   );
 
   modport resp(
-    input valid,
+    input valid_cnt,
     input creg_path,
     output full,
     output preg_path,
@@ -352,12 +352,16 @@ endinterface // rat_dispatch
 interface rob_dispatch;
   logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] valid;
   core_common_pkg::instr_packet_t instr_packet[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_dst_t preg_dst[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_dst_t stale_preg_dst[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::rob_size_t free_cnt;
   core_backend_pkg::rob_idx_t next_idx;
 
   modport req(
     output valid,
     output instr_packet,
+    output preg_dst,
+    output stale_preg_dst,
     input free_cnt,
     input next_idx
   );
@@ -365,6 +369,8 @@ interface rob_dispatch;
   modport resp(
     input valid,
     input instr_packet,
+    input preg_dst,
+    input stale_preg_dst,
     output free_cnt,
     output next_idx
   );
@@ -405,6 +411,32 @@ endinterface // lsq_dispatch
  * Response is resolved combinationally.
  */
 interface prf_read;
+  core_backend_pkg::preg_addr_t rs1[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_addr_t rs2[core_conf_pkg::ISSUE_WIDTH];
+  common::word_t data1[core_conf_pkg::ISSUE_WIDTH];
+  common::word_t data2[core_conf_pkg::ISSUE_WIDTH];
+
+  modport req(
+    output rs1,
+    output rs2,
+    input data1,
+    input data2
+  );
+
+  modport resp(
+    input rs1,
+    input rs2,
+    output data1,
+    output data2
+  );
+endinterface // prf_read
+
+/**
+ * Request/response channel for address-generator physical-register reads.
+ *
+ * Response is resolved combinationally.
+ */
+interface prf_addr_read;
   core_backend_pkg::preg_addr_t rs1, rs2;
   common::word_t data1, data2;
 
@@ -421,7 +453,7 @@ interface prf_read;
     output data1,
     output data2
   );
-endinterface // prf_read
+endinterface // prf_addr_read
 
 /**
  * One-way channel for reserving a physical register destination.
@@ -469,9 +501,9 @@ endinterface // prf_free
  * Register file write must take exactly 1 cycle.
  */
 interface prf_write;
-  logic valid;
-  core_backend_pkg::preg_addr_t rd;
-  common::word_t data;
+  logic valid[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_addr_t rd[core_conf_pkg::ISSUE_WIDTH];
+  common::word_t data[core_conf_pkg::ISSUE_WIDTH];
 
   modport emit(
     output valid,
@@ -492,9 +524,9 @@ endinterface // preg_write
  * Register file write must take exactly 1 cycle.
  */
 interface crf_write;
-  logic valid;
-  common::creg_addr_t rd;
-  common::word_t data;
+  logic valid[core_conf_pkg::ISSUE_WIDTH];
+  common::creg_addr_t rd[core_conf_pkg::ISSUE_WIDTH];
+  common::word_t data[core_conf_pkg::ISSUE_WIDTH];
 
   modport emit(
     output valid,
@@ -510,25 +542,31 @@ interface crf_write;
 endinterface // creg_write
 
 /**
- * One-way valid-consume channel for LSQ address update requests.
+ * One-way valid-consume channel for LSQ address/data update requests.
  *
  * Update must take exactly 1 cycle.
  */
 interface lsq_addr_update;
   logic valid;
+  logic data_valid;
   core_backend_pkg::lsq_idx_t entry_idx;
   common::addr_t addr;
+  common::word_t data;
 
   modport emit(
     output valid,
+    output data_valid,
     output entry_idx,
-    output addr
+    output addr,
+    output data
   );
 
   modport receive(
     input valid,
+    input data_valid,
     input entry_idx,
-    input addr
+    input addr,
+    input data
   );
 endinterface // lsq_addr_update
 
@@ -538,9 +576,9 @@ endinterface // lsq_addr_update
  * Update must take exactly 1 cycle.
  */
 interface lsq_data_update;
-  logic valid;
-  core_backend_pkg::lsq_idx_t entry_idx;
-  common::word_t data;
+  logic valid[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::lsq_idx_t entry_idx[core_conf_pkg::LSU_CNT];
+  common::word_t data[core_conf_pkg::LSU_CNT];
 
   modport emit(
     output valid,
@@ -584,11 +622,11 @@ endinterface // lsq_cmt
  * Response must be resolved combinationally.
  */
 interface lsq_fwd;
-  common::addr_t addr;
-  common::msize_t size;
-  core_backend_pkg::lsq_idx_t idx;
-  logic valid;
-  common::word_t data;
+  common::addr_t addr[core_conf_pkg::LSU_CNT];
+  common::msize_t size[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::lsq_idx_t idx[core_conf_pkg::LSU_CNT];
+  logic valid[core_conf_pkg::LSU_CNT];
+  common::word_t data[core_conf_pkg::LSU_CNT];
 
   modport req(
     output addr,
@@ -608,55 +646,23 @@ interface lsq_fwd;
 endinterface // lsq_fwd
 
 /**
- * Request/response channel for backend memory reads and writes.
- */
-interface dbus;
-  logic valid;
-  logic ack;
-  common::addr_t addr;
-  common::msize_t size;
-  common::strobe_t strobe;
-  common::word_t data_w;
-  logic done;
-  common::word_t data_r;
-
-  modport req(
-    output valid,
-    output ack,
-    output addr,
-    output size,
-    output strobe,
-    output data_w,
-    input done,
-    input data_r
-  );
-
-  modport resp(
-    input valid,
-    input ack,
-    input addr,
-    input size,
-    input strobe,
-    input data_w,
-    output done,
-    output data_r
-  );
-endinterface // dbus
-
-/**
  * Read interface for the data cache.
  *
  * addr will be truncated to match the cache line.
  */
 interface dcache_rbus;
-  logic valid, done, ack;
-  common::addr_t addr;
-  logic[core_conf_pkg::DCACHE_LINE_SIZE * 8 - 1 : 0] data;
+  logic valid[core_conf_pkg::LSU_CNT];
+  logic accept[core_conf_pkg::LSU_CNT];
+  logic done[core_conf_pkg::LSU_CNT];
+  logic ack[core_conf_pkg::LSU_CNT];
+  common::addr_t addr[core_conf_pkg::LSU_CNT];
+  logic[core_conf_pkg::DCACHE_LINE_SIZE * 8 - 1 : 0] data[core_conf_pkg::LSU_CNT];
 
   modport req(
     output valid,
     output addr,
     output ack,
+    input accept,
     input done,
     input data
   );
@@ -665,6 +671,7 @@ interface dcache_rbus;
     input valid,
     input addr,
     input ack,
+    output accept,
     output done,
     output data
   );
@@ -676,10 +683,12 @@ endinterface // dcache_bus
  * addr will be truncated to match the cache line.
  */
 interface dcache_wbus;
-  logic valid, done, ack;
-  common::addr_t addr;
-  logic[core_conf_pkg::DCACHE_LINE_SIZE - 1 : 0] strobe;
-  logic[core_conf_pkg::DCACHE_LINE_SIZE * 8 - 1 : 0] data;
+  logic valid[core_conf_pkg::ISSUE_WIDTH];
+  logic done[core_conf_pkg::ISSUE_WIDTH];
+  logic ack[core_conf_pkg::ISSUE_WIDTH];
+  common::addr_t addr[core_conf_pkg::ISSUE_WIDTH];
+  logic[core_conf_pkg::DCACHE_LINE_SIZE - 1 : 0] strobe[core_conf_pkg::ISSUE_WIDTH];
+  logic[core_conf_pkg::DCACHE_LINE_SIZE * 8 - 1 : 0] data[core_conf_pkg::ISSUE_WIDTH];
 
   modport req(
     output valid,
@@ -703,9 +712,10 @@ endinterface // dcache_bus
 interface rob_complete;
   core_common_pkg::issue_size_t valid_cnt;
   core_backend_pkg::rob_idx_t rob_indices[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::pdata_dst_t dst_data[core_conf_pkg::ISSUE_WIDTH];
 
-  modport emit(output valid_cnt, output rob_indices);
-  modport receive(input valid_cnt, input rob_indices);
+  modport emit(output valid_cnt, output rob_indices, output dst_data);
+  modport receive(input valid_cnt, input rob_indices, input dst_data);
 endinterface // rob_complete
 
 interface pipeline_ctrl;

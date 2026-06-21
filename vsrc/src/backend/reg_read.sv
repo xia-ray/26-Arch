@@ -5,6 +5,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -19,14 +20,12 @@ module reg_read
 (
     input logic clk, rst,
     iq_rr_reg.dst issue_packet_i,
-    rr_alu_reg.src alu_exec_o[ALU_CNT - 1 : 0],
-    rr_mul_reg.src mul_exec_o[MUL_CNT - 1 : 0],
-    rr_div_reg.src div_exec_o[DIV_CNT - 1 : 0],
-    rr_bru_reg.src bru_exec_o[BRU_CNT - 1 : 0],
-    prf_read.req preg_read_o[ISSUE_WIDTH]
+    rr_alu_reg.src alu_exec_o,
+    rr_mul_reg.src mul_exec_o,
+    rr_div_reg.src div_exec_o,
+    rr_bru_reg.src bru_exec_o,
+    prf_read.req preg_read_o
 );
-
-  `UNUSED_OK({clk, rst});
 
   always_comb begin
     issue_select_packet_t select_packet;
@@ -34,6 +33,7 @@ module reg_read
     common::word_t data1;
     common::word_t data2;
     core_backend_pkg::fu_lane_t lane;
+    int lane_idx;
     logic issued;
 
     // default
@@ -41,24 +41,24 @@ module reg_read
     issue_packet_i.ctrl = 1'b0;
     issue_packet_i.ctrl_data = '0;
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      preg_read_o[i].rs1 = '0;
-      preg_read_o[i].rs2 = '0;
+      preg_read_o.rs1[i] = '0;
+      preg_read_o.rs2[i] = '0;
     end
     for (int i = 0; i < ALU_CNT; i++) begin
-      alu_exec_o[i].valid = 1'b0;
-      alu_exec_o[i].exec_packet = '0;
+      alu_exec_o.valid[i] = 1'b0;
+      alu_exec_o.exec_packet[i] = '0;
     end
     for (int i = 0; i < MUL_CNT; i++) begin
-      mul_exec_o[i].valid = 1'b0;
-      mul_exec_o[i].exec_packet = '0;
+      mul_exec_o.valid[i] = 1'b0;
+      mul_exec_o.exec_packet[i] = '0;
     end
     for (int i = 0; i < DIV_CNT; i++) begin
-      div_exec_o[i].valid = 1'b0;
-      div_exec_o[i].exec_packet = '0;
+      div_exec_o.valid[i] = 1'b0;
+      div_exec_o.exec_packet[i] = '0;
     end
     for (int i = 0; i < BRU_CNT; i++) begin
-      bru_exec_o[i].valid = 1'b0;
-      bru_exec_o[i].exec_packet = '0;
+      bru_exec_o.valid[i] = 1'b0;
+      bru_exec_o.exec_packet[i] = '0;
     end
     issued = 1'b0;
 
@@ -66,35 +66,36 @@ module reg_read
     select_packet = issue_packet_i.issue_packet[0];
     packet = select_packet.packet;
     lane = select_packet.lane;
-    data1 = preg_read_o[0].data1;
-    data2 = packet.reg_path.src.use_rs2 ? preg_read_o[0].data2 : packet.reg_path.src.imm;
+    lane_idx = int'(lane);
+    data1 = preg_read_o.data1[0];
+    data2 = packet.reg_path.src.use_rs2 ? preg_read_o.data2[0] : packet.reg_path.src.imm;
 
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      preg_read_o[i].rs1 = issue_packet_i.issue_packet[i].packet.reg_path.src.rs1;
-      preg_read_o[i].rs2 = issue_packet_i.issue_packet[i].packet.reg_path.src.rs2;
+      preg_read_o.rs1[i] = issue_packet_i.issue_packet[i].packet.reg_path.src.rs1;
+      preg_read_o.rs2[i] = issue_packet_i.issue_packet[i].packet.reg_path.src.rs2;
     end
 
     if (issue_packet_i.valid_cnt != '0) begin
       unique case (packet.instr.instr_type)
         core_common_pkg::INSTR_ALU: begin
-          alu_exec_o[lane].valid = 1'b1;
-          alu_exec_o[lane].exec_packet = make_alu_packet(packet, data1, data2);
-          issued = alu_exec_o[lane].consume;
+          alu_exec_o.valid[lane_idx] = 1'b1;
+          alu_exec_o.exec_packet[lane_idx] = make_alu_packet(packet, data1, data2);
+          issued = alu_exec_o.consume[lane_idx];
         end
         core_common_pkg::INSTR_MUL: begin
-          mul_exec_o[lane].valid = 1'b1;
-          mul_exec_o[lane].exec_packet = make_mul_packet(packet, data1, data2);
-          issued = mul_exec_o[lane].consume;
+          mul_exec_o.valid[lane_idx] = 1'b1;
+          mul_exec_o.exec_packet[lane_idx] = make_mul_packet(packet, data1, data2);
+          issued = mul_exec_o.consume[lane_idx];
         end
         core_common_pkg::INSTR_DIV: begin
-          div_exec_o[lane].valid = 1'b1;
-          div_exec_o[lane].exec_packet = make_div_packet(packet, data1, data2);
-          issued = div_exec_o[lane].consume;
+          div_exec_o.valid[lane_idx] = 1'b1;
+          div_exec_o.exec_packet[lane_idx] = make_div_packet(packet, data1, data2);
+          issued = div_exec_o.consume[lane_idx];
         end
         core_common_pkg::INSTR_BR: begin
-          bru_exec_o[lane].valid = 1'b1;
-          bru_exec_o[lane].exec_packet = make_bru_packet(packet, data1, data2);
-          issued = bru_exec_o[lane].consume;
+          bru_exec_o.valid[lane_idx] = 1'b1;
+          bru_exec_o.exec_packet[lane_idx] = make_bru_packet(packet, data1, data2);
+          issued = bru_exec_o.consume[lane_idx];
         end
         default: begin
         end
@@ -102,32 +103,32 @@ module reg_read
     end
 
     if (issued) begin
-      issue_packet_i.consume_cnt = core_common_pkg::issue_size_t'(1);
+      issue_packet_i.consume_cnt = 'd1;
     end
 
     // control overwrite
     for (int i = 0; i < ALU_CNT; i++) begin
-      if (alu_exec_o[i].ctrl) begin
+      if (alu_exec_o.ctrl[i]) begin
         issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = alu_exec_o[i].ctrl_data;
+        issue_packet_i.ctrl_data = alu_exec_o.ctrl_data[i];
       end
     end
     for (int i = 0; i < MUL_CNT; i++) begin
-      if (mul_exec_o[i].ctrl) begin
+      if (mul_exec_o.ctrl[i]) begin
         issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = mul_exec_o[i].ctrl_data;
+        issue_packet_i.ctrl_data = mul_exec_o.ctrl_data[i];
       end
     end
     for (int i = 0; i < DIV_CNT; i++) begin
-      if (div_exec_o[i].ctrl) begin
+      if (div_exec_o.ctrl[i]) begin
         issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = div_exec_o[i].ctrl_data;
+        issue_packet_i.ctrl_data = div_exec_o.ctrl_data[i];
       end
     end
     for (int i = 0; i < BRU_CNT; i++) begin
-      if (bru_exec_o[i].ctrl) begin
+      if (bru_exec_o.ctrl[i]) begin
         issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = bru_exec_o[i].ctrl_data;
+        issue_packet_i.ctrl_data = bru_exec_o.ctrl_data[i];
       end
     end
   end
@@ -196,6 +197,26 @@ module reg_read
       spec_mask: packet.spec_mask
     };
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "reg_read",
+        $sformatf(
+          "in_cnt=%0d consume=%0d alu_valid0=%0b mul_valid0=%0b div_valid0=%0b bru_valid0=%0b ctrl=%0b rs1_0=%0d rs2_0=%0d\n",
+          issue_packet_i.valid_cnt,
+          issue_packet_i.consume_cnt,
+          alu_exec_o.valid[0],
+          mul_exec_o.valid[0],
+          div_exec_o.valid[0],
+          bru_exec_o.valid[0],
+          issue_packet_i.ctrl,
+          preg_read_o.rs1[0],
+          preg_read_o.rs2[0]
+        )
+      );
+    end
+  end
 
 endmodule
 

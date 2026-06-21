@@ -4,6 +4,8 @@
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+
+`include "src/interface.sv"
 `include "src/backend/interface.sv"
 
 /*
@@ -29,21 +31,22 @@ module dcache
   import core_conf_pkg::ISSUE_WIDTH;
   import core_conf_pkg::LSU_CNT;
 (
-    input logic clk_i,
-    input logic rst_i,
-    dcache_rbus.resp read_i[LSU_CNT - 1 : 0],
-    dcache_wbus.resp write_i[ISSUE_WIDTH],
+    input logic clk,
+    input logic rst,
+    dcache_rbus.resp read_i,
+    dcache_wbus.resp write_i,
     dbus.req dbus_o
 );
 
   typedef logic [DCACHE_SET_LOG_CNT-1 : 0] set_idx_t;
   typedef logic [DCACHE_ASSOC_LOG_SIZE-1 : 0] way_idx_t;
   typedef logic [common::XLEN-DCACHE_SET_LOG_CNT-4 : 0] tag_t;
-  typedef enum logic [1:0] {
+  typedef enum logic [2:0] {
     DcacheIdle,
     DcacheWriteBack,
     DcacheRefill,
-    DcacheBypass
+    DcacheBypass,
+    DcacheResp
   } state_e;
 
   dbus_req_t cpu_req;
@@ -81,14 +84,10 @@ module dcache
   logic pending_read_q;
   logic pending_write_q;
   int pending_port_q;
+  common::word_t pending_resp_data_q;
   logic cpu_accept;
   logic cpu_done;
   logic dbus_fire;
-  logic hit_event;
-  logic miss_event;
-  logic [63:0] hit_cnt_q;
-  logic [63:0] miss_cnt_q;
-
   assign cpu_req = selected_req;
   assign req_store = |cpu_req.strobe;
   assign req_cacheable = cpu_req.addr[31:28] == 4'h8;
@@ -100,17 +99,16 @@ module dcache
   assign victim_set_idx = refill_set_idx;
   assign cache_busy = state_q != DcacheIdle;
   assign dbus_rdata = dbus_o.data_r;
-  assign cpu_resp_data = (!cache_busy && req_cacheable && hit) ? hit_data : dbus_rdata;
+  assign cpu_resp_data = state_q == DcacheResp ? pending_resp_data_q :
+      (!cache_busy && req_cacheable && hit) ? hit_data : dbus_rdata;
   assign cpu_accept = !cache_busy;
   assign cpu_done =
       (!cache_busy && selected_valid && req_cacheable && hit) ||
-      (state_q inside {DcacheRefill, DcacheBypass} && dbus_fire);
-  assign dbus_fire = cache_busy && dbus_o.done;
-  assign hit_event = selected_valid && cpu_accept && req_cacheable && hit;
-  assign miss_event = selected_valid && cpu_accept && req_cacheable && !hit;
-
-  assign dbus_o.valid = cache_busy;
-  assign dbus_o.ack = cache_busy && dbus_o.done;
+      (state_q inside {DcacheRefill, DcacheBypass} && dbus_fire) ||
+      state_q == DcacheResp;
+  assign dbus_fire = dbus_o.valid && dbus_o.done;
+  assign dbus_o.valid = state_q inside {DcacheWriteBack, DcacheRefill, DcacheBypass};
+  assign dbus_o.ack = dbus_o.valid && dbus_o.done;
   assign dbus_o.addr = dbus_req_q.addr;
   assign dbus_o.size = dbus_req_q.size;
   assign dbus_o.strobe = dbus_req_q.strobe;
@@ -126,22 +124,22 @@ module dcache
 
     // normal dataflow
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      if (!selected_valid && write_i[i].valid) begin
+      if (!selected_valid && write_i.valid[i]) begin
         selected_valid = 1'b1;
         selected_write = 1'b1;
         selected_port = i;
         selected_req = '{
           valid: 1'b1,
           size: common::MSIZE8,
-          strobe: common::strobe_t'(write_i[i].strobe),
-          addr: write_i[i].addr,
-          data: common::word_t'(write_i[i].data)
+          strobe: common::strobe_t'(write_i.strobe[i]),
+          addr: write_i.addr[i],
+          data: common::word_t'(write_i.data[i])
         };
       end
     end
 
     for (int i = 0; i < LSU_CNT; i++) begin
-      if (!selected_valid && read_i[i].valid) begin
+      if (!selected_valid && read_i.valid[i]) begin
         selected_valid = 1'b1;
         selected_read = 1'b1;
         selected_port = i;
@@ -149,7 +147,7 @@ module dcache
           valid: 1'b1,
           size: common::MSIZE8,
           strobe: '0,
-          addr: read_i[i].addr,
+          addr: read_i.addr[i],
           data: '0
         };
       end
@@ -161,30 +159,35 @@ module dcache
   always_comb begin : front_resp_driver
     // default
     for (int i = 0; i < LSU_CNT; i++) begin
-      read_i[i].done = 1'b0;
-      read_i[i].data = '0;
+      read_i.accept[i] = 1'b0;
+      read_i.done[i] = 1'b0;
+      read_i.data[i] = '0;
     end
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      write_i[i].done = 1'b0;
+      write_i.done[i] = 1'b0;
     end
 
     // normal dataflow
+    if (selected_read && cpu_accept) begin
+      read_i.accept[selected_port] = 1'b1;
+    end
+
     if (cpu_done) begin
       if (cache_busy) begin
         if (pending_read_q) begin
-          read_i[pending_port_q].done = 1'b1;
-          read_i[pending_port_q].data = cpu_resp_data;
+          read_i.done[pending_port_q] = 1'b1;
+          read_i.data[pending_port_q] = cpu_resp_data;
         end
         if (pending_write_q) begin
-          write_i[pending_port_q].done = 1'b1;
+          write_i.done[pending_port_q] = 1'b1;
         end
       end else begin
         if (selected_read) begin
-          read_i[selected_port].done = 1'b1;
-          read_i[selected_port].data = cpu_resp_data;
+          read_i.done[selected_port] = 1'b1;
+          read_i.data[selected_port] = cpu_resp_data;
         end
         if (selected_write) begin
-          write_i[selected_port].done = 1'b1;
+          write_i.done[selected_port] = 1'b1;
         end
       end
     end
@@ -260,8 +263,8 @@ module dcache
     // control overwrite
   end : hit_driver
 
-  always_ff @(posedge clk_i) begin : cache_driver
-    if (rst_i) begin
+  always_ff @(posedge clk) begin : cache_driver
+    if (rst) begin
       state_q <= DcacheIdle;
       dbus_req_q <= '0;
       refill_req_q <= '0;
@@ -270,8 +273,7 @@ module dcache
       pending_read_q <= 1'b0;
       pending_write_q <= 1'b0;
       pending_port_q <= 0;
-      hit_cnt_q <= '0;
-      miss_cnt_q <= '0;
+      pending_resp_data_q <= '0;
       for (int set = 0; set < DCACHE_SET_CNT; set++) begin
         replace_way_q[set] <= '0;
         for (int way = 0; way < DCACHE_ASSOC_SIZE; way++) begin
@@ -282,13 +284,6 @@ module dcache
         end
       end
     end else begin
-      if (hit_event) begin
-        hit_cnt_q <= hit_cnt_q + 64'd1;
-      end
-      if (miss_event) begin
-        miss_cnt_q <= miss_cnt_q + 64'd1;
-      end
-
       unique case (state_q)
         DcacheIdle: begin
           if (selected_valid && cpu_accept && req_cacheable && req_store && hit) begin
@@ -337,13 +332,14 @@ module dcache
 
         DcacheRefill: begin
           if (dbus_fire) begin
-            state_q <= DcacheIdle;
+            state_q <= pending_read_q && !read_i.ack[pending_port_q] ? DcacheResp : DcacheIdle;
             dbus_req_q <= '0;
             refill_req_q <= '0;
             refill_cpu_req_q <= '0;
             refill_store_q <= 1'b0;
-            pending_read_q <= 1'b0;
+            pending_read_q <= pending_read_q && !read_i.ack[pending_port_q];
             pending_write_q <= 1'b0;
+            pending_resp_data_q <= dbus_rdata;
             valid_q[refill_set_idx][refill_way] <= 1'b1;
             dirty_q[refill_set_idx][refill_way] <= refill_store_q;
             tag_q[refill_set_idx][refill_way] <= refill_tag;
@@ -356,13 +352,22 @@ module dcache
 
         DcacheBypass: begin
           if (dbus_fire) begin
-            state_q <= DcacheIdle;
+            state_q <= pending_read_q && !read_i.ack[pending_port_q] ? DcacheResp : DcacheIdle;
             dbus_req_q <= '0;
             refill_req_q <= '0;
             refill_cpu_req_q <= '0;
             refill_store_q <= 1'b0;
-            pending_read_q <= 1'b0;
+            pending_read_q <= pending_read_q && !read_i.ack[pending_port_q];
             pending_write_q <= 1'b0;
+            pending_resp_data_q <= dbus_rdata;
+          end
+        end
+
+        DcacheResp: begin
+          if (pending_read_q && read_i.ack[pending_port_q]) begin
+            state_q <= DcacheIdle;
+            pending_read_q <= 1'b0;
+            pending_resp_data_q <= '0;
           end
         end
 
@@ -374,52 +379,36 @@ module dcache
           refill_store_q <= 1'b0;
           pending_read_q <= 1'b0;
           pending_write_q <= 1'b0;
+          pending_resp_data_q <= '0;
         end
       endcase
     end
   end : cache_driver
 
-  /* Log */
-  always_ff @(posedge clk_i) begin : log_driver
-    core_log_pkg::file_log("dcache", $sformatf(
-                           "rst=%0b cpu_valid=%0b cpu_accept=%0b cpu_done=%0b addr=%016h store=%0b set=%0d hit=%0b hit_way=%0d hit_cnt=%0d miss_cnt=%0d state=%0d refill_store=%0b dbus_valid=%0b dbus_req_valid=%0b dbus_accept=%0b dbus_done=%0b dbus_addr=%016h dbus_strobe=%02h refill_way=%0d dirty=%0b rdata=%016h\n",
-                           rst_i,
-                           selected_valid,
-                           cpu_accept,
-                           cpu_done,
-                           cpu_req.addr,
-                           req_store,
-                           cpu_set_idx,
-                           hit,
-                           hit_way,
-                           hit_cnt_q,
-                           miss_cnt_q,
-                           state_q,
-                           refill_store_q,
-                           dbus_o.valid,
-                           dbus_req_q.valid,
-                           dbus_o.ack,
-                           dbus_o.done,
-                           dbus_req_q.addr,
-                           dbus_req_q.strobe,
-                           refill_way,
-                           dirty_q[refill_set_idx][refill_way],
-                           dbus_rdata
-                           ));
-    core_log_pkg::perf_log("dcache", $sformatf(
-                           "hit=%0d miss=%0d cpu_valid=%0b cpu_accept=%0b cpu_done=%0b busy=%0b state=%0d store=%0b dbus_valid=%0b dbus_done=%0b\n",
-                           hit_cnt_q,
-                           miss_cnt_q,
-                           selected_valid,
-                           cpu_accept,
-                           cpu_done,
-                           cache_busy,
-                           state_q,
-                           req_store,
-                           dbus_o.valid,
-                           dbus_o.done
-                           ));
-  end
+  always_ff @(posedge clk) begin : log_driver
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "dcache",
+        $sformatf(
+          "state=%0d selected_valid=%0b read=%0b write=%0b port=%0d accept=%0b done=%0b hit=%0b cacheable=%0b store=%0b cpu_addr=%016h dbus_valid=%0b dbus_done=%0b dbus_addr=%016h\n",
+          state_q,
+          selected_valid,
+          selected_read,
+          selected_write,
+          selected_port,
+          cpu_accept,
+          cpu_done,
+          hit,
+          req_cacheable,
+          req_store,
+          cpu_req.addr,
+          dbus_o.valid,
+          dbus_o.done,
+          dbus_o.addr
+        )
+      );
+    end
+  end : log_driver
 
 endmodule
 

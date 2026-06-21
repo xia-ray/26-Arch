@@ -97,7 +97,11 @@ module issue_queue_select
 
     if (lsu_valid) begin
       lsu_packet_o.valid = 1'b1;
-      lsu_packet_o.exec_packet = make_lsu_packet(entries_i[lsu_idx].packet);
+      lsu_packet_o.exec_packet = make_lsu_packet(
+        entries_i[lsu_idx].packet,
+        lsq_status_i[entries_i[lsu_idx].packet.lsq_idx].addr,
+        lsq_status_i[entries_i[lsu_idx].packet.lsq_idx].store_data
+      );
       select_o[lsu_idx] = lsu_packet_o.consume;
     end
 
@@ -159,22 +163,14 @@ module issue_queue_select
     return '0;
   endfunction
 
-  function automatic core_backend_pkg::pdata_src_t make_lsu_src_data(
-    input core_backend_pkg::issue_packet_t packet
-  );
-    return '{
-      data1: '0,
-      data2: packet.reg_path.src.use_rs2 ? '0 : packet.reg_path.src.imm,
-      imm: packet.reg_path.src.imm,
-      pc: packet.pc
-    };
-  endfunction
-
   function automatic core_backend_pkg::lsu_exec_packet_t make_lsu_packet(
-    input core_backend_pkg::issue_packet_t packet
+    input core_backend_pkg::issue_packet_t packet,
+    input common::addr_t addr,
+    input common::word_t store_data
   );
     return '{
-      src_data: make_lsu_src_data(packet),
+      addr: addr,
+      store_data: store_data,
       dst_reg: packet.reg_path.dst,
       instr: packet.instr.instr.ls_instr,
       rob_idx: packet.rob_idx,

@@ -112,6 +112,7 @@ module instr_fetch
       for (int i = 0; i < ISSUE_WIDTH; i++) begin
         fetch_packet_d[i] = get_fetch_packet(pc_if_reg_dst_i.pc_base,
                                              icache_req_io.instr_word,
+                                             pc_if_reg_dst_i.pred_info,
                                              i);
       end
     end
@@ -226,6 +227,7 @@ module instr_fetch
   function automatic fetch_packet_t get_fetch_packet(
     input addr_t pc_base,
     input instr_word_t instr_word[ICACHE_INSTR_CNT],
+    input core_common_pkg::pred_info_t pred_info[ISSUE_WIDTH],
     input int idx
   );
     fetch_packet_t fetch_packet;
@@ -233,7 +235,8 @@ module instr_fetch
     instr_idx = int'(get_icache_idx(pc_base)) + idx;
     fetch_packet = '{
       instr_word: instr_word[instr_idx],
-      pc:         pc_base + addr_t'(idx) * addr_t'(4)
+      pc:         pc_base + addr_t'(idx) * addr_t'(4),
+      pred_info:  pred_info[idx]
     };
     return fetch_packet;
   endfunction
@@ -243,6 +246,27 @@ module instr_fetch
   );
     return pc[ICACHE_INSTR_LOG_CNT + 1 : 2];
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "instr_fetch",
+        $sformatf(
+          "pc_valid=%0b pc_base=%016h pc_mask=%b ic_valid=%0b ic_done=%0b if_valid=%b if_consume=%0b recover=%0b recover_addr=%016h flush=%0b\n",
+          pc_if_reg_dst_i.valid,
+          pc_if_reg_dst_i.pc_base,
+          pc_if_reg_dst_i.mask,
+          icache_req_io.valid,
+          icache_req_io.done,
+          valid_d,
+          if_id_reg_src_o.consume,
+          in_recover_d,
+          icache_recover_addr_d,
+          if_id_reg_src_o.flush
+        )
+      );
+    end
+  end
 
 endmodule
 

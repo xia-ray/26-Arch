@@ -62,8 +62,13 @@ package core_common_pkg;
     BR_BGEU
   } br_type_e;
   typedef struct packed {
+    logic predicted_taken;
+    common::addr_t predicted_target;
+  } pred_info_t;
+  typedef struct packed {
     logic jmp, use_pc;
     br_type_e br_type;
+    pred_info_t pred_info;
   } br_instr_t;
 
   /* Load Store Instruction */

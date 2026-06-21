@@ -12,7 +12,7 @@ module issue_queue_wakeup
     output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs1_o,
     output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs2_o,
     input core_backend_pkg::issue_queue_entry_t entries_i[ISSUE_QUEUE_SIZE],
-    prf_write.receive preg_wreq_i[core_conf_pkg::ISSUE_WIDTH]
+    prf_write.receive preg_wreq_i
 );
 
   always_comb begin
@@ -27,8 +27,8 @@ module issue_queue_wakeup
 
     // normal dataflow
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      wb_valid[i] = preg_wreq_i[i].valid;
-      wb_rd[i] = preg_wreq_i[i].rd;
+      wb_valid[i] = preg_wreq_i.valid[i];
+      wb_rd[i] = preg_wreq_i.rd[i];
     end
 
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin

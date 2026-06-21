@@ -5,43 +5,51 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
 module commit
 (
     input logic clk, rst,
+    // rob & lsq head
     rob_cmt.req rob_cmt_req_io,
     lsq_cmt.req lsq_cmt_req_io,
-    crf_write.emit creg_wreq_o[core_conf_pkg::ISSUE_WIDTH],
+    // architecture register file
+    crf_write.emit creg_wreq_o,
+    // for store instructions
+    dcache_wbus.req dcache_wreq_io,
+    // free rat & prf
     rat_free.emit rat_free_o,
-    dcache_wbus.req dcache_wreq_io[core_conf_pkg::ISSUE_WIDTH]
+    prf_free.emit prf_free_o
 );
-
-  `UNUSED_OK({clk, rst});
 
   always_comb begin
     core_common_pkg::issue_size_t cmt_cnt;
     core_common_pkg::issue_size_t lsq_cmt_cnt;
     core_common_pkg::issue_size_t rat_free_cnt;
+    int rat_free_idx;
 
     // default
     cmt_cnt = '0;
     lsq_cmt_cnt = '0;
     rat_free_cnt = '0;
+    rat_free_idx = 0;
     rob_cmt_req_io.cmt_cnt = '0;
     lsq_cmt_req_io.cmt_cnt = '0;
     rat_free_o.valid_cnt = '0;
     rat_free_o.addr = '{default: '0};
+    prf_free_o.valid_cnt = '0;
+    prf_free_o.addr = '{default: '0};
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      creg_wreq_o[i].valid = 1'b0;
-      creg_wreq_o[i].rd = rob_cmt_req_io.entries[i].creg_dst.rd;
-      creg_wreq_o[i].data = rob_cmt_req_io.entries[i].dst_data;
-      dcache_wreq_io[i].valid = 1'b0;
-      dcache_wreq_io[i].addr = lsq_cmt_req_io.entries[i].addr;
-      dcache_wreq_io[i].strobe = lsq_cmt_req_io.entries[i].strobe;
-      dcache_wreq_io[i].data = lsq_cmt_req_io.entries[i].data;
-      dcache_wreq_io[i].ack = 1'b0;
+      creg_wreq_o.valid[i] = 1'b0;
+      creg_wreq_o.rd[i] = rob_cmt_req_io.entries[i].creg_dst.rd;
+      creg_wreq_o.data[i] = rob_cmt_req_io.entries[i].dst_data;
+      dcache_wreq_io.valid[i] = 1'b0;
+      dcache_wreq_io.addr[i] = lsq_cmt_req_io.entries[i].addr;
+      dcache_wreq_io.strobe[i] = lsq_cmt_req_io.entries[i].strobe;
+      dcache_wreq_io.data[i] = lsq_cmt_req_io.entries[i].data;
+      dcache_wreq_io.ack[i] = 1'b0;
     end
 
     // normal dataflow
@@ -55,22 +63,25 @@ module commit
     lsq_cmt_req_io.cmt_cnt = lsq_cmt_cnt;
 
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      creg_wreq_o[i].valid = get_creg_commit(i, cmt_cnt, rob_cmt_req_io.entries);
-      creg_wreq_o[i].rd = rob_cmt_req_io.entries[i].creg_dst.rd;
-      creg_wreq_o[i].data = rob_cmt_req_io.entries[i].dst_data;
+      creg_wreq_o.valid[i] = get_creg_commit(i, cmt_cnt, rob_cmt_req_io.entries);
+      creg_wreq_o.rd[i] = rob_cmt_req_io.entries[i].creg_dst.rd;
+      creg_wreq_o.data[i] = rob_cmt_req_io.entries[i].dst_data;
     end
 
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       if (get_rat_free_commit(i, cmt_cnt, rob_cmt_req_io.entries)) begin
-        rat_free_o.addr[rat_free_cnt] = rob_cmt_req_io.entries[i].stale_preg_dst.rd;
+        rat_free_o.addr[rat_free_idx] = rob_cmt_req_io.entries[i].stale_preg_dst.rd;
         rat_free_cnt++;
+        rat_free_idx++;
       end
     end
     rat_free_o.valid_cnt = rat_free_cnt;
+    prf_free_o.valid_cnt = rat_free_cnt;
+    prf_free_o.addr = rat_free_o.addr;
 
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      dcache_wreq_io[i].valid = get_store_commit(i, lsq_cmt_cnt, lsq_cmt_req_io.entries);
-      dcache_wreq_io[i].ack = dcache_wreq_io[i].valid;
+      dcache_wreq_io.valid[i] = get_store_commit(i, lsq_cmt_cnt, lsq_cmt_req_io.entries);
+      dcache_wreq_io.ack[i] = dcache_wreq_io.valid[i];
     end
 
     // control overwrite
@@ -142,6 +153,27 @@ module commit
     return core_common_pkg::issue_size_t'(idx) < lsq_cmt_cnt &&
         lsq_entries[idx].ls_type == core_common_pkg::LS_STORE;
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "commit",
+        $sformatf(
+          "rob_valid=%0d rob_cmt=%0d lsq_valid=%0d lsq_cmt=%0d creg0=%0b rd0=%0d data0=%016h rat_free=%0d store0=%0b store_done0=%0b\n",
+          rob_cmt_req_io.valid_cnt,
+          rob_cmt_req_io.cmt_cnt,
+          lsq_cmt_req_io.valid_cnt,
+          lsq_cmt_req_io.cmt_cnt,
+          creg_wreq_o.valid[0],
+          creg_wreq_o.rd[0],
+          creg_wreq_o.data[0],
+          rat_free_o.valid_cnt,
+          dcache_wreq_io.valid[0],
+          dcache_wreq_io.done[0]
+        )
+      );
+    end
+  end
 
 endmodule
 

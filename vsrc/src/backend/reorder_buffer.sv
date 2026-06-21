@@ -4,6 +4,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -54,7 +55,9 @@ module reorder_buffer
         entries_d[tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]] =
             make_entry(
               tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0],
-              dispatch_resp_io.instr_packet[i]
+              dispatch_resp_io.instr_packet[i],
+              dispatch_resp_io.preg_dst[i],
+              dispatch_resp_io.stale_preg_dst[i]
             );
         tail_ptr_d++;
         count_d++;
@@ -64,6 +67,7 @@ module reorder_buffer
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       if (core_common_pkg::issue_size_t'(i) < complete_i.valid_cnt) begin
         entries_d[complete_i.rob_indices[i]].complete = 1'b1;
+        entries_d[complete_i.rob_indices[i]].dst_data = complete_i.dst_data[i];
       end
     end
 
@@ -98,7 +102,9 @@ module reorder_buffer
 
   function automatic rob_entry_t make_entry(
     input core_backend_pkg::rob_idx_t idx,
-    input core_common_pkg::instr_packet_t instr_packet
+    input core_common_pkg::instr_packet_t instr_packet,
+    input core_backend_pkg::preg_dst_t preg_dst,
+    input core_backend_pkg::preg_dst_t stale_preg_dst
   );
     return '{
       idx: idx,
@@ -106,8 +112,8 @@ module reorder_buffer
       instr_word: instr_packet.instr_word,
       pc: instr_packet.pc,
       creg_dst: instr_packet.reg_path.dst,
-      preg_dst: '0,
-      stale_preg_dst: '0,
+      preg_dst: preg_dst,
+      stale_preg_dst: stale_preg_dst,
       dst_data: '0,
       is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS
     };
@@ -116,10 +122,30 @@ module reorder_buffer
   function automatic core_common_pkg::issue_size_t get_head_cnt(
     input core_backend_pkg::rob_size_t count
   );
-    return count < core_conf_pkg::ISSUE_WIDTH ?
+    return int'(count) < core_conf_pkg::ISSUE_WIDTH ?
         core_common_pkg::issue_size_t'(count) :
         core_common_pkg::issue_size_t'(core_conf_pkg::ISSUE_WIDTH);
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "reorder_buffer",
+        $sformatf(
+          "count=%0d count_d=%0d head=%0d tail=%0d dispatch_valid=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          count_q,
+          count_d,
+          head_ptr_q,
+          tail_ptr_q,
+          dispatch_resp_io.valid,
+          complete_i.valid_cnt,
+          cmt_resp_io.valid_cnt,
+          cmt_resp_io.cmt_cnt,
+          recover_i.valid
+        )
+      );
+    end
+  end
 
 endmodule
 

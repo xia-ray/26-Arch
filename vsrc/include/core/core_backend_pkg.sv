@@ -106,7 +106,8 @@ package core_backend_pkg;
     spec_mask_t instr_mask;
   } div_exec_packet_t;
   typedef struct packed {
-    pdata_src_t src_data;
+    common::addr_t addr;
+    common::word_t store_data;
     preg_dst_t dst_reg;
     core_common_pkg::ls_instr_t instr;
     rob_idx_t rob_idx;
@@ -196,6 +197,7 @@ package core_backend_pkg;
 
   /* Load Store Queue */
   typedef struct packed {
+    logic valid;
     core_common_pkg::ls_type_e ls_type;
     common::msize_t size;
     common::strobe_t strobe;
@@ -216,6 +218,8 @@ package core_backend_pkg;
   typedef struct packed {
     logic addr_ready;
     logic possible_hazard;
+    common::addr_t addr;
+    common::word_t store_data;
   } lsq_issue_status_t;
   typedef struct packed {
     common::addr_t addr;

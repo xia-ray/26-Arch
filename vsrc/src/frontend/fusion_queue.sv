@@ -4,6 +4,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/frontend/interface.sv"
 `include "src/interface.sv"
@@ -204,6 +205,26 @@ module fusion_queue
   );
     return tail_idx + queue_idx_t'(offset);
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "fusion_queue",
+        $sformatf(
+          "count=%0d count_d=%0d head=%0d tail=%0d in_valid=%b in_consume=%0d out_valid=%b out_consume=%0d flush=%0b\n",
+          count_q,
+          count_d,
+          head_idx_q,
+          tail_idx_q,
+          id_fusion_reg_dst_i.valid,
+          id_fusion_reg_dst_i.consume_cnt,
+          frontend_backend_reg_src.valid,
+          frontend_backend_reg_src.consume_cnt,
+          frontend_backend_reg_src.flush
+        )
+      );
+    end
+  end
 endmodule
 
 `endif

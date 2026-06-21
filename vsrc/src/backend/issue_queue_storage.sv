@@ -4,6 +4,7 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
 
@@ -97,6 +98,23 @@ module issue_queue_storage
     out.rs2_ready = !packet.reg_path.src.use_rs2 || status[packet.reg_path.src.rs2];
     return out;
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "issue_queue_storage",
+        $sformatf(
+          "dispatch_cnt=%0d consume=%0d select=%b wakeup_rs1=%b wakeup_rs2=%b ctrl=%0b\n",
+          dispatch_i.valid_cnt,
+          dispatch_i.consume_cnt,
+          select_i,
+          wakeup_rs1_i,
+          wakeup_rs2_i,
+          dispatch_i.ctrl
+        )
+      );
+    end
+  end
 
 endmodule
 

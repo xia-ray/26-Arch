@@ -145,13 +145,16 @@ module icache
       end
 
       if (state_q == IcacheMiss && bus_req_io.done) begin
-        valid_q[get_set_idx(miss_addr_q)][replace_way_q[get_set_idx(miss_addr_q)]] <= 1'b1;
-        tag_q[get_set_idx(miss_addr_q)][replace_way_q[get_set_idx(miss_addr_q)]] <=
-            get_tag(miss_addr_q);
-        data_q[get_set_idx(miss_addr_q)][replace_way_q[get_set_idx(miss_addr_q)]] <=
-            bus_req_io.data;
-        replace_way_q[get_set_idx(miss_addr_q)] <=
-            replace_way_q[get_set_idx(miss_addr_q)] + way_idx_t'(1);
+        set_idx_t fill_set;
+        way_idx_t fill_way;
+
+        fill_set = get_set_idx(miss_addr_q);
+        fill_way = replace_way_q[fill_set];
+
+        valid_q[fill_set][fill_way] <= 1'b1;
+        tag_q[fill_set][fill_way] <= get_tag(miss_addr_q);
+        data_q[fill_set][fill_way] <= bus_req_io.data;
+        replace_way_q[fill_set] <= fill_way + way_idx_t'(1);
       end
     end
   end
@@ -207,6 +210,26 @@ module icache
   function automatic tag_t get_tag(input addr_t addr);
     return addr[common::XLEN - 1 : ICACHE_SET_LOG_CNT + LINE_BYTE_LOG_CNT];
   endfunction
+
+  always_ff @(posedge clk) begin
+    if (!rst) begin
+      core_log_pkg::file_log(
+        "icache",
+        $sformatf(
+          "state=%0d state_d=%0d req_valid=%0b req_addr=%016h resp_valid=%0b resp_ack=%0b bus_valid=%0b bus_done=%0b miss_addr=%016h\n",
+          state_q,
+          state_d,
+          resp_io.valid,
+          resp_io.addr,
+          response_valid_q,
+          resp_io.ack,
+          bus_req_io.valid,
+          bus_req_io.done,
+          miss_addr_q
+        )
+      );
+    end
+  end
 
 endmodule
 
