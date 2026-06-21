@@ -45,7 +45,6 @@ module issue_queue
   assign entries_o = entries_q;
 
   always_comb begin
-    core_common_pkg::issue_size_t free_cnt;
     core_common_pkg::issue_size_t insert_cnt;
     int rr_idx;
     int lsu_idx;
@@ -59,7 +58,6 @@ module issue_queue
 
     // default
     entries_d = entries_q;
-    free_cnt = '0;
     insert_cnt = '0;
     rr_idx = 0;
     lsu_idx = 0;
@@ -86,12 +84,7 @@ module issue_queue
       wb_rd[i] = preg_wreq_i.rd[i];
     end
 
-    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
-      if (!entries_q[i].valid) begin
-        free_cnt++;
-      end
-    end
-    insert_cnt = dispatch_i.valid_cnt < free_cnt ? dispatch_i.valid_cnt : free_cnt;
+    insert_cnt = get_insert_cnt(entries_q, dispatch_i.valid_cnt);
     dispatch_i.consume_cnt = insert_cnt;
 
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
@@ -111,12 +104,14 @@ module issue_queue
 
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
       core_backend_pkg::rob_size_t order;
+      issue_queue_entry_t entry;
       logic fu_ready;
       logic lsu_ready;
       core_backend_pkg::fu_lane_t lane;
 
+      entry = entries_q[i];
       order = core_backend_pkg::rob_size_t'(
-        entries_d[i].packet.rob_idx - rob_head_idx_i[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]
+        entry.packet.rob_idx - rob_head_idx_i[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]
       );
       fu_ready = 1'b0;
       lsu_ready = 1'b0;
@@ -124,7 +119,7 @@ module issue_queue
       for (int lsu = 0; lsu < LSU_CNT; lsu++) begin
         lsu_ready |= lsu_available_i[lsu];
       end
-      unique case (entries_d[i].packet.instr.instr_type)
+      unique case (entry.packet.instr.instr_type)
         core_common_pkg::INSTR_ALU: begin
           for (int alu = 0; alu < ALU_CNT; alu++) begin
             if (!fu_ready && alu_available_i[alu]) begin
@@ -160,8 +155,8 @@ module issue_queue
         default: begin
         end
       endcase
-      if (is_issuable(entries_d[i])) begin
-        if (entries_d[i].packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
+      if (is_issuable(entry)) begin
+        if (entry.packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
           if (lsu_ready && (!lsu_valid || order < lsu_order)) begin
             lsu_valid = 1'b1;
             lsu_order = order;
@@ -179,7 +174,7 @@ module issue_queue
     if (rr_valid) begin
       rr_packet_o.valid_cnt = core_common_pkg::issue_size_t'(1);
       rr_packet_o.issue_packet[0] = '{
-        packet: entries_d[rr_idx].packet,
+        packet: entries_q[rr_idx].packet,
         lane: rr_lane
       };
       if (rr_packet_o.consume_cnt != '0) begin
@@ -190,9 +185,9 @@ module issue_queue
     if (lsu_valid) begin
       lsu_packet_o.valid[0] = 1'b1;
       lsu_packet_o.exec_packet[0] = make_lsu_packet(
-        entries_d[lsu_idx].packet,
-        lsq_status_i[entries_d[lsu_idx].packet.lsq_idx].addr,
-        lsq_status_i[entries_d[lsu_idx].packet.lsq_idx].store_data
+        entries_q[lsu_idx].packet,
+        lsq_status_i[entries_q[lsu_idx].packet.lsq_idx].addr,
+        lsq_status_i[entries_q[lsu_idx].packet.lsq_idx].store_data
       );
       if (lsu_packet_o.consume[0]) begin
         entries_d[lsu_idx].valid = 1'b0;
@@ -276,6 +271,21 @@ module issue_queue
         entry.packet.rs1_ready &&
         entry.packet.rs2_ready &&
         !entry.packet.ls_possible_hazard;
+  endfunction
+
+  function automatic core_common_pkg::issue_size_t get_insert_cnt(
+    input issue_queue_entry_t entries[ISSUE_QUEUE_SIZE],
+    input core_common_pkg::issue_size_t requested_cnt
+  );
+    core_common_pkg::issue_size_t insert_cnt;
+
+    insert_cnt = '0;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      if (!entries[i].valid && insert_cnt < requested_cnt) begin
+        insert_cnt++;
+      end
+    end
+    return insert_cnt;
   endfunction
 
   function automatic core_backend_pkg::lsu_exec_packet_t make_lsu_packet(

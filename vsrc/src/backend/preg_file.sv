@@ -12,7 +12,7 @@
 /**
  * Physical register file.
  *
- * Does not forward data from write ports to the read ports.
+ * Read responses are combinational from registered values.
  */
 module preg_file
   import core_conf_pkg::ISSUE_WIDTH;

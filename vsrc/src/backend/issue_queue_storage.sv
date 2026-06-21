@@ -28,24 +28,14 @@ module issue_queue_storage
   assign entries_o = entries_q;
 
   always_comb begin
-    core_common_pkg::issue_size_t free_cnt;
-
     // default
     entries_d = entries_q;
-    free_cnt = '0;
     dispatch_i.consume_cnt = '0;
     dispatch_i.ctrl = 1'b0;
     dispatch_i.ctrl_data = '0;
 
     // normal dataflow
-    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
-      if (!entries_q[i].valid) begin
-        free_cnt++;
-      end
-    end
-    dispatch_i.consume_cnt = dispatch_i.valid_cnt < free_cnt ?
-        dispatch_i.valid_cnt :
-        free_cnt;
+    dispatch_i.consume_cnt = get_insert_cnt(entries_q, dispatch_i.valid_cnt);
 
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
       if (entries_d[i].valid) begin
@@ -97,6 +87,21 @@ module issue_queue_storage
     out.rs1_ready = status[packet.reg_path.src.rs1];
     out.rs2_ready = !packet.reg_path.src.use_rs2 || status[packet.reg_path.src.rs2];
     return out;
+  endfunction
+
+  function automatic core_common_pkg::issue_size_t get_insert_cnt(
+    input core_backend_pkg::issue_queue_entry_t entries[ISSUE_QUEUE_SIZE],
+    input core_common_pkg::issue_size_t requested_cnt
+  );
+    core_common_pkg::issue_size_t insert_cnt;
+
+    insert_cnt = '0;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      if (!entries[i].valid && insert_cnt < requested_cnt) begin
+        insert_cnt++;
+      end
+    end
+    return insert_cnt;
   endfunction
 
   always_ff @(posedge clk) begin
