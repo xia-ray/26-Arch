@@ -38,16 +38,19 @@ module branch_pred
 
   /* Prediction Response */
   always_comb begin
-    resp_io.next_pc = pred_target(resp_io.curr_pc, btb_entries);
+    addr_t scan_pc;
+
+    scan_pc = resp_io.use_rd ? resp_io.rd_pc : pred_target(resp_io.curr_pc, btb_entries);
+    resp_io.next_pc = scan_pc;
     resp_io.tail_idx = '1;
     resp_io.tail_pc_br = 1'b0;
     resp_io.tail_pc_br_target = '0;
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (btb_hit(resp_io.next_pc + 4 * i, btb_entries) &&
-          btb_entries[btb_idx(resp_io.next_pc + 4 * i)].bp >= WEAK_TAKE) begin
+      if (btb_hit(scan_pc + 4 * i, btb_entries) &&
+          btb_entries[btb_idx(scan_pc + 4 * i)].bp >= WEAK_TAKE) begin
         resp_io.tail_idx = core_conf_pkg::ISSUE_LOG_WIDTH'(i);
         resp_io.tail_pc_br = 1'b1;
-        resp_io.tail_pc_br_target = btb_entries[btb_idx(resp_io.next_pc + 4 * i)].target;
+        resp_io.tail_pc_br_target = btb_entries[btb_idx(scan_pc + 4 * i)].target;
         break;
       end
     end
@@ -177,8 +180,10 @@ module branch_pred
         core_log_pkg::file_log(
           "branch_pred",
           $sformatf(
-            "predict curr_pc=%016h next_pc=%016h tail_idx=%0d tail_br=%0b tail_target=%016h\n",
+            "predict curr_pc=%016h use_rd=%0b rd_pc=%016h next_pc=%016h tail_idx=%0d tail_br=%0b tail_target=%016h\n",
             resp_io.curr_pc,
+            resp_io.use_rd,
+            resp_io.rd_pc,
             resp_io.next_pc,
             resp_io.tail_idx,
             resp_io.tail_pc_br,

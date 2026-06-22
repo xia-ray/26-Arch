@@ -198,10 +198,19 @@ module bru
       core_log_pkg::file_log(
         "bru",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b br_valid=%0b br_valid_d=%0b br_done=%0b complete_valid=%0b complete_d=%0b origin=%016h target=%016h correct=%0b ctrl=%0b\n",
+          "idx=%0d in_valid=%0b in_consume=%0b pc=%016h rob=%0d data1=%016h data2=%016h imm=%016h pred_taken=%0b pred_target=%016h mask=%b spec=%b br_valid=%0b br_valid_d=%0b br_done=%0b complete_valid=%0b complete_d=%0b origin=%016h target=%016h take=%0b correct=%0b ctrl=%0b\n",
           BruIdx,
           exec_packet_i.valid[BruIdx],
           exec_packet_i.consume[BruIdx],
+          exec_packet_i.exec_packet[BruIdx].src_data.pc,
+          exec_packet_i.exec_packet[BruIdx].rob_idx,
+          exec_packet_i.exec_packet[BruIdx].src_data.data1,
+          exec_packet_i.exec_packet[BruIdx].src_data.data2,
+          exec_packet_i.exec_packet[BruIdx].src_data.imm,
+          exec_packet_i.exec_packet[BruIdx].instr.pred_info.predicted_taken,
+          exec_packet_i.exec_packet[BruIdx].instr.pred_info.predicted_target,
+          exec_packet_i.exec_packet[BruIdx].instr_mask,
+          exec_packet_i.exec_packet[BruIdx].spec_mask,
           br_valid_q,
           br_valid_d,
           br_packet_o.done[BruIdx],
@@ -209,6 +218,7 @@ module bru
           completion_valid_d,
           br_packet_d.origin,
           br_packet_d.target,
+          br_packet_d.take_branch,
           br_packet_d.pred_correct,
           completion_packet_o.ctrl[BruIdx]
         )

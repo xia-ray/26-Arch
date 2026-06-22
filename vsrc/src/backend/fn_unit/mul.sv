@@ -20,7 +20,16 @@ module mul
     fu_completion_reg.src completion_packet_o
 );
 
+  typedef logic [6:0] step_cnt_t;
+  typedef logic [127:0] product_t;
+
   completion_packet_t completion_packet_d, completion_packet_q;
+  mul_exec_packet_t packet_d, packet_q;
+  product_t product_d, product_q;
+  product_t multiplicand_d, multiplicand_q;
+  common::word_t multiplier_d, multiplier_q;
+  step_cnt_t step_cnt_d, step_cnt_q;
+  logic busy_d, busy_q;
   logic valid_d, valid_q;
 
   assign completion_packet_o.valid[MulIdx] = valid_q;
@@ -30,35 +39,75 @@ module mul
 
   always_comb begin
     logic ready;
-    completion_packet_t next_packet;
+    logic accept;
+    product_t next_product;
+    mul_exec_packet_t next_packet;
 
     // default
     completion_packet_d = completion_packet_q;
+    packet_d = packet_q;
+    product_d = product_q;
+    multiplicand_d = multiplicand_q;
+    multiplier_d = multiplier_q;
+    step_cnt_d = step_cnt_q;
+    busy_d = busy_q;
     valid_d = valid_q;
 
-    ready = !valid_q || completion_packet_o.consume[MulIdx];
-    next_packet = get_completion_packet(exec_packet_i.exec_packet[MulIdx]);
+    ready = !busy_q && (!valid_q || completion_packet_o.consume[MulIdx]);
+    accept = exec_packet_i.valid[MulIdx] && ready;
+    next_product = product_q;
+    next_packet = exec_packet_i.exec_packet[MulIdx];
 
-    exec_packet_i.consume[MulIdx] = exec_packet_i.valid[MulIdx] && ready;
+    exec_packet_i.consume[MulIdx] = accept;
 
     // normal dataflow
     if (completion_packet_o.consume[MulIdx]) begin
       valid_d = 1'b0;
     end
 
-    if (exec_packet_i.valid[MulIdx] && exec_packet_i.consume[MulIdx]) begin
-      completion_packet_d = next_packet;
-      valid_d = 1'b1;
+    if (busy_q) begin
+      next_product = get_next_product(product_q, multiplicand_q, multiplier_q);
+      product_d = next_product;
+      multiplicand_d = multiplicand_q << 1;
+      multiplier_d = multiplier_q >> 1;
+      step_cnt_d = step_cnt_q - step_cnt_t'(1);
+
+      if (step_cnt_q == step_cnt_t'(1)) begin
+        completion_packet_d = get_completion_packet(packet_q, next_product);
+        valid_d = 1'b1;
+        busy_d = 1'b0;
+        step_cnt_d = '0;
+      end
+    end
+
+    if (accept) begin
+      packet_d = next_packet;
+      product_d = '0;
+      multiplicand_d = get_multiplicand(next_packet);
+      multiplier_d = get_multiplier(next_packet);
+      step_cnt_d = get_step_cnt(next_packet.instr.wd);
+      busy_d = 1'b1;
     end
 
     // control overwrite
-    if (completion_packet_o.ctrl[MulIdx] && valid_d) begin
-      if (is_flushed(completion_packet_o.ctrl[MulIdx], completion_packet_o.ctrl_data[MulIdx],
-                     completion_packet_d.instr_mask)) begin
-        valid_d = 1'b0;
-      end else begin
-        completion_packet_d =
-            packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[MulIdx]);
+    if (completion_packet_o.ctrl[MulIdx]) begin
+      if (valid_d) begin
+        if (is_flushed(completion_packet_o.ctrl[MulIdx], completion_packet_o.ctrl_data[MulIdx],
+                       completion_packet_d.instr_mask)) begin
+          valid_d = 1'b0;
+        end else begin
+          completion_packet_d =
+              packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[MulIdx]);
+        end
+      end
+
+      if (busy_d) begin
+        if (is_flushed(completion_packet_o.ctrl[MulIdx], completion_packet_o.ctrl_data[MulIdx],
+                       packet_d.instr_mask)) begin
+          busy_d = 1'b0;
+        end else begin
+          packet_d = exec_packet_after_ctrl(packet_d, completion_packet_o.ctrl_data[MulIdx]);
+        end
       end
     end
   end
@@ -66,9 +115,21 @@ module mul
   always_ff @(posedge clk) begin
     if (rst) begin
       completion_packet_q <= '0;
+      packet_q <= '0;
+      product_q <= '0;
+      multiplicand_q <= '0;
+      multiplier_q <= '0;
+      step_cnt_q <= '0;
+      busy_q <= 1'b0;
       valid_q <= 1'b0;
     end else begin
       completion_packet_q <= completion_packet_d;
+      packet_q <= packet_d;
+      product_q <= product_d;
+      multiplicand_q <= multiplicand_d;
+      multiplier_q <= multiplier_d;
+      step_cnt_q <= step_cnt_d;
+      busy_q <= busy_d;
       valid_q <= valid_d;
     end
   end
@@ -92,25 +153,58 @@ module mul
     return out;
   endfunction
 
+  function automatic mul_exec_packet_t exec_packet_after_ctrl(
+    input mul_exec_packet_t packet,
+    input core_backend_pkg::ctrl_data_t ctrl_data
+  );
+    mul_exec_packet_t out;
+
+    out = packet;
+    out.instr_mask = core_backend_pkg::ctrl_apply_mask(ctrl_data, packet.instr_mask);
+    return out;
+  endfunction
+
   function automatic completion_packet_t get_completion_packet(
-    input mul_exec_packet_t packet
+    input mul_exec_packet_t packet,
+    input product_t product
   );
     return '{
       dst_reg: packet.dst_reg,
-      dst_data: get_result(packet),
+      dst_data: get_result(packet, product),
       rob_idx: packet.rob_idx,
       instr_mask: packet.instr_mask
     };
   endfunction
 
-  function automatic common::word_t get_result(input mul_exec_packet_t packet);
-    logic [127:0] product;
+  function automatic product_t get_next_product(
+    input product_t product,
+    input product_t multiplicand,
+    input common::word_t multiplier
+  );
+    return multiplier[0] ? product + multiplicand : product;
+  endfunction
+
+  function automatic product_t get_multiplicand(input mul_exec_packet_t packet);
     common::word_t lhs;
-    common::word_t rhs;
 
     lhs = get_operand(packet.src_data.data1, packet.instr.wd, packet.instr.lhs_sgn);
+    return {64'b0, get_abs_operand(lhs, is_negative(lhs, packet.instr.lhs_sgn))};
+  endfunction
+
+  function automatic common::word_t get_multiplier(input mul_exec_packet_t packet);
+    common::word_t rhs;
+
     rhs = get_operand(packet.src_data.data2, packet.instr.wd, packet.instr.rhs_sgn);
-    product = multiply(lhs, rhs, packet.instr.lhs_sgn, packet.instr.rhs_sgn);
+    return get_abs_operand(rhs, is_negative(rhs, packet.instr.rhs_sgn));
+  endfunction
+
+  function automatic common::word_t get_result(
+    input mul_exec_packet_t packet,
+    input product_t unsigned_product
+  );
+    product_t product;
+
+    product = get_product_negative(packet) ? product_t'(-unsigned_product) : unsigned_product;
     if (packet.instr.mul_op == core_common_pkg::MUL_HIGH) begin
       return packet.instr.wd ? common::word_t'($signed(product[63:32])) : product[127:64];
     end
@@ -128,18 +222,31 @@ module mul
     return sgn ? common::word_t'($signed(value[31:0])) : {32'b0, value[31:0]};
   endfunction
 
-  function automatic logic [127:0] multiply(
-    input common::word_t lhs,
-    input common::word_t rhs,
-    input logic lhs_sgn,
-    input logic rhs_sgn
+  function automatic common::word_t get_abs_operand(
+    input common::word_t operand,
+    input logic negative
   );
-    logic signed [127:0] lhs_ext;
-    logic signed [127:0] rhs_ext;
+    return negative ? common::word_t'(-operand) : operand;
+  endfunction
 
-    lhs_ext = lhs_sgn ? {{64{lhs[63]}}, lhs} : {64'b0, lhs};
-    rhs_ext = rhs_sgn ? {{64{rhs[63]}}, rhs} : {64'b0, rhs};
-    return lhs_ext * rhs_ext;
+  function automatic logic get_product_negative(input mul_exec_packet_t packet);
+    common::word_t lhs;
+    common::word_t rhs;
+
+    lhs = get_operand(packet.src_data.data1, packet.instr.wd, packet.instr.lhs_sgn);
+    rhs = get_operand(packet.src_data.data2, packet.instr.wd, packet.instr.rhs_sgn);
+    return is_negative(lhs, packet.instr.lhs_sgn) ^ is_negative(rhs, packet.instr.rhs_sgn);
+  endfunction
+
+  function automatic logic is_negative(
+    input common::word_t operand,
+    input logic sgn
+  );
+    return sgn && operand[63];
+  endfunction
+
+  function automatic step_cnt_t get_step_cnt(input logic wd);
+    return wd ? step_cnt_t'(32) : step_cnt_t'(64);
   endfunction
 
   always_ff @(posedge clk) begin
@@ -147,10 +254,12 @@ module mul
       core_log_pkg::file_log(
         "mul",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
+          "idx=%0d in_valid=%0b in_consume=%0b busy=%0b step=%0d valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
           MulIdx,
           exec_packet_i.valid[MulIdx],
           exec_packet_i.consume[MulIdx],
+          busy_q,
+          step_cnt_q,
           valid_q,
           valid_d,
           completion_packet_o.consume[MulIdx],

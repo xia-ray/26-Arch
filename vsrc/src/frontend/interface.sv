@@ -6,10 +6,21 @@
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
 
+/*
+ * Handshake convention:
+ * - Ordered instruction batches use valid_cnt and consume_cnt. The valid
+ *   packets are lanes [0:valid_cnt-1], and consume_cnt consumes a prefix of
+ *   that compact list.
+ * - valid/consume masks are for scalar packets or explicitly documented lane
+ *   masks. An ordered instruction-batch mask must not use consume_cnt.
+ */
+
 /**
  * Interface for requesting a branch prediction.
  *
  * next_pc indicate the start of the next sequence of pcs.
+ * If use_rd is set, next_pc starts a prediction sequence at rd_pc. Otherwise,
+ * next_pc starts after curr_pc according to the predictor.
  * tail_idx indicate the ending index of the next pcs:
  * So if tail_idx = 0, then there only 1 pc is predicted (next_pc);
  * if tail_idx = 2, then 3 pcs are predicted (next_pc, next_pc + 4,
@@ -19,6 +30,8 @@
  */
 interface br_pred;
   common::addr_t curr_pc;
+  common::addr_t rd_pc;
+  logic use_rd;
   logic tail_pc_br;
   common::addr_t tail_pc_br_target;
   common::addr_t next_pc;
@@ -26,6 +39,8 @@ interface br_pred;
 
   modport req(
     output curr_pc,
+    output rd_pc,
+    output use_rd,
     input next_pc,
     input tail_pc_br,
     input tail_pc_br_target,
@@ -34,6 +49,8 @@ interface br_pred;
 
   modport resp(
     input curr_pc,
+    input rd_pc,
+    input use_rd,
     output next_pc,
     output tail_pc_br,
     output tail_pc_br_target,
@@ -83,6 +100,15 @@ interface pc_if_reg;
     output  flush,
     output  flush_info
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume, valid, flush})) begin
+      assert (!consume || valid || flush)
+        else $error("pc_if_reg consumed an invalid packet");
+    end
+  end
+`endif
 endinterface // pc_if_reg
 
 /**
@@ -121,6 +147,8 @@ endinterface // icache
  *
  * Within one batch, lower indices correspond to older/lower-address
  * instructions and must preserve program order.
+ * The valid mask may be sparse when pc_base is aligned below the first active
+ * pc. The scalar consume accepts the whole valid mask.
  * flush & flush_info should be relayed up the pipeline to the pc.
  */
 interface if_id_reg;
@@ -145,6 +173,15 @@ interface if_id_reg;
     output flush,
     output flush_info
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume, valid, flush})) begin
+      assert (!consume || |valid || flush)
+        else $error("if_id_reg consumed an invalid packet");
+    end
+  end
+`endif
 endinterface // pc_if_reg
 
 /**
@@ -152,18 +189,20 @@ endinterface // pc_if_reg
  *
  * Within one batch, lower indices correspond to older/lower-address
  * instructions and must preserve program order.
+ * valid_cnt and consume_cnt describe a compact ordered packet list:
+ * decode_packet[0:valid_cnt-1] are valid.
  * flush & flush_info should be relayed up the pipeline to the pc.
  */
 interface id_fusion_reg;
   core_frontend_pkg::decode_packet_t decode_packet[core_conf_pkg::ISSUE_WIDTH];
-  logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] valid;
-  logic[core_conf_pkg::ISSUE_LOG_WIDTH : 0] consume_cnt;
+  core_common_pkg::issue_size_t valid_cnt;
+  core_common_pkg::issue_size_t consume_cnt;
   logic flush;
   core_common_pkg::flush_info_t flush_info;
 
   modport src(
     output decode_packet,
-    output valid,
+    output valid_cnt,
     input consume_cnt,
     input flush,
     input flush_info
@@ -171,11 +210,20 @@ interface id_fusion_reg;
 
   modport dst(
     input decode_packet,
-    input valid,
+    input valid_cnt,
     output consume_cnt,
     output flush,
     output flush_info
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume_cnt, valid_cnt, flush})) begin
+      assert (consume_cnt <= valid_cnt || flush)
+        else $error("id_fusion_reg consumed more packets than valid_cnt");
+    end
+  end
+`endif
 endinterface // id_fusion_reg
 
 `endif

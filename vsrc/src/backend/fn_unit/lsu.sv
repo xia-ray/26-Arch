@@ -41,6 +41,45 @@ module lsu
 
   always_comb begin
     lsu_exec_packet_t packet;
+    common::addr_t addr;
+
+    // default
+    packet = exec_packet_i.exec_packet[LsuIdx];
+    addr = packet.addr;
+    exec_packet_i.ctrl[LsuIdx] = completion_packet_o.ctrl[LsuIdx];
+    exec_packet_i.ctrl_data[LsuIdx] = completion_packet_o.ctrl_data[LsuIdx];
+    lsq_fwd_o.addr[LsuIdx] = addr;
+    lsq_fwd_o.size[LsuIdx] = packet.instr.size;
+    lsq_fwd_o.idx[LsuIdx] = packet.lsq_idx;
+    dcache_rreq_io.addr[LsuIdx] = addr;
+
+    // normal dataflow
+
+    // control overwrite
+  end
+
+  always_comb begin
+    lsu_exec_packet_t packet;
+    logic completion_ready;
+    logic is_load;
+
+    // default
+    packet = exec_packet_i.exec_packet[LsuIdx];
+    completion_ready = !completion_valid_q || completion_packet_o.consume[LsuIdx];
+    is_load = packet.instr.ls_type == core_common_pkg::LS_LOAD;
+    dcache_rreq_io.valid[LsuIdx] = 1'b0;
+
+    // normal dataflow
+    if (!load_pending_q && exec_packet_i.valid[LsuIdx] && completion_ready &&
+        is_load && !lsq_fwd_o.valid[LsuIdx]) begin
+      dcache_rreq_io.valid[LsuIdx] = 1'b1;
+    end
+
+    // control overwrite
+  end
+
+  always_comb begin
+    lsu_exec_packet_t packet;
     logic completion_ready;
     logic data_ready;
     logic is_store;
@@ -65,15 +104,6 @@ module lsu
     data_ready = !data_valid_q;
 
     exec_packet_i.consume[LsuIdx] = 1'b0;
-    exec_packet_i.ctrl[LsuIdx] = completion_packet_o.ctrl[LsuIdx];
-    exec_packet_i.ctrl_data[LsuIdx] = completion_packet_o.ctrl_data[LsuIdx];
-
-    lsq_fwd_o.addr[LsuIdx] = addr;
-    lsq_fwd_o.size[LsuIdx] = packet.instr.size;
-    lsq_fwd_o.idx[LsuIdx] = packet.lsq_idx;
-
-    dcache_rreq_io.valid[LsuIdx] = 1'b0;
-    dcache_rreq_io.addr[LsuIdx] = addr;
     dcache_rreq_io.ack[LsuIdx] = 1'b0;
 
     // normal dataflow
@@ -112,7 +142,6 @@ module lsu
           );
           completion_valid_d = 1'b1;
         end else begin
-          dcache_rreq_io.valid[LsuIdx] = 1'b1;
           if (dcache_rreq_io.accept[LsuIdx]) begin
             exec_packet_i.consume[LsuIdx] = 1'b1;
             if (dcache_rreq_io.done[LsuIdx]) begin

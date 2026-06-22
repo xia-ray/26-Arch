@@ -12,7 +12,6 @@
 module fusion_queue
   import core_conf_pkg::FUSION_QUEUE_LOG_SIZE;
   import core_conf_pkg::FUSION_QUEUE_SIZE;
-  import core_conf_pkg::ISSUE_LOG_WIDTH;
   import core_conf_pkg::ISSUE_WIDTH;
   import core_frontend_pkg::decode_packet_t;
   import core_common_pkg::instr_packet_t;
@@ -22,7 +21,7 @@ module fusion_queue
     frontend_backend_reg.src frontend_backend_reg_src
 );
 
-  typedef logic[ISSUE_LOG_WIDTH : 0] issue_cnt_t;
+  typedef core_common_pkg::issue_size_t issue_cnt_t;
   typedef logic[FUSION_QUEUE_LOG_SIZE - 1 : 0] queue_idx_t;
   typedef logic[FUSION_QUEUE_LOG_SIZE : 0] queue_cnt_t;
   typedef instr_packet_t instr_packet_batch_t[ISSUE_WIDTH];
@@ -35,13 +34,13 @@ module fusion_queue
   assign id_fusion_reg_dst_i.flush = frontend_backend_reg_src.flush;
   assign id_fusion_reg_dst_i.flush_info = frontend_backend_reg_src.flush_info;
   assign id_fusion_reg_dst_i.consume_cnt = get_input_consume_cnt(
-      id_fusion_reg_dst_i.valid,
+      id_fusion_reg_dst_i.valid_cnt,
       count_q,
       frontend_backend_reg_src.consume_cnt,
       frontend_backend_reg_src.flush
   );
 
-  assign frontend_backend_reg_src.valid = get_output_valid(count_q);
+  assign frontend_backend_reg_src.valid_cnt = get_output_cnt(count_q);
   assign frontend_backend_reg_src.instr_packet = get_output_packet(
       buffer_q,
       head_idx_q,
@@ -59,8 +58,8 @@ module fusion_queue
     count_d = count_q;
 
     pop_cnt = get_output_consume_cnt(frontend_backend_reg_src.consume_cnt, count_q);
-    push_cnt = get_input_consume_cnt(
-        id_fusion_reg_dst_i.valid,
+    push_cnt = get_input_insert_cnt(
+        id_fusion_reg_dst_i.valid_cnt,
         count_q,
         frontend_backend_reg_src.consume_cnt,
         frontend_backend_reg_src.flush
@@ -110,7 +109,17 @@ module fusion_queue
 
   /* Function */
   function automatic issue_cnt_t get_input_consume_cnt(
-    input logic[ISSUE_WIDTH - 1 : 0] valid,
+    input issue_cnt_t valid_cnt,
+    input queue_cnt_t count,
+    input issue_cnt_t output_consume_cnt,
+    input logic flush
+  );
+    if (flush) return '0;
+    return get_input_insert_cnt(valid_cnt, count, output_consume_cnt, flush);
+  endfunction
+
+  function automatic issue_cnt_t get_input_insert_cnt(
+    input issue_cnt_t valid_cnt,
     input queue_cnt_t count,
     input issue_cnt_t output_consume_cnt,
     input logic flush
@@ -122,7 +131,7 @@ module fusion_queue
                    output_consume_cnt,
                    count
                )));
-    return min_issue_cnt(get_valid_cnt(valid), queue_cnt_to_issue_cnt(free_cnt));
+    return min_issue_cnt(valid_cnt, queue_cnt_to_issue_cnt(free_cnt));
   endfunction
 
   function automatic issue_cnt_t get_output_consume_cnt(
@@ -130,18 +139,6 @@ module fusion_queue
     input queue_cnt_t count
   );
     return min_issue_cnt(consume_cnt, get_output_cnt(count));
-  endfunction
-
-  function automatic logic[ISSUE_WIDTH - 1 : 0] get_output_valid(
-    input queue_cnt_t count
-  );
-    logic[ISSUE_WIDTH - 1 : 0] valid;
-    issue_cnt_t output_cnt;
-    output_cnt = get_output_cnt(count);
-    for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      valid[i] = i < int'(output_cnt);
-    end
-    return valid;
   endfunction
 
   function automatic instr_packet_batch_t get_output_packet(
@@ -156,17 +153,6 @@ module fusion_queue
       instr_packet[i] = i < int'(output_cnt) ? buffer[get_rd_idx(head_idx, i)] : '0;
     end
     return instr_packet;
-  endfunction
-
-  function automatic issue_cnt_t get_valid_cnt(
-    input logic[ISSUE_WIDTH - 1 : 0] valid
-  );
-    issue_cnt_t cnt;
-    cnt = '0;
-    for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      if (valid[i] && cnt == issue_cnt_t'(i)) cnt = issue_cnt_t'(i + 1);
-    end
-    return cnt;
   endfunction
 
   function automatic issue_cnt_t get_output_cnt(input queue_cnt_t count);
@@ -211,14 +197,14 @@ module fusion_queue
       core_log_pkg::file_log(
         "fusion_queue",
         $sformatf(
-          "count=%0d count_d=%0d head=%0d tail=%0d in_valid=%b in_consume=%0d out_valid=%b out_consume=%0d flush=%0b\n",
+          "count=%0d count_d=%0d head=%0d tail=%0d in_valid_cnt=%0d in_consume=%0d out_valid_cnt=%0d out_consume=%0d flush=%0b\n",
           count_q,
           count_d,
           head_idx_q,
           tail_idx_q,
-          id_fusion_reg_dst_i.valid,
+          id_fusion_reg_dst_i.valid_cnt,
           id_fusion_reg_dst_i.consume_cnt,
-          frontend_backend_reg_src.valid,
+          frontend_backend_reg_src.valid_cnt,
           frontend_backend_reg_src.consume_cnt,
           frontend_backend_reg_src.flush
         )

@@ -43,25 +43,6 @@ module load_store_queue
   assign tail_ptr = tail_ptr_q;
 
   always_comb begin
-    core_backend_pkg::lsq_size_t count;
-
-    // default
-    entries_d = entries_q;
-    head_ptr_d = head_ptr_q;
-    tail_ptr_d = tail_ptr_q;
-    count = get_count(head_ptr_q, tail_ptr_q);
-
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      issue_status_o[i] = '0;
-    end
-    cmt_resp_io.valid_cnt = '0;
-    cmt_resp_io.entries = '{default: '0};
-    for (int i = 0; i < LSU_CNT; i++) begin
-      fwd_i.valid[i] = 1'b0;
-      fwd_i.data[i] = '0;
-    end
-
-    // normal dataflow
     for (int i = 0; i < LSQ_SIZE; i++) begin
       issue_status_o[i] = '{
         addr_ready: entries_q[i].valid && entries_q[i].addr_valid,
@@ -70,7 +51,17 @@ module load_store_queue
         store_data: entries_q[i].data
       };
     end
+  end
 
+  always_comb begin
+    core_backend_pkg::lsq_size_t count;
+
+    // default
+    count = get_count(head_ptr_q, tail_ptr_q);
+    cmt_resp_io.valid_cnt = '0;
+    cmt_resp_io.entries = '{default: '0};
+
+    // normal dataflow
     cmt_resp_io.valid_cnt = get_head_cnt(count);
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       if (core_backend_pkg::lsq_size_t'(i) < count) begin
@@ -79,6 +70,17 @@ module load_store_queue
       end
     end
 
+    // control overwrite
+  end
+
+  always_comb begin
+    // default
+    for (int i = 0; i < LSU_CNT; i++) begin
+      fwd_i.valid[i] = 1'b0;
+      fwd_i.data[i] = '0;
+    end
+
+    // normal dataflow
     for (int i = 0; i < LSU_CNT; i++) begin
       fwd_i.valid[i] = get_forward_valid(
         entries_q,
@@ -98,6 +100,19 @@ module load_store_queue
       );
     end
 
+    // control overwrite
+  end
+
+  always_comb begin
+    core_backend_pkg::lsq_size_t count;
+
+    // default
+    entries_d = entries_q;
+    head_ptr_d = head_ptr_q;
+    tail_ptr_d = tail_ptr_q;
+    count = get_count(head_ptr_q, tail_ptr_q);
+
+    // normal dataflow
     if (addr_update_i.valid) begin
       entries_d[addr_update_i.entry_idx].addr = addr_update_i.addr;
       entries_d[addr_update_i.entry_idx].addr_valid = 1'b1;

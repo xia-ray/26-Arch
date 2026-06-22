@@ -13,7 +13,6 @@ module instr_decode
   import common::addr_t;
   import common::creg_addr_t;
   import common::word_t;
-  import core_conf_pkg::ISSUE_LOG_WIDTH;
   import core_conf_pkg::ISSUE_WIDTH;
   import core_common_pkg::instr_word_t;
   import core_frontend_pkg::decode_packet_t;
@@ -37,46 +36,51 @@ module instr_decode
   localparam logic[6:0] OPCODE_AUIPC     = 7'b0010111;
   localparam instr_word_t TEST_END_INSTR = 32'h0005_006b;
 
-  typedef logic[ISSUE_LOG_WIDTH : 0] issue_cnt_t;
+  typedef core_common_pkg::issue_size_t issue_cnt_t;
   typedef decode_packet_t decode_packet_batch_t[ISSUE_WIDTH];
 
-  logic[ISSUE_WIDTH - 1 : 0] valid_d;
+  issue_cnt_t valid_cnt_d;
   decode_packet_batch_t decode_packet_d;
 
   assign if_id_reg_dst_i.flush = id_fusion_reg_src_o.flush;
   assign if_id_reg_dst_i.flush_info = id_fusion_reg_src_o.flush_info;
   assign if_id_reg_dst_i.consume = get_input_consume(
       if_id_reg_dst_i.valid,
-      id_fusion_reg_src_o.valid,
+      id_fusion_reg_src_o.valid_cnt,
       id_fusion_reg_src_o.consume_cnt,
       id_fusion_reg_src_o.flush
   );
 
   /* Combination Block for the Register Values Next Cycle */
   always_comb begin
-    valid_d = get_consumed_valid(
-        id_fusion_reg_src_o.valid,
+    valid_cnt_d = get_consumed_valid_cnt(
+        id_fusion_reg_src_o.valid_cnt,
         id_fusion_reg_src_o.consume_cnt
     );
     decode_packet_d = get_consumed_decode_packet(
         id_fusion_reg_src_o.decode_packet,
+        id_fusion_reg_src_o.valid_cnt,
         id_fusion_reg_src_o.consume_cnt
     );
 
     if (get_input_consume(
         if_id_reg_dst_i.valid,
-        id_fusion_reg_src_o.valid,
+        id_fusion_reg_src_o.valid_cnt,
         id_fusion_reg_src_o.consume_cnt,
         id_fusion_reg_src_o.flush
     )) begin
-      valid_d = if_id_reg_dst_i.valid;
+      valid_cnt_d = get_input_valid_cnt(if_id_reg_dst_i.valid);
       for (int i = 0; i < ISSUE_WIDTH; i++) begin
-        decode_packet_d[i] = get_decode_packet(if_id_reg_dst_i.fetch_packet[i]);
+        decode_packet_d[i] = get_compacted_decode_packet(
+            if_id_reg_dst_i.fetch_packet,
+            if_id_reg_dst_i.valid,
+            issue_cnt_t'(i)
+        );
       end
     end
 
     if (id_fusion_reg_src_o.flush) begin
-      valid_d = '0;
+      valid_cnt_d = '0;
       for (int i = 0; i < ISSUE_WIDTH; i++) begin
         decode_packet_d[i] = '0;
       end
@@ -86,12 +90,12 @@ module instr_decode
   /* FF Block to Drive the Register */
   always_ff @(posedge clk) begin
     if (rst) begin
-      id_fusion_reg_src_o.valid <= '0;
+      id_fusion_reg_src_o.valid_cnt <= '0;
       for (int i = 0; i < ISSUE_WIDTH; i++) begin
         id_fusion_reg_src_o.decode_packet[i] <= '0;
       end
     end else begin
-      id_fusion_reg_src_o.valid <= valid_d;
+      id_fusion_reg_src_o.valid_cnt <= valid_cnt_d;
       id_fusion_reg_src_o.decode_packet <= decode_packet_d;
     end
   end
@@ -99,11 +103,11 @@ module instr_decode
   /* Function */
   function automatic logic get_input_consume(
     input logic[ISSUE_WIDTH - 1 : 0] if_id_valid,
-    input logic[ISSUE_WIDTH - 1 : 0] id_fusion_valid,
+    input issue_cnt_t id_fusion_valid_cnt,
     input issue_cnt_t consume_cnt,
     input logic flush
   );
-    return get_output_ready(id_fusion_valid, consume_cnt) &&
+    return get_output_ready(id_fusion_valid_cnt, consume_cnt) &&
            get_output_valid(if_id_valid) &&
            !flush;
   endfunction
@@ -115,41 +119,68 @@ module instr_decode
   endfunction
 
   function automatic logic get_output_ready(
-    input logic[ISSUE_WIDTH - 1 : 0] valid,
+    input issue_cnt_t valid_cnt,
     input issue_cnt_t consume_cnt
   );
-    return !get_output_valid(get_consumed_valid(valid, consume_cnt));
+    return get_consumed_valid_cnt(valid_cnt, consume_cnt) == '0;
   endfunction
 
-  function automatic logic[ISSUE_WIDTH - 1 : 0] get_consumed_valid(
-    input logic[ISSUE_WIDTH - 1 : 0] valid,
+  function automatic issue_cnt_t get_consumed_valid_cnt(
+    input issue_cnt_t valid_cnt,
     input issue_cnt_t consume_cnt
   );
-    logic[ISSUE_WIDTH - 1 : 0] consumed_valid;
-    for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      consumed_valid[i] = valid_idx_available(i, consume_cnt) ?
-                          valid[i + int'(consume_cnt)] : 1'b0;
+    if (consume_cnt > valid_cnt) begin
+      return '0;
     end
-    return consumed_valid;
+    return valid_cnt - consume_cnt;
   endfunction
 
   function automatic decode_packet_batch_t get_consumed_decode_packet(
     input decode_packet_batch_t decode_packet,
+    input issue_cnt_t valid_cnt,
     input issue_cnt_t consume_cnt
   );
     decode_packet_batch_t consumed_decode_packet;
+    int src_idx;
+
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      consumed_decode_packet[i] = valid_idx_available(i, consume_cnt) ?
-                                  decode_packet[i + int'(consume_cnt)] : '0;
+      src_idx = i + int'(consume_cnt);
+      consumed_decode_packet[i] = src_idx < int'(valid_cnt) ? decode_packet[src_idx] : '0;
     end
     return consumed_decode_packet;
   endfunction
 
-  function automatic logic valid_idx_available(
-    input int idx,
-    input issue_cnt_t consume_cnt
+  function automatic issue_cnt_t get_input_valid_cnt(input logic[ISSUE_WIDTH - 1 : 0] valid);
+    issue_cnt_t cnt;
+
+    cnt = '0;
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (valid[i]) begin
+        cnt++;
+      end
+    end
+    return cnt;
+  endfunction
+
+  function automatic decode_packet_t get_compacted_decode_packet(
+    input fetch_packet_t fetch_packet[ISSUE_WIDTH],
+    input logic[ISSUE_WIDTH - 1 : 0] valid,
+    input issue_cnt_t packet_idx
   );
-    return idx + int'(consume_cnt) < ISSUE_WIDTH;
+    issue_cnt_t seen_cnt;
+    decode_packet_t decode_packet;
+
+    seen_cnt = '0;
+    decode_packet = '0;
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (valid[i]) begin
+        if (seen_cnt == packet_idx) begin
+          decode_packet = get_decode_packet(fetch_packet[i]);
+        end
+        seen_cnt++;
+      end
+    end
+    return decode_packet;
   endfunction
 
   function automatic decode_packet_t get_decode_packet(
@@ -537,9 +568,9 @@ module instr_decode
       core_log_pkg::file_log(
         "instr_decode",
         $sformatf(
-          "if_valid=%b id_valid=%b consume_cnt=%0d flush=%0b first_pc=%016h first_instr=%08h\n",
+          "if_valid=%b id_valid_cnt=%0d consume_cnt=%0d flush=%0b first_pc=%016h first_instr=%08h\n",
           if_id_reg_dst_i.valid,
-          valid_d,
+          valid_cnt_d,
           id_fusion_reg_src_o.consume_cnt,
           id_fusion_reg_src_o.flush,
           if_id_reg_dst_i.fetch_packet[0].pc,

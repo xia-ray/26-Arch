@@ -77,7 +77,6 @@ module backend
   br_exec br_exec_io();
   pipeline_ctrl pipeline_ctrl_io();
   rat_recover rat_recover_io();
-  rob_recover rob_recover_io();
   lsq_recover lsq_recover_io();
   rat_free rat_free_io();
   prf_alloc prf_alloc_io();
@@ -98,7 +97,6 @@ module backend
   core_backend_pkg::spec_tag_t curr_spec_tag;
   core_backend_pkg::rat_state_t rat_state;
   core_backend_pkg::rob_ptr_t rob_head_ptr;
-  core_backend_pkg::rob_ptr_t rob_tail_ptr;
   core_backend_pkg::lsq_ptr_t lsq_tail_ptr;
   core_backend_pkg::preg_status_t preg_status;
   core_backend_pkg::issue_queue_entry_t issue_queue_entries[ISSUE_QUEUE_SIZE];
@@ -147,10 +145,9 @@ module backend
     .rst(rst),
     .dispatch_resp_io(rob_dispatch_io),
     .head_ptr(rob_head_ptr),
-    .tail_ptr(rob_tail_ptr),
+    .pipeline_ctrl_i(pipeline_ctrl_io),
     .complete_i(rob_complete_io),
-    .cmt_resp_io(rob_cmt_io),
-    .recover_i(rob_recover_io)
+    .cmt_resp_io(rob_cmt_io)
   );
 
   load_store_queue load_store_queue_i (
@@ -222,12 +219,10 @@ module backend
     .curr_tag_o(curr_spec_tag),
     .step_io(spec_step_io),
     .rat_state_i(rat_state),
-    .rob_tail_i(rob_tail_ptr),
     .lsq_tail_i(lsq_tail_ptr),
     .br_packet_i(br_exec_io),
     .pipeline_ctrl_o(pipeline_ctrl_io),
     .recover_rat_o(rat_recover_io),
-    .recover_rob_o(rob_recover_io),
     .recover_lsq_o(lsq_recover_io)
   );
 

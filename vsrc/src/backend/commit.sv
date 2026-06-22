@@ -25,13 +25,47 @@ module commit
 );
 
   always_comb begin
+    core_common_pkg::issue_size_t ready_cnt;
+    core_common_pkg::issue_size_t ready_lsq_cnt;
+
+    // default
+    ready_cnt = '0;
+    ready_lsq_cnt = '0;
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      dcache_wreq_io.valid[i] = 1'b0;
+      dcache_wreq_io.addr[i] = lsq_cmt_req_io.entries[i].addr;
+      dcache_wreq_io.strobe[i] = lsq_cmt_req_io.entries[i].strobe;
+      dcache_wreq_io.data[i] = lsq_cmt_req_io.entries[i].data;
+    end
+
+    // normal dataflow
+    ready_cnt = get_ready_commit_cnt(
+      rob_cmt_req_io.valid_cnt,
+      rob_cmt_req_io.entries,
+      lsq_cmt_req_io.valid_cnt
+    );
+    ready_lsq_cnt = get_lsq_commit_cnt(
+      ready_cnt,
+      rob_cmt_req_io.entries,
+      lsq_cmt_req_io.valid_cnt
+    );
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      dcache_wreq_io.valid[i] = get_store_commit(i, ready_lsq_cnt, lsq_cmt_req_io.entries);
+    end
+
+    // control overwrite
+  end
+
+  always_comb begin
     core_common_pkg::issue_size_t cmt_cnt;
+    core_common_pkg::issue_size_t ready_cnt;
     core_common_pkg::issue_size_t lsq_cmt_cnt;
     core_common_pkg::issue_size_t rat_free_cnt;
     int rat_free_idx;
 
     // default
     cmt_cnt = '0;
+    ready_cnt = '0;
     lsq_cmt_cnt = '0;
     rat_free_cnt = '0;
     rat_free_idx = 0;
@@ -45,18 +79,20 @@ module commit
       creg_wreq_o.valid[i] = 1'b0;
       creg_wreq_o.rd[i] = rob_cmt_req_io.entries[i].creg_dst.rd;
       creg_wreq_o.data[i] = rob_cmt_req_io.entries[i].dst_data;
-      dcache_wreq_io.valid[i] = 1'b0;
-      dcache_wreq_io.addr[i] = lsq_cmt_req_io.entries[i].addr;
-      dcache_wreq_io.strobe[i] = lsq_cmt_req_io.entries[i].strobe;
-      dcache_wreq_io.data[i] = lsq_cmt_req_io.entries[i].data;
       dcache_wreq_io.ack[i] = 1'b0;
     end
 
     // normal dataflow
-    cmt_cnt = get_commit_cnt(
+    ready_cnt = get_ready_commit_cnt(
       rob_cmt_req_io.valid_cnt,
       rob_cmt_req_io.entries,
       lsq_cmt_req_io.valid_cnt
+    );
+    cmt_cnt = get_commit_cnt(
+      ready_cnt,
+      rob_cmt_req_io.entries,
+      lsq_cmt_req_io.entries,
+      dcache_wreq_io.done
     );
     lsq_cmt_cnt = get_lsq_commit_cnt(cmt_cnt, rob_cmt_req_io.entries, lsq_cmt_req_io.valid_cnt);
     rob_cmt_req_io.cmt_cnt = cmt_cnt;
@@ -80,14 +116,13 @@ module commit
     prf_free_o.addr = rat_free_o.addr;
 
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      dcache_wreq_io.valid[i] = get_store_commit(i, lsq_cmt_cnt, lsq_cmt_req_io.entries);
-      dcache_wreq_io.ack[i] = dcache_wreq_io.valid[i];
+      dcache_wreq_io.ack[i] = dcache_wreq_io.done[i];
     end
 
     // control overwrite
   end
 
-  function automatic core_common_pkg::issue_size_t get_commit_cnt(
+  function automatic core_common_pkg::issue_size_t get_ready_commit_cnt(
     input core_common_pkg::issue_size_t valid_cnt,
     input core_backend_pkg::rob_entry_t entries[core_conf_pkg::ISSUE_WIDTH],
     input core_common_pkg::issue_size_t lsq_valid_cnt
@@ -98,11 +133,43 @@ module commit
     cnt = '0;
     lsq_cnt = '0;
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (core_common_pkg::issue_size_t'(i) >= valid_cnt || !entries[i].complete) begin
+      if (core_common_pkg::issue_size_t'(i) >= valid_cnt ||
+          !entries[i].complete ||
+          entries[i].instr_mask != '0) begin
         return cnt;
       end
       if (entries[i].is_ls) begin
         if (lsq_cnt >= lsq_valid_cnt) begin
+          return cnt;
+        end
+        lsq_cnt++;
+      end
+      cnt++;
+    end
+    return cnt;
+  endfunction
+
+  function automatic core_common_pkg::issue_size_t get_commit_cnt(
+    input core_common_pkg::issue_size_t ready_cnt,
+    input core_backend_pkg::rob_entry_t rob_entries[core_conf_pkg::ISSUE_WIDTH],
+    input core_backend_pkg::lsq_entry_t lsq_entries[core_conf_pkg::ISSUE_WIDTH],
+    input logic store_done[core_conf_pkg::ISSUE_WIDTH]
+  );
+    core_common_pkg::issue_size_t cnt;
+    core_common_pkg::issue_size_t lsq_cnt;
+
+    cnt = '0;
+    lsq_cnt = '0;
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      int lsq_idx;
+
+      if (core_common_pkg::issue_size_t'(i) >= ready_cnt) begin
+        return cnt;
+      end
+      if (rob_entries[i].is_ls) begin
+        lsq_idx = int'(lsq_cnt);
+        if (lsq_entries[lsq_idx].ls_type == core_common_pkg::LS_STORE &&
+            !store_done[lsq_idx]) begin
           return cnt;
         end
         lsq_cnt++;

@@ -30,6 +30,37 @@ module addr_gen
     // default
     prf_rreq.rs1 = '0;
     prf_rreq.rs2 = '0;
+    candidate_order = '1;
+    candidate_valid = 1'b0;
+    candidate = '0;
+
+    // normal dataflow
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      core_backend_pkg::rob_size_t order;
+
+      order = core_backend_pkg::rob_size_t'(
+        entries_i[i].packet.rob_idx - rob_head_idx_i[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]
+      );
+      if (is_addr_candidate(entries_i[i], lsq_status_i[entries_i[i].packet.lsq_idx]) &&
+          (!candidate_valid || order < candidate_order)) begin
+        candidate = entries_i[i];
+        candidate_order = order;
+        candidate_valid = 1'b1;
+      end
+    end
+
+    prf_rreq.rs1 = candidate.packet.reg_path.src.rs1;
+    prf_rreq.rs2 = candidate.packet.reg_path.src.rs2;
+
+    // control overwrite
+  end
+
+  always_comb begin
+    issue_queue_entry_t candidate;
+    core_backend_pkg::rob_size_t candidate_order;
+    logic candidate_valid;
+
+    // default
     lsq_addr_update_o.valid = 1'b0;
     lsq_addr_update_o.data_valid = 1'b0;
     lsq_addr_update_o.entry_idx = '0;
@@ -54,8 +85,6 @@ module addr_gen
       end
     end
 
-    prf_rreq.rs1 = candidate.packet.reg_path.src.rs1;
-    prf_rreq.rs2 = candidate.packet.reg_path.src.rs2;
     lsq_addr_update_o.valid = candidate_valid;
     lsq_addr_update_o.data_valid =
         candidate_valid && candidate.packet.instr.instr.ls_instr.ls_type == core_common_pkg::LS_STORE;

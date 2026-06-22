@@ -148,10 +148,16 @@ module alu
       core_log_pkg::file_log(
         "alu",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
+          "idx=%0d in_valid=%0b in_consume=%0b pc=%016h rob_i=%0d data1=%016h data2=%016h imm=%016h mask_i=%b valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
           AluIdx,
           exec_packet_i.valid[AluIdx],
           exec_packet_i.consume[AluIdx],
+          exec_packet_i.exec_packet[AluIdx].src_data.pc,
+          exec_packet_i.exec_packet[AluIdx].rob_idx,
+          exec_packet_i.exec_packet[AluIdx].src_data.data1,
+          exec_packet_i.exec_packet[AluIdx].src_data.data2,
+          exec_packet_i.exec_packet[AluIdx].src_data.imm,
+          exec_packet_i.exec_packet[AluIdx].instr_mask,
           valid_q,
           valid_d,
           completion_packet_o.consume[AluIdx],

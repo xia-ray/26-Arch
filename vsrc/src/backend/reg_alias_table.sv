@@ -44,33 +44,22 @@ module reg_alias_table
   free_list_ptr_t free_tail_d, free_tail_q;
 
   assign state_o = '{
-    rat: rat_q,
-    free_list: free_list_q,
-    free_head: free_head_q,
-    free_tail: free_tail_q
+    rat: rat_d,
+    free_list: free_list_d,
+    free_head: free_head_d,
+    free_tail: free_tail_d
   };
+  assign dispatch_i.free_cnt = get_free_issue_cnt(get_free_count(free_head_q, free_tail_q));
 
   always_comb begin
     rat_map_t rename_rat;
     free_list_ptr_t rename_head;
-    core_common_pkg::issue_size_t alloc_cnt;
-    issue_array_idx_t alloc_idx;
 
     // default
-    rat_d = rat_q;
-    free_list_d = free_list_q;
-    free_head_d = free_head_q;
-    free_tail_d = free_tail_q;
     rename_rat = rat_q;
     rename_head = free_head_q;
-    alloc_cnt = '0;
-    alloc_idx = '0;
-    dispatch_i.full = get_dispatch_full(dispatch_i.valid_cnt, dispatch_i.creg_path,
-                                        get_free_count(free_head_q, free_tail_q));
     dispatch_i.preg_path = '{default: '0};
     dispatch_i.stale_reg = '{default: '0};
-    prf_alloc_o.valid_cnt = '0;
-    prf_alloc_o.rd = '{default: '0};
 
     // normal dataflow
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
@@ -90,6 +79,24 @@ module reg_alias_table
       end
     end
 
+    // control overwrite
+  end
+
+  always_comb begin
+    core_common_pkg::issue_size_t alloc_cnt;
+    issue_array_idx_t alloc_idx;
+
+    // default
+    rat_d = rat_q;
+    free_list_d = free_list_q;
+    free_head_d = free_head_q;
+    free_tail_d = free_tail_q;
+    alloc_cnt = '0;
+    alloc_idx = '0;
+    prf_alloc_o.valid_cnt = '0;
+    prf_alloc_o.rd = '{default: '0};
+
+    // normal dataflow
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       if (core_common_pkg::issue_size_t'(i) < free_preg_dst_i.valid_cnt) begin
         free_list_d[get_free_idx(free_tail_d)] = free_preg_dst_i.addr[i];
@@ -97,16 +104,14 @@ module reg_alias_table
       end
     end
 
-    if (!dispatch_i.full) begin
-      for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-        if (core_common_pkg::issue_size_t'(i) < dispatch_i.valid_cnt &&
-            dispatch_i.preg_path[i].dst.wen) begin
-          alloc_idx = alloc_cnt[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0];
-          rat_d[dispatch_i.creg_path[i].dst.rd] = dispatch_i.preg_path[i].dst.rd;
-          free_head_d++;
-          prf_alloc_o.rd[alloc_idx] = dispatch_i.preg_path[i].dst.rd;
-          alloc_cnt++;
-        end
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < dispatch_i.valid_cnt &&
+          dispatch_i.preg_path[i].dst.wen) begin
+        alloc_idx = alloc_cnt[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0];
+        rat_d[dispatch_i.creg_path[i].dst.rd] = dispatch_i.preg_path[i].dst.rd;
+        free_head_d++;
+        prf_alloc_o.rd[alloc_idx] = dispatch_i.preg_path[i].dst.rd;
+        alloc_cnt++;
       end
     end
     prf_alloc_o.valid_cnt = alloc_cnt;
@@ -114,9 +119,7 @@ module reg_alias_table
     // control overwrite
     if (recover_i.valid) begin
       rat_d = recover_i.rat_state.rat;
-      free_list_d = recover_i.rat_state.free_list;
       free_head_d = recover_i.rat_state.free_head;
-      free_tail_d = recover_i.rat_state.free_tail;
       prf_alloc_o.valid_cnt = '0;
       prf_alloc_o.rd = '{default: '0};
     end
@@ -147,25 +150,13 @@ module reg_alias_table
     return free_list_idx_t'(ptr);
   endfunction
 
-  function automatic logic get_dispatch_full(
-    input core_common_pkg::issue_size_t valid_cnt,
-    input core_common_pkg::creg_path_t creg_path[core_conf_pkg::ISSUE_WIDTH],
+  function automatic core_common_pkg::issue_size_t get_free_issue_cnt(
     input free_list_count_t free_count
   );
-    free_list_count_t alloc_cnt;
-    logic full;
-
-    alloc_cnt = '0;
-    full = 1'b0;
-    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (core_common_pkg::issue_size_t'(i) < valid_cnt &&
-          creg_path[i].dst.wen &&
-          creg_path[i].dst.rd != '0) begin
-        alloc_cnt++;
-      end
+    if (free_count < free_list_count_t'(core_conf_pkg::ISSUE_WIDTH)) begin
+      return core_common_pkg::issue_size_t'(free_count);
     end
-    full = alloc_cnt > free_count;
-    return full;
+    return core_common_pkg::issue_size_t'(core_conf_pkg::ISSUE_WIDTH);
   endfunction
 
   function automatic core_backend_pkg::preg_dst_t get_stale_reg(
@@ -203,9 +194,9 @@ module reg_alias_table
       core_log_pkg::file_log(
         "reg_alias_table",
         $sformatf(
-          "dispatch_cnt=%0d full=%0b alloc_cnt=%0d free_cnt=%0d free_head=%0d free_tail=%0d recover=%0b\n",
+          "dispatch_cnt=%0d dispatch_free=%0d alloc_cnt=%0d free_cnt=%0d free_head=%0d free_tail=%0d recover=%0b\n",
           dispatch_i.valid_cnt,
-          dispatch_i.full,
+          dispatch_i.free_cnt,
           prf_alloc_o.valid_cnt,
           free_preg_dst_i.valid_cnt,
           free_head_q,

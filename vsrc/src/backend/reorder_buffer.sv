@@ -15,10 +15,9 @@ module reorder_buffer
     input logic clk, rst,
     rob_dispatch.resp dispatch_resp_io,
     output core_backend_pkg::rob_ptr_t head_ptr,
-    output core_backend_pkg::rob_ptr_t tail_ptr,
+    pipeline_ctrl.receive pipeline_ctrl_i,
     rob_complete.receive complete_i,
-    rob_cmt.resp cmt_resp_io,
-    rob_recover.receive recover_i
+    rob_cmt.resp cmt_resp_io
 );
 
   rob_entry_t entries_d[ROB_SIZE];
@@ -28,16 +27,11 @@ module reorder_buffer
   core_backend_pkg::rob_size_t count_d, count_q;
 
   assign head_ptr = head_ptr_q;
-  assign tail_ptr = tail_ptr_q;
   assign dispatch_resp_io.free_cnt = core_backend_pkg::rob_size_t'(ROB_SIZE) - count_q;
   assign dispatch_resp_io.next_idx = tail_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
 
   always_comb begin
     // default
-    entries_d = entries_q;
-    head_ptr_d = head_ptr_q;
-    tail_ptr_d = tail_ptr_q;
-    count_d = count_q;
     cmt_resp_io.valid_cnt = '0;
     cmt_resp_io.entries = '{default: '0};
 
@@ -50,6 +44,17 @@ module reorder_buffer
       end
     end
 
+    // control overwrite
+  end
+
+  always_comb begin
+    // default
+    entries_d = entries_q;
+    head_ptr_d = head_ptr_q;
+    tail_ptr_d = tail_ptr_q;
+    count_d = count_q;
+
+    // normal dataflow
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       if (dispatch_resp_io.valid[i]) begin
         entries_d[tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0]] =
@@ -57,7 +62,8 @@ module reorder_buffer
               tail_ptr_d[core_conf_pkg::ROB_LOG_SIZE - 1 : 0],
               dispatch_resp_io.instr_packet[i],
               dispatch_resp_io.preg_dst[i],
-              dispatch_resp_io.stale_preg_dst[i]
+              dispatch_resp_io.stale_preg_dst[i],
+              dispatch_resp_io.instr_mask[i]
             );
         tail_ptr_d++;
         count_d++;
@@ -80,9 +86,20 @@ module reorder_buffer
     end
 
     // control overwrite
-    if (recover_i.valid) begin
-      tail_ptr_d = recover_i.rob_tail;
-      count_d = recover_i.rob_tail - head_ptr_q;
+    if (pipeline_ctrl_i.valid) begin
+      for (int i = 0; i < ROB_SIZE; i++) begin
+        entries_d[i].instr_mask =
+            core_backend_pkg::ctrl_apply_mask(pipeline_ctrl_i.ctrl, entries_d[i].instr_mask);
+      end
+      if (pipeline_ctrl_i.ctrl.ctrl_type == core_backend_pkg::CTRL_FLUSH) begin
+        count_d = get_retained_count(
+          entries_d,
+          head_ptr_d,
+          count_d,
+          pipeline_ctrl_i.ctrl.spec_mask
+        );
+        tail_ptr_d = head_ptr_d + core_backend_pkg::rob_ptr_t'(count_d);
+      end
     end
   end
 
@@ -104,7 +121,8 @@ module reorder_buffer
     input core_backend_pkg::rob_idx_t idx,
     input core_common_pkg::instr_packet_t instr_packet,
     input core_backend_pkg::preg_dst_t preg_dst,
-    input core_backend_pkg::preg_dst_t stale_preg_dst
+    input core_backend_pkg::preg_dst_t stale_preg_dst,
+    input core_backend_pkg::spec_mask_t instr_mask
   );
     return '{
       idx: idx,
@@ -115,7 +133,9 @@ module reorder_buffer
       preg_dst: preg_dst,
       stale_preg_dst: stale_preg_dst,
       dst_data: '0,
-      is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS
+      instr_mask: instr_mask,
+      is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS,
+      is_br: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_BR
     };
   endfunction
 
@@ -127,12 +147,37 @@ module reorder_buffer
         core_common_pkg::issue_size_t'(core_conf_pkg::ISSUE_WIDTH);
   endfunction
 
+  function automatic core_backend_pkg::rob_size_t get_retained_count(
+    input rob_entry_t entries[ROB_SIZE],
+    input core_backend_pkg::rob_ptr_t head,
+    input core_backend_pkg::rob_size_t count,
+    input core_backend_pkg::spec_mask_t spec_mask
+  );
+    core_backend_pkg::rob_size_t retained_count;
+    core_backend_pkg::rob_idx_t entry_idx;
+
+    retained_count = '0;
+    for (int i = 0; i < ROB_SIZE; i++) begin
+      if (core_backend_pkg::rob_size_t'(i) >= count) begin
+        return retained_count;
+      end
+      entry_idx = core_backend_pkg::rob_idx_t'(
+        head[core_conf_pkg::ROB_LOG_SIZE - 1 : 0] + core_backend_pkg::rob_idx_t'(i)
+      );
+      if (|(entries[entry_idx].instr_mask & spec_mask)) begin
+        return retained_count;
+      end
+      retained_count++;
+    end
+    return retained_count;
+  endfunction
+
   always_ff @(posedge clk) begin
     if (!rst) begin
       core_log_pkg::file_log(
         "reorder_buffer",
         $sformatf(
-          "count=%0d count_d=%0d head=%0d tail=%0d dispatch_valid=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          "count=%0d count_d=%0d head=%0d tail=%0d dispatch_valid=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
           count_q,
           count_d,
           head_ptr_q,
@@ -141,7 +186,7 @@ module reorder_buffer
           complete_i.valid_cnt,
           cmt_resp_io.valid_cnt,
           cmt_resp_io.cmt_cnt,
-          recover_i.valid
+          pipeline_ctrl_i.valid
         )
       );
     end

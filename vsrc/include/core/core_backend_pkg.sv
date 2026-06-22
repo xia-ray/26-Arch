@@ -159,7 +159,9 @@ package core_backend_pkg;
     preg_dst_t preg_dst;
     preg_dst_t stale_preg_dst;
     core_backend_pkg::pdata_dst_t dst_data;
+    spec_mask_t instr_mask;
     logic is_ls;
+    logic is_br;
   } rob_entry_t;
 
   /* Issue Queue */
@@ -267,7 +269,6 @@ package core_backend_pkg;
   } spec_tag_t;
   typedef struct {
     rat_state_t rat_state;
-    rob_ptr_t rob_tail;
     lsq_ptr_t lsq_tail;
     spec_mask_t spec_state;
   } spec_snapshot_t;

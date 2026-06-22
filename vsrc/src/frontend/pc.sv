@@ -29,41 +29,78 @@ logic valid_d;
 pred_info_batch_t pred_info_d;
 
 assign br_pred_req_io.curr_pc = curr_pc_q;
+assign br_pred_req_io.rd_pc = pc_if_reg_src_o.flush_info.pc;
+assign br_pred_req_io.use_rd = pc_if_reg_src_o.flush;
 
 /* Combination Block for the Register Values Next Cycle */
 always_comb begin
+  addr_t next_pc;
+  addr_t next_pc_base;
+  logic[ISSUE_LOG_WIDTH - 1 : 0] base_idx;
+  logic[ISSUE_LOG_WIDTH - 1 : 0] tail_idx;
+  logic[ISSUE_LOG_WIDTH - 1 : 0] packet_tail_idx;
+  logic pred_tail_fits;
+
   curr_pc_d = curr_pc_q;
   pc_base_d = pc_if_reg_src_o.pc_base;
   mask_d    = pc_if_reg_src_o.mask;
   valid_d   = pc_if_reg_src_o.valid;
   pred_info_d = pc_if_reg_src_o.pred_info;
+  next_pc = br_pred_req_io.next_pc;
+  next_pc_base = pc_if_reg_src_o.pc_base;
+  base_idx = '0;
+  tail_idx = br_pred_req_io.tail_idx;
+  packet_tail_idx = '0;
+  pred_tail_fits = 1'b0;
 
   if (pc_if_reg_src_o.valid && pc_if_reg_src_o.consume) begin
-    pc_base_d = align_pc_base(br_pred_req_io.next_pc);
-    mask_d    = get_mask(
-      get_base_idx(br_pred_req_io.next_pc),
-      get_tail_idx(br_pred_req_io.next_pc, br_pred_req_io.tail_idx)
-    );
-    curr_pc_d = get_tail_pc(
-      align_pc_base(br_pred_req_io.next_pc),
-      get_tail_idx(br_pred_req_io.next_pc, br_pred_req_io.tail_idx)
-    );
+    next_pc_base = align_pc_base(next_pc);
+    base_idx = get_base_idx(next_pc);
+    packet_tail_idx = get_tail_idx(next_pc, tail_idx);
+    pred_tail_fits = get_tail_fits(next_pc, tail_idx);
+
+    pc_base_d = next_pc_base;
+    mask_d    = get_mask(base_idx, packet_tail_idx);
+    curr_pc_d = get_tail_pc(next_pc_base, packet_tail_idx);
     valid_d   = 1'b1;
-    pred_info_d = get_pred_info(
-      align_pc_base(br_pred_req_io.next_pc),
-      get_tail_idx(br_pred_req_io.next_pc, br_pred_req_io.tail_idx),
-      br_pred_req_io.tail_pc_br,
-      br_pred_req_io.tail_pc_br_target
-    );
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      pred_info_d[i] = '{
+        predicted_taken: 1'b0,
+        predicted_target: next_pc_base + (addr_t'(i) + addr_t'(1)) * addr_t'(4)
+      };
+    end
+    if (pred_tail_fits && br_pred_req_io.tail_pc_br) begin
+      pred_info_d[packet_tail_idx] = '{
+        predicted_taken: 1'b1,
+        predicted_target: br_pred_req_io.tail_pc_br_target
+      };
+    end
   end
 
   if (pc_if_reg_src_o.flush) begin
-    pc_base_d   = align_pc_base(pc_if_reg_src_o.flush_info.pc);
-    mask_d      = get_mask(get_base_idx(pc_if_reg_src_o.flush_info.pc),
-                           get_full_tail_idx());
-    curr_pc_d   = get_tail_pc(pc_base_d, get_full_tail_idx());
+    next_pc = br_pred_req_io.next_pc;
+    tail_idx = br_pred_req_io.tail_idx;
+    next_pc_base = align_pc_base(next_pc);
+    base_idx = get_base_idx(next_pc);
+    packet_tail_idx = get_tail_idx(next_pc, tail_idx);
+    pred_tail_fits = get_tail_fits(next_pc, tail_idx);
+
+    pc_base_d   = next_pc_base;
+    mask_d      = get_mask(base_idx, packet_tail_idx);
+    curr_pc_d   = get_tail_pc(next_pc_base, packet_tail_idx);
     valid_d     = 1'b1;
-    pred_info_d = get_not_taken_pred_info(pc_base_d);
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      pred_info_d[i] = '{
+        predicted_taken: 1'b0,
+        predicted_target: pc_base_d + (addr_t'(i) + addr_t'(1)) * addr_t'(4)
+      };
+    end
+    if (pred_tail_fits && br_pred_req_io.tail_pc_br) begin
+      pred_info_d[packet_tail_idx] = '{
+        predicted_taken: 1'b1,
+        predicted_target: br_pred_req_io.tail_pc_br_target
+      };
+    end
   end
 end
 
@@ -76,7 +113,13 @@ always_ff @(posedge clk) begin
     pc_if_reg_src_o.pc_base <= align_pc_base(common::PCINIT);
     pc_if_reg_src_o.mask    <= get_mask(get_base_idx(common::PCINIT),
                                         get_full_tail_idx());
-    pc_if_reg_src_o.pred_info <= get_not_taken_pred_info(align_pc_base(common::PCINIT));
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      pc_if_reg_src_o.pred_info[i] <= '{
+        predicted_taken: 1'b0,
+        predicted_target: align_pc_base(common::PCINIT) +
+            (addr_t'(i) + addr_t'(1)) * addr_t'(4)
+      };
+    end
   end else begin
     curr_pc_q               <= curr_pc_d;
     pc_if_reg_src_o.valid   <= valid_d;
@@ -114,14 +157,33 @@ function automatic logic[ISSUE_LOG_WIDTH - 1 : 0] get_tail_idx(
   input logic[ISSUE_LOG_WIDTH - 1 : 0] pred_tail_idx
 );
   wide_issue_idx_t tail_idx;
-  tail_idx = wide_issue_idx_t'(get_base_idx(pc)) +
-             wide_issue_idx_t'(pred_tail_idx);
-  return tail_idx[ISSUE_LOG_WIDTH] ? get_full_tail_idx() :
-                                     tail_idx[ISSUE_LOG_WIDTH - 1 : 0];
+  logic[ISSUE_LOG_WIDTH - 1 : 0] base_idx;
+  logic[ISSUE_LOG_WIDTH - 1 : 0] full_tail_idx;
+
+  base_idx = get_base_idx(pc);
+  full_tail_idx = get_full_tail_idx();
+  tail_idx = wide_issue_idx_t'(base_idx) + wide_issue_idx_t'(pred_tail_idx);
+  if (tail_idx[ISSUE_LOG_WIDTH]) begin
+    return full_tail_idx;
+  end
+  return tail_idx[ISSUE_LOG_WIDTH - 1 : 0];
+endfunction
+
+function automatic logic get_tail_fits(
+  input addr_t pc,
+  input logic[ISSUE_LOG_WIDTH - 1 : 0] pred_tail_idx
+);
+  wide_issue_idx_t tail_idx;
+
+  tail_idx = wide_issue_idx_t'(get_base_idx(pc)) + wide_issue_idx_t'(pred_tail_idx);
+  return !tail_idx[ISSUE_LOG_WIDTH];
 endfunction
 
 function automatic addr_t align_pc_base(input addr_t pc);
-  return pc - addr_t'(get_base_idx(pc)) * addr_t'(4);
+  logic[ISSUE_LOG_WIDTH - 1 : 0] base_idx;
+
+  base_idx = get_base_idx(pc);
+  return pc - addr_t'(base_idx) * addr_t'(4);
 endfunction
 
 function automatic addr_t get_tail_pc(
@@ -131,42 +193,12 @@ function automatic addr_t get_tail_pc(
   return pc_base + addr_t'(tail_idx) * addr_t'(4);
 endfunction
 
-function automatic pred_info_batch_t get_pred_info(
-  input addr_t pc_base,
-  input logic[ISSUE_LOG_WIDTH - 1 : 0] tail_idx,
-  input logic tail_pc_br,
-  input addr_t tail_pc_br_target
-);
-  pred_info_batch_t pred_info;
-
-  pred_info = get_not_taken_pred_info(pc_base);
-  if (tail_pc_br) begin
-    pred_info[tail_idx] = '{
-      predicted_taken: 1'b1,
-      predicted_target: tail_pc_br_target
-    };
-  end
-  return pred_info;
-endfunction
-
-function automatic pred_info_batch_t get_not_taken_pred_info(input addr_t pc_base);
-  pred_info_batch_t pred_info;
-
-  for (int i = 0; i < ISSUE_WIDTH; i++) begin
-    pred_info[i] = '{
-      predicted_taken: 1'b0,
-      predicted_target: pc_base + (addr_t'(i) + addr_t'(1)) * addr_t'(4)
-    };
-  end
-  return pred_info;
-endfunction
-
 always_ff @(posedge clk) begin
   if (!rst) begin
     core_log_pkg::file_log(
       "pc",
       $sformatf(
-        "curr_pc=%016h next_pc=%016h pc_base=%016h mask=%b valid=%0b consume=%0b flush=%0b flush_pc=%016h\n",
+        "curr_pc=%016h next_pc=%016h pc_base=%016h mask=%b valid=%0b consume=%0b flush=%0b flush_pc=%016h use_rd=%0b\n",
         curr_pc_q,
         curr_pc_d,
         pc_base_d,
@@ -174,7 +206,8 @@ always_ff @(posedge clk) begin
         valid_d,
         pc_if_reg_src_o.consume,
         pc_if_reg_src_o.flush,
-        pc_if_reg_src_o.flush_info.pc
+        pc_if_reg_src_o.flush_info.pc,
+        br_pred_req_io.use_rd
       )
     );
   end

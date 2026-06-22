@@ -4,22 +4,33 @@
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 
+/*
+ * Handshake convention:
+ * - Ordered instruction batches use valid_cnt and consume_cnt. The valid
+ *   packets are lanes [0:valid_cnt-1], and consume_cnt consumes a prefix of
+ *   that compact list.
+ * - valid/consume masks are for scalar packets or explicitly documented lane
+ *   masks. An ordered instruction-batch mask must not use consume_cnt.
+ */
+
 /**
  * frontend-backend pipeline register.
  *
  * Within one batch, lower indices correspond to older/lower-address
  * instructions and must preserve program order.
+ * valid_cnt and consume_cnt describe a compact ordered packet list:
+ * instr_packet[0:valid_cnt-1] are valid.
  * flush & flush_info should be relayed up the pipeline to the pc.
  */
 interface frontend_backend_reg;
-  logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] valid;
+  core_common_pkg::issue_size_t valid_cnt;
   core_common_pkg::instr_packet_t instr_packet[core_conf_pkg::ISSUE_WIDTH];
-  logic[core_conf_pkg::ISSUE_LOG_WIDTH : 0] consume_cnt;
+  core_common_pkg::issue_size_t consume_cnt;
   logic flush;
   core_common_pkg::flush_info_t flush_info;
 
   modport src (
-    output valid,
+    output valid_cnt,
     output instr_packet,
     input consume_cnt,
     input flush,
@@ -27,12 +38,21 @@ interface frontend_backend_reg;
   );
 
   modport dst (
-    input valid,
+    input valid_cnt,
     input instr_packet,
     output consume_cnt,
     output flush,
     output flush_info
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume_cnt, valid_cnt, flush})) begin
+      assert (consume_cnt <= valid_cnt || flush)
+        else $error("frontend_backend_reg consumed more packets than valid_cnt");
+    end
+  end
+`endif
 endinterface // frontend_backend_reg
 
 interface ibus;

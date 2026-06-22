@@ -155,19 +155,19 @@ module issue_queue
         default: begin
         end
       endcase
-      if (is_issuable(entry)) begin
-        if (entry.packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
+      if (entry.packet.instr.instr_type == core_common_pkg::INSTR_LS) begin
+        if (is_lsu_issuable(entry, lsq_status_i[entry.packet.lsq_idx])) begin
           if (lsu_ready && (!lsu_valid || order < lsu_order)) begin
             lsu_valid = 1'b1;
             lsu_order = order;
             lsu_idx = i;
           end
-        end else if (fu_ready && (!rr_valid || order < rr_order)) begin
+        end
+      end else if (is_issuable(entry) && fu_ready && (!rr_valid || order < rr_order)) begin
           rr_valid = 1'b1;
           rr_order = order;
           rr_idx = i;
           rr_lane = lane;
-        end
       end
     end
 
@@ -177,9 +177,7 @@ module issue_queue
         packet: entries_q[rr_idx].packet,
         lane: rr_lane
       };
-      if (rr_packet_o.consume_cnt != '0) begin
-        entries_d[rr_idx].valid = 1'b0;
-      end
+      entries_d[rr_idx].valid = 1'b0;
     end
 
     if (lsu_valid) begin
@@ -189,9 +187,7 @@ module issue_queue
         lsq_status_i[entries_q[lsu_idx].packet.lsq_idx].addr,
         lsq_status_i[entries_q[lsu_idx].packet.lsq_idx].store_data
       );
-      if (lsu_packet_o.consume[0]) begin
-        entries_d[lsu_idx].valid = 1'b0;
-      end
+      entries_d[lsu_idx].valid = 1'b0;
     end
 
     for (int pkt = 0; pkt < core_conf_pkg::ISSUE_WIDTH; pkt++) begin
@@ -222,6 +218,32 @@ module issue_queue
           end else begin
             entries_d[i].packet.instr_mask =
                 core_backend_pkg::ctrl_apply_mask(dispatch_i.ctrl_data, entries_d[i].packet.instr_mask);
+          end
+        end
+      end
+      if (rr_packet_o.valid_cnt != '0) begin
+        if (core_backend_pkg::ctrl_flush_packet(
+            dispatch_i.ctrl_data, rr_packet_o.issue_packet[0].packet.instr_mask)) begin
+          rr_packet_o.valid_cnt = '0;
+          rr_packet_o.issue_packet = '{default: '0};
+        end else begin
+          rr_packet_o.issue_packet[0].packet.instr_mask =
+              core_backend_pkg::ctrl_apply_mask(
+                dispatch_i.ctrl_data, rr_packet_o.issue_packet[0].packet.instr_mask
+              );
+        end
+      end
+      for (int i = 0; i < LSU_CNT; i++) begin
+        if (lsu_packet_o.valid[i]) begin
+          if (core_backend_pkg::ctrl_flush_packet(
+              dispatch_i.ctrl_data, lsu_packet_o.exec_packet[i].instr_mask)) begin
+            lsu_packet_o.valid[i] = 1'b0;
+            lsu_packet_o.exec_packet[i] = '0;
+          end else begin
+            lsu_packet_o.exec_packet[i].instr_mask =
+                core_backend_pkg::ctrl_apply_mask(
+                  dispatch_i.ctrl_data, lsu_packet_o.exec_packet[i].instr_mask
+                );
           end
         end
       end
@@ -271,6 +293,15 @@ module issue_queue
         entry.packet.rs1_ready &&
         entry.packet.rs2_ready &&
         !entry.packet.ls_possible_hazard;
+  endfunction
+
+  function automatic logic is_lsu_issuable(
+    input issue_queue_entry_t entry,
+    input core_backend_pkg::lsq_issue_status_t status
+  );
+    return is_issuable(entry) &&
+        status.addr_ready &&
+        !status.possible_hazard;
   endfunction
 
   function automatic core_common_pkg::issue_size_t get_insert_cnt(

@@ -9,6 +9,16 @@
 // Pipeline modules: dispatch; issue queue; register read; functional units;
 // completion buffer; write back
 
+/*
+ * Handshake convention:
+ * - Ordered instruction batches use valid_cnt and consume_cnt. The valid
+ *   packets are lanes [0:valid_cnt-1], and consume_cnt consumes a prefix of
+ *   that compact list.
+ * - valid/consume masks are for scalar packets or explicitly documented
+ *   independent resource lanes. Ordered instruction-batch masks must not use
+ *   consume_cnt.
+ */
+
 /* Pipeline-to-Pipeline Interfaces */
 
 /**
@@ -40,6 +50,15 @@ interface dispatch_iq_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume_cnt, valid_cnt, ctrl})) begin
+      assert (consume_cnt <= valid_cnt || ctrl)
+        else $error("dispatch_iq_reg consumed more packets than valid_cnt");
+    end
+  end
+`endif
 endinterface // dispatch_iq_reg
 
 /**
@@ -53,7 +72,7 @@ endinterface // dispatch_iq_reg
 interface iq_rr_reg;
   core_common_pkg::issue_size_t valid_cnt;
   core_backend_pkg::issue_select_packet_t issue_packet[core_conf_pkg::ISSUE_WIDTH];
-  logic[core_conf_pkg::ISSUE_LOG_WIDTH : 0] consume_cnt;
+  core_common_pkg::issue_size_t consume_cnt;
   logic ctrl;
   core_backend_pkg::ctrl_data_t ctrl_data;
 
@@ -72,6 +91,15 @@ interface iq_rr_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume_cnt, valid_cnt, ctrl})) begin
+      assert (consume_cnt <= valid_cnt || ctrl)
+        else $error("iq_rr_reg consumed more packets than valid_cnt");
+    end
+  end
+`endif
 endinterface // iq_rr_reg
 
 /**
@@ -79,6 +107,8 @@ endinterface // iq_rr_reg
  *
  * Load/store instructions bypass register_read and are sent directly to the
  * LSU. This register is one-wide because it feeds one selected LSU lane.
+ * valid and consume are independent LSU-lane masks, not ordered instruction
+ * batch masks.
  * ctrl & ctrl_data should be relayed through the backend pipeline.
  */
 interface iq_lsu_reg;
@@ -103,10 +133,24 @@ interface iq_lsu_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::LSU_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("iq_lsu_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // iq_lsu_reg
 
 /**
  * register_read-alu pipeline register.
+ *
+ * valid and consume are independent ALU-lane masks, not ordered instruction
+ * batch masks.
  */
 interface rr_alu_reg;
   logic valid[core_conf_pkg::ALU_CNT];
@@ -130,10 +174,24 @@ interface rr_alu_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::ALU_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("rr_alu_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // rr_alu_reg
 
 /**
  * register_read-mul pipeline register.
+ *
+ * valid and consume are independent MUL-lane masks, not ordered instruction
+ * batch masks.
  */
 interface rr_mul_reg;
   logic valid[core_conf_pkg::MUL_CNT];
@@ -157,10 +215,24 @@ interface rr_mul_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::MUL_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("rr_mul_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // rr_mul_reg
 
 /**
  * register_read-div pipeline register.
+ *
+ * valid and consume are independent DIV-lane masks, not ordered instruction
+ * batch masks.
  */
 interface rr_div_reg;
   logic valid[core_conf_pkg::DIV_CNT];
@@ -184,10 +256,24 @@ interface rr_div_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::DIV_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("rr_div_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // rr_div_reg
 
 /**
  * register_read-bru pipeline register.
+ *
+ * valid and consume are independent BRU-lane masks, not ordered instruction
+ * batch masks.
  */
 interface rr_bru_reg;
   logic valid[core_conf_pkg::BRU_CNT];
@@ -211,10 +297,24 @@ interface rr_bru_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::BRU_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("rr_bru_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // rr_bru_reg
 
 /**
  * functional_unit-completion_buffer pipeline register.
+ *
+ * valid and consume are independent completion-source masks, not ordered
+ * instruction batch masks.
  */
 interface fu_completion_reg;
   logic valid[core_conf_pkg::COMPLETION_BUFFER_SIZE];
@@ -238,6 +338,17 @@ interface fu_completion_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::COMPLETION_BUFFER_SIZE; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("fu_completion_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
 endinterface // fu_completion_reg
 
 /**
@@ -265,6 +376,15 @@ interface completion_wb_reg;
     output ctrl,
     output ctrl_data
   );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    if (!$isunknown({consume, valid, ctrl})) begin
+      assert (!consume || valid || ctrl)
+        else $error("completion_wb_reg consumed an invalid packet");
+    end
+  end
+`endif
 endinterface // completion_wb_reg
 
 /* Pipeline-to-Other Interfaces */
@@ -317,19 +437,21 @@ endinterface // br_packet_reg
  * Register alias table dispatch interface.
  *
  * Physical register path must be resolved combinationally, but the actual
- * hardware change to rat state happens in 1 cycle unless rat is full.
+ * hardware change to rat state happens in 1 cycle.
+ * free_cnt is capped to ISSUE_WIDTH and lets dispatch enforce allocation
+ * capacity while it walks the compact ordered batch.
  */
 interface rat_dispatch;
   core_common_pkg::issue_size_t valid_cnt;
   core_common_pkg::creg_path_t creg_path[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::preg_path_t preg_path[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::preg_dst_t stale_reg[core_conf_pkg::ISSUE_WIDTH];
-  logic full;
+  core_common_pkg::issue_size_t free_cnt;
 
   modport req(
     output valid_cnt,
     output creg_path,
-    input full,
+    input free_cnt,
     input preg_path,
     input stale_reg
   );
@@ -337,7 +459,7 @@ interface rat_dispatch;
   modport resp(
     input valid_cnt,
     input creg_path,
-    output full,
+    output free_cnt,
     output preg_path,
     output stale_reg
   );
@@ -346,14 +468,16 @@ endinterface // rat_dispatch
 /**
  * Request/response channel for ROB dispatch.
  *
+ * valid is a lane mask. It is not a count interface because the ROB receives
+ * exactly the lanes marked valid in the request.
  * Response is resolved combinationally but hardware change takes 1 cycle.
- * Requested dispatch count must be equal to or less than free_cnt.
  */
 interface rob_dispatch;
   logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] valid;
   core_common_pkg::instr_packet_t instr_packet[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::preg_dst_t preg_dst[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::preg_dst_t stale_preg_dst[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::spec_mask_t instr_mask[core_conf_pkg::ISSUE_WIDTH];
   core_backend_pkg::rob_size_t free_cnt;
   core_backend_pkg::rob_idx_t next_idx;
 
@@ -362,6 +486,7 @@ interface rob_dispatch;
     output instr_packet,
     output preg_dst,
     output stale_preg_dst,
+    output instr_mask,
     input free_cnt,
     input next_idx
   );
@@ -371,6 +496,7 @@ interface rob_dispatch;
     input instr_packet,
     input preg_dst,
     input stale_preg_dst,
+    input instr_mask,
     output free_cnt,
     output next_idx
   );
@@ -379,10 +505,10 @@ endinterface // rob_dispatch
 /**
  * Request/response channel for LSQ dispatch.
  *
+ * valid is a lane mask so non-load/store instructions can be skipped in place.
  * valid port must only enable load/store instructions. Having non-load/store
  * instructions in the instr_packet field is fine as long as valid = 0.
  * Dispatch takes 1 cycle.
- * Requested dispatch count must be equal to or less than free_cnt.
  */
 interface lsq_dispatch;
   logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] valid;
@@ -496,7 +622,7 @@ interface prf_free;
 endinterface // prf_free
 
 /**
- * One-way valid-consume channel for physical-register writeback requests.
+ * One-way valid-mask channel for physical-register writeback requests.
  *
  * Register file write must take exactly 1 cycle.
  */
@@ -519,7 +645,7 @@ interface prf_write;
 endinterface // preg_write
 
 /**
- * One-way valid-consume channel for architectural-register writeback requests.
+ * One-way valid-mask channel for architectural-register writeback requests.
  *
  * Register file write must take exactly 1 cycle.
  */
@@ -542,7 +668,7 @@ interface crf_write;
 endinterface // creg_write
 
 /**
- * One-way valid-consume channel for LSQ address/data update requests.
+ * One-way valid channel for LSQ address/data update requests.
  *
  * Update must take exactly 1 cycle.
  */
@@ -571,7 +697,7 @@ interface lsq_addr_update;
 endinterface // lsq_addr_update
 
 /**
- * One-way valid-consume channel for LSQ data update requests.
+ * One-way valid-mask channel for LSQ data update requests.
  *
  * Update must take exactly 1 cycle.
  */
@@ -768,26 +894,6 @@ interface rat_recover;
     input rat_state
   );
 endinterface // rat_recover
-
-/**
- * One-way valid-consume channel for ROB recovery pointers.
- *
- * Recover must take exactly 1 cycle.
- */
-interface rob_recover;
-  logic valid;
-  core_backend_pkg::rob_ptr_t rob_tail;
-
-  modport emit(
-    output valid,
-    output rob_tail
-  );
-
-  modport receive(
-    input valid,
-    input rob_tail
-  );
-endinterface // rob_recover
 
 /**
  * One-way valid-consume channel for LSQ recovery pointers.
