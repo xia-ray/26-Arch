@@ -248,6 +248,18 @@ module core
           dreq_o.addr
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "fb_cnt=%0d fb_consume=%0d ibus=%0b dbus=%0b mem=%0b mem_done=%0b\n",
+          frontend_backend_io.valid_cnt,
+          frontend_backend_io.consume_cnt,
+          ibus_io.valid,
+          dbus_io.valid,
+          dreq_o.valid,
+          dresp_i.data_ok
+        )
+      );
     end
   end
 

@@ -167,6 +167,18 @@ module alu
           completion_packet_o.ctrl[AluIdx]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          valid_q,
+          exec_packet_i.valid[AluIdx],
+          exec_packet_i.consume[AluIdx],
+          completion_packet_o.valid[AluIdx],
+          completion_packet_o.consume[AluIdx],
+          completion_packet_o.ctrl[AluIdx]
+        )
+      );
     end
   end
 

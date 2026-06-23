@@ -308,6 +308,21 @@ module dispatch
           issue_packet_o.ctrl
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "in_cnt=%0d in_consume=%0d out_cnt=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step=%0b ctrl=%0b\n",
+          instr_packet_i.valid_cnt,
+          instr_packet_i.consume_cnt,
+          valid_cnt_q,
+          rat_dispatch_io.valid_cnt,
+          rat_dispatch_io.free_cnt,
+          rob_dispatch_io.free_cnt,
+          lsq_dispatch_io.free_cnt,
+          step_io.valid,
+          issue_packet_o.ctrl
+        )
+      );
     end
   end
 

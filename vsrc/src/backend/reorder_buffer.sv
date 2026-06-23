@@ -189,6 +189,18 @@ module reorder_buffer
           pipeline_ctrl_i.valid
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d dispatch=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
+          count_q,
+          dispatch_resp_io.valid,
+          complete_i.valid_cnt,
+          cmt_resp_io.valid_cnt,
+          cmt_resp_io.cmt_cnt,
+          pipeline_ctrl_i.valid
+        )
+      );
     end
   end
 

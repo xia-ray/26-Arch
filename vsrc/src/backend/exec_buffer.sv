@@ -114,6 +114,18 @@ module exec_buffer
           ctrl_i
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b valid_i=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
+          valid_q,
+          valid_i,
+          valid_o,
+          consume_i,
+          avail_o,
+          ctrl_i
+        )
+      );
     end
   end
 

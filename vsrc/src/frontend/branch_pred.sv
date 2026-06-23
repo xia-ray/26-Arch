@@ -176,6 +176,15 @@ module branch_pred
             entry_d.bp
           )
         );
+        core_log_pkg::perf_log(
+          $sformatf("%m"),
+          $sformatf(
+            "update=1 predict_cnt=%0d tail_br=%0b use_rd=%0b\n",
+            int'(resp_io.tail_idx) + 1,
+            resp_io.tail_pc_br,
+            resp_io.use_rd
+          )
+        );
       end else begin
         core_log_pkg::file_log(
           "branch_pred",
@@ -188,6 +197,15 @@ module branch_pred
             resp_io.tail_idx,
             resp_io.tail_pc_br,
             resp_io.tail_pc_br_target
+          )
+        );
+        core_log_pkg::perf_log(
+          $sformatf("%m"),
+          $sformatf(
+            "update=0 predict_cnt=%0d tail_br=%0b use_rd=%0b\n",
+            int'(resp_io.tail_idx) + 1,
+            resp_io.tail_pc_br,
+            resp_io.use_rd
           )
         );
       end

@@ -577,6 +577,16 @@ module instr_decode
           if_id_reg_dst_i.fetch_packet[0].instr_word
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "if_cnt=%0d id_cnt=%0d consume_cnt=%0d flush=%0b\n",
+          $countones(if_id_reg_dst_i.valid),
+          id_fusion_reg_src_o.valid_cnt,
+          id_fusion_reg_src_o.consume_cnt,
+          id_fusion_reg_src_o.flush
+        )
+      );
     end
   end
 

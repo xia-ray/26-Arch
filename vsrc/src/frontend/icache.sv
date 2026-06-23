@@ -228,6 +228,18 @@ module icache
           miss_addr_q
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b state=%0d req=%0b resp=%0b bus=%0b bus_done=%0b\n",
+          state_q != IcacheIdle,
+          state_q,
+          resp_io.valid,
+          response_valid_q,
+          bus_req_io.valid,
+          bus_req_io.done
+        )
+      );
     end
   end
 

@@ -280,6 +280,19 @@ module reg_read
           preg_read_o.data2[0]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "in_cnt=%0d consume=%0d alu0=%0b mul0=%0b div0=%0b bru0=%0b ctrl=%0b\n",
+          issue_packet_i.valid_cnt,
+          issue_packet_i.consume_cnt,
+          alu_exec_o.valid[0],
+          mul_exec_o.valid[0],
+          div_exec_o.valid[0],
+          bru_exec_o.valid[0],
+          issue_packet_i.ctrl
+        )
+      );
     end
   end
 

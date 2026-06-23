@@ -214,6 +214,21 @@ module completion_buffer
           head_o.ctrl
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
+          get_count(head_ptr_q, tail_ptr_q),
+          head_o.valid,
+          head_o.consume,
+          alu_completion_i.valid[0],
+          mul_completion_i.valid[0],
+          div_completion_i.valid[0],
+          bru_completion_i.valid[0],
+          lsu_completion_i.valid[0],
+          head_o.ctrl
+        )
+      );
     end
   end
 

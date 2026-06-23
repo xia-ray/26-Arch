@@ -204,6 +204,17 @@ module reg_alias_table
           recover_i.valid
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "dispatch_cnt=%0d alloc_cnt=%0d free_cnt=%0d free_available=%0d recover=%0b\n",
+          dispatch_i.valid_cnt,
+          prf_alloc_o.valid_cnt,
+          free_preg_dst_i.valid_cnt,
+          dispatch_i.free_cnt,
+          recover_i.valid
+        )
+      );
     end
   end
 

@@ -123,6 +123,15 @@ module addr_gen
           prf_rreq.data2
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "valid=%0b data_valid=%0b entry=%0d\n",
+          lsq_addr_update_o.valid,
+          lsq_addr_update_o.data_valid,
+          lsq_addr_update_o.entry_idx
+        )
+      );
     end
   end
 

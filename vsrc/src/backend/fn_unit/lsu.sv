@@ -297,6 +297,21 @@ module lsu
           dcache_rreq_io.addr[LsuIdx]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b in_valid=%0b in_consume=%0b load_pending=%0b out_valid=%0b fwd=%0b dcache=%0b accept=%0b done=%0b\n",
+          load_pending_q || completion_valid_q || data_valid_q,
+          exec_packet_i.valid[LsuIdx],
+          exec_packet_i.consume[LsuIdx],
+          load_pending_q,
+          completion_packet_o.valid[LsuIdx],
+          lsq_fwd_o.valid[LsuIdx],
+          dcache_rreq_io.valid[LsuIdx],
+          dcache_rreq_io.accept[LsuIdx],
+          dcache_rreq_io.done[LsuIdx]
+        )
+      );
     end
   end
 

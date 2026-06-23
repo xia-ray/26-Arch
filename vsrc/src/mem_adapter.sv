@@ -173,6 +173,20 @@ module mem_adapter
           mem_resp_o.data_ok
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b owner=%0d addr_pending=%0b ibus=%0b dbus=%0b mem=%0b addr_ok=%0b data_ok=%0b\n",
+          owner_q != MemOwnerNone,
+          owner_q,
+          addr_pending_q,
+          ibus_resp_io.valid,
+          dbus_resp_io.valid,
+          mem_req_o.valid,
+          mem_resp_o.addr_ok,
+          mem_resp_o.data_ok
+        )
+      );
     end
   end
 

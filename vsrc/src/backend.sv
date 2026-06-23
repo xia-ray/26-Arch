@@ -420,6 +420,28 @@ module backend
   );
 
   always_ff @(posedge clk) begin
+    int unsigned alu_busy_cnt;
+    int unsigned mul_busy_cnt;
+    int unsigned div_busy_cnt;
+    int unsigned bru_busy_cnt;
+    int unsigned lsu_busy_cnt;
+    int unsigned iq_lsu_valid_cnt;
+
+    alu_busy_cnt = 0;
+    mul_busy_cnt = 0;
+    div_busy_cnt = 0;
+    bru_busy_cnt = 0;
+    lsu_busy_cnt = 0;
+    iq_lsu_valid_cnt = 0;
+    for (int i = 0; i < ALU_CNT; i++) alu_busy_cnt += int'(!alu_available[i]);
+    for (int i = 0; i < MUL_CNT; i++) mul_busy_cnt += int'(!mul_available[i]);
+    for (int i = 0; i < DIV_CNT; i++) div_busy_cnt += int'(!div_available[i]);
+    for (int i = 0; i < BRU_CNT; i++) bru_busy_cnt += int'(!bru_available[i]);
+    for (int i = 0; i < LSU_CNT; i++) begin
+      lsu_busy_cnt += int'(!lsu_available[i]);
+      iq_lsu_valid_cnt += int'(iq_lsu_io.valid[i]);
+    end
+
     if (!rst) begin
       core_log_pkg::file_log(
         "backend",
@@ -431,6 +453,29 @@ module backend
           pipeline_ctrl_io.valid,
           dbus_o.valid,
           dbus_o.addr
+        )
+      );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "dispatch_cnt=%0d iq_rr_cnt=%0d iq_lsu_cnt=%0d wb_cnt=%0d commit_cnt=%0d alu_busy=%0d/%0d mul_busy=%0d/%0d div_busy=%0d/%0d bru_busy=%0d/%0d lsu_busy=%0d/%0d ctrl=%0b dbus=%0b\n",
+          dispatch_iq_io.valid_cnt,
+          iq_rr_io.valid_cnt,
+          iq_lsu_valid_cnt,
+          completion_wb_io.valid,
+          rob_cmt_io.cmt_cnt,
+          alu_busy_cnt,
+          ALU_CNT,
+          mul_busy_cnt,
+          MUL_CNT,
+          div_busy_cnt,
+          DIV_CNT,
+          bru_busy_cnt,
+          BRU_CNT,
+          lsu_busy_cnt,
+          LSU_CNT,
+          pipeline_ctrl_io.valid,
+          dbus_o.valid
         )
       );
     end

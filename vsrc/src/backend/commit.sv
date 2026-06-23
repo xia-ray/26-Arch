@@ -239,6 +239,19 @@ module commit
           dcache_wreq_io.done[0]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "rob_valid=%0d rob_cmt=%0d lsq_valid=%0d lsq_cmt=%0d creg0=%0b rat_free=%0d store0=%0b\n",
+          rob_cmt_req_io.valid_cnt,
+          rob_cmt_req_io.cmt_cnt,
+          lsq_cmt_req_io.valid_cnt,
+          lsq_cmt_req_io.cmt_cnt,
+          creg_wreq_o.valid[0],
+          rat_free_o.valid_cnt,
+          dcache_wreq_io.valid[0]
+        )
+      );
     end
   end
 

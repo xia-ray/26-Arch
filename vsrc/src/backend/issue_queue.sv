@@ -336,6 +336,14 @@ module issue_queue
   endfunction
 
   always_ff @(posedge clk) begin
+    int unsigned occupancy;
+    int unsigned lsu_valid_cnt;
+
+    occupancy = 0;
+    lsu_valid_cnt = 0;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) occupancy += int'(entries_q[i].valid);
+    for (int i = 0; i < LSU_CNT; i++) lsu_valid_cnt += int'(lsu_packet_o.valid[i]);
+
     if (!rst) begin
       core_log_pkg::file_log(
         "issue_queue",
@@ -349,6 +357,20 @@ module issue_queue
           lsu_packet_o.consume[0],
           preg_wreq_i.valid[0],
           preg_wreq_i.rd[0],
+          dispatch_i.ctrl
+        )
+      );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d dispatch_cnt=%0d dispatch_consume=%0d rr_cnt=%0d rr_consume=%0d lsu_cnt=%0d wb0=%0b ctrl=%0b\n",
+          occupancy,
+          dispatch_i.valid_cnt,
+          dispatch_i.consume_cnt,
+          rr_packet_o.valid_cnt,
+          rr_packet_o.consume_cnt,
+          lsu_valid_cnt,
+          preg_wreq_i.valid[0],
           dispatch_i.ctrl
         )
       );

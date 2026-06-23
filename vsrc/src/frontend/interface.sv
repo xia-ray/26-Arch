@@ -182,7 +182,7 @@ interface if_id_reg;
     end
   end
 `endif
-endinterface // pc_if_reg
+endinterface // if_id_reg
 
 /**
  * instruction_decode-fusion_buffer pipeline register.

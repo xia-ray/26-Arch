@@ -223,6 +223,20 @@ module bru
           completion_packet_o.ctrl[BruIdx]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b in_valid=%0b in_consume=%0b br_valid=%0b br_done=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          br_valid_q || completion_valid_q,
+          exec_packet_i.valid[BruIdx],
+          exec_packet_i.consume[BruIdx],
+          br_packet_o.valid[BruIdx],
+          br_packet_o.done[BruIdx],
+          completion_packet_o.valid[BruIdx],
+          completion_packet_o.consume[BruIdx],
+          completion_packet_o.ctrl[BruIdx]
+        )
+      );
     end
   end
 

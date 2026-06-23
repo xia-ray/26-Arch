@@ -213,6 +213,20 @@ module spec_ctrl
           recover_lsq_o.valid
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy_cnt=%0d step=%0b step_full=%0b br0=%0b br_done0=%0b ctrl=%0b recover_rat=%0b recover_lsq=%0b\n",
+          $countones(spec_state_q),
+          step_io.valid,
+          step_io.full,
+          br_packet_i.valid[0],
+          br_packet_i.done[0],
+          pipeline_ctrl_o.valid,
+          recover_rat_o.valid,
+          recover_lsq_o.valid
+        )
+      );
     end
   end
 

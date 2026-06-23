@@ -105,6 +105,11 @@ module issue_queue_storage
   endfunction
 
   always_ff @(posedge clk) begin
+    int unsigned occupancy;
+
+    occupancy = 0;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) occupancy += int'(entries_q[i].valid);
+
     if (!rst) begin
       core_log_pkg::file_log(
         "issue_queue_storage",
@@ -115,6 +120,17 @@ module issue_queue_storage
           select_i,
           wakeup_rs1_i,
           wakeup_rs2_i,
+          dispatch_i.ctrl
+        )
+      );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d dispatch_cnt=%0d consume=%0d select_cnt=%0d ctrl=%0b\n",
+          occupancy,
+          dispatch_i.valid_cnt,
+          dispatch_i.consume_cnt,
+          $countones(select_i),
           dispatch_i.ctrl
         )
       );

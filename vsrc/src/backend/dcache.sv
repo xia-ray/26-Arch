@@ -407,6 +407,22 @@ module dcache
           dbus_o.addr
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b state=%0d selected=%0b read=%0b write=%0b accept=%0b done=%0b hit=%0b dbus=%0b dbus_done=%0b\n",
+          state_q != DcacheIdle,
+          state_q,
+          selected_valid,
+          selected_read,
+          selected_write,
+          cpu_accept,
+          cpu_done,
+          hit,
+          dbus_o.valid,
+          dbus_o.done
+        )
+      );
     end
   end : log_driver
 

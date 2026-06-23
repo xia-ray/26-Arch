@@ -394,6 +394,20 @@ module load_store_queue
           recover_i.valid
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d dispatch0=%0b addr_update=%0b data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          get_count(head_ptr_q, tail_ptr_q),
+          dispatch_i.valid[0],
+          addr_update_i.valid,
+          data_update_i.valid[0],
+          fwd_i.valid[0],
+          cmt_resp_io.valid_cnt,
+          cmt_resp_io.cmt_cnt,
+          recover_i.valid
+        )
+      );
     end
   end
 

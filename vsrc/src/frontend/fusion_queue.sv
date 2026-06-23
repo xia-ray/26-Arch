@@ -209,6 +209,17 @@ module fusion_queue
           frontend_backend_reg_src.flush
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "occupancy=%0d in_cnt=%0d out_cnt=%0d out_consume=%0d flush=%0b\n",
+          count_q,
+          id_fusion_reg_dst_i.valid_cnt,
+          frontend_backend_reg_src.valid_cnt,
+          frontend_backend_reg_src.consume_cnt,
+          frontend_backend_reg_src.flush
+        )
+      );
     end
   end
 endmodule

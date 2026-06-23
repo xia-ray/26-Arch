@@ -89,6 +89,19 @@ module frontend (
           frontend_backend_reg_src_o.consume_cnt
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "pc_cnt=%0d if_cnt=%0d id_cnt=%0d fb_cnt=%0d fb_consume=%0d icache_req=%0b bus_req=%0b\n",
+          pc_if_reg_io.valid ? $countones(pc_if_reg_io.mask) : 0,
+          $countones(if_id_reg_io.valid),
+          id_fusion_reg_io.valid_cnt,
+          frontend_backend_reg_src_o.valid_cnt,
+          frontend_backend_reg_src_o.consume_cnt,
+          icache_bus_io.valid,
+          bus_req_io.valid
+        )
+      );
     end
   end
 

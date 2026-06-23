@@ -269,6 +269,19 @@ module mul
           completion_packet_o.ctrl[MulIdx]
         )
       );
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b step=%0d in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          busy_q,
+          step_cnt_q,
+          exec_packet_i.valid[MulIdx],
+          exec_packet_i.consume[MulIdx],
+          completion_packet_o.valid[MulIdx],
+          completion_packet_o.consume[MulIdx],
+          completion_packet_o.ctrl[MulIdx]
+        )
+      );
     end
   end
 

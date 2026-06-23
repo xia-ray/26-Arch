@@ -210,6 +210,16 @@ always_ff @(posedge clk) begin
         br_pred_req_io.use_rd
       )
     );
+    core_log_pkg::perf_log(
+      $sformatf("%m"),
+      $sformatf(
+        "valid_cnt=%0d consume=%0b flush=%0b use_rd=%0b\n",
+        pc_if_reg_src_o.valid ? $countones(pc_if_reg_src_o.mask) : 0,
+        pc_if_reg_src_o.consume,
+        pc_if_reg_src_o.flush,
+        br_pred_req_io.use_rd
+      )
+    );
   end
 end
 
