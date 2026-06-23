@@ -60,6 +60,14 @@ module icache
   word_t data_q[ICACHE_SET_CNT][ICACHE_ASSOC_SIZE];
   way_idx_t replace_way_q[ICACHE_SET_CNT];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_req_cnt;
+  longint unsigned perf_hit_cnt;
+  longint unsigned perf_miss_cnt;
+  longint unsigned perf_miss_cycle_cnt;
+  longint unsigned perf_resp_cnt;
+`endif
+
   assign resp_io.done = response_valid_q;
   assign resp_io.instr_word = response_instr_word_q;
 
@@ -159,6 +167,29 @@ module icache
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_req_cnt <= '0;
+      perf_hit_cnt <= '0;
+      perf_miss_cnt <= '0;
+      perf_miss_cycle_cnt <= '0;
+      perf_resp_cnt <= '0;
+    end else begin
+      if (state_q == IcacheIdle && !response_valid_q && resp_io.valid) begin
+        perf_req_cnt <= perf_req_cnt + 1;
+        if (get_hit(resp_io.addr, valid_q, tag_q)) begin
+          perf_hit_cnt <= perf_hit_cnt + 1;
+        end else begin
+          perf_miss_cnt <= perf_miss_cnt + 1;
+        end
+      end
+      perf_miss_cycle_cnt <= perf_miss_cycle_cnt + longint'(state_q == IcacheMiss);
+      perf_resp_cnt <= perf_resp_cnt + longint'(response_valid_q && resp_io.ack);
+    end
+  end
+`endif
+
   /* Function */
   function automatic logic get_hit(
     input addr_t addr,
@@ -231,7 +262,16 @@ module icache
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b state=%0d req=%0b resp=%0b bus=%0b bus_done=%0b\n",
+          "reqs=%0d hits=%0d misses=%0d miss_cycles=%0d responses=%0d busy=%0b state=%0d req=%0b resp=%0b bus=%0b bus_done=%0b\n",
+`ifndef SYNTHESIS
+          perf_req_cnt,
+          perf_hit_cnt,
+          perf_miss_cnt,
+          perf_miss_cycle_cnt,
+          perf_resp_cnt,
+`else
+          0, 0, 0, 0, 0,
+`endif
           state_q != IcacheIdle,
           state_q,
           resp_io.valid,

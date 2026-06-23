@@ -36,21 +36,31 @@ module branch_pred
   } btb_entry_t;
   btb_entry_t btb_entries[BR_PRED_BTB_SIZE];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_query_cycle_cnt;
+  longint unsigned perf_tail_branch_cnt;
+  longint unsigned perf_tail_taken_cnt;
+  longint unsigned perf_update_cnt;
+  longint unsigned perf_replace_cnt;
+`endif
+
   /* Prediction Response */
   always_comb begin
     addr_t scan_pc;
 
-    scan_pc = resp_io.use_rd ? resp_io.rd_pc : pred_target(resp_io.curr_pc, btb_entries);
-    resp_io.next_pc = scan_pc;
+    scan_pc = resp_io.st_pc;
     resp_io.tail_idx = '1;
     resp_io.tail_pc_br = 1'b0;
-    resp_io.tail_pc_br_target = '0;
+    resp_io.tail_pc_br_taken = 1'b0;
+    resp_io.next_st = scan_pc + addr_t'(core_conf_pkg::ISSUE_WIDTH) * addr_t'(4);
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (btb_hit(scan_pc + 4 * i, btb_entries) &&
-          btb_entries[btb_idx(scan_pc + 4 * i)].bp >= WEAK_TAKE) begin
+      if (btb_hit(scan_pc + 4 * i, btb_entries)) begin
         resp_io.tail_idx = core_conf_pkg::ISSUE_LOG_WIDTH'(i);
         resp_io.tail_pc_br = 1'b1;
-        resp_io.tail_pc_br_target = btb_entries[btb_idx(scan_pc + 4 * i)].target;
+        resp_io.tail_pc_br_taken = btb_entries[btb_idx(scan_pc + 4 * i)].bp >= WEAK_TAKE;
+        resp_io.next_st = resp_io.tail_pc_br_taken ?
+            btb_entries[btb_idx(scan_pc + 4 * i)].target :
+            scan_pc + (addr_t'(i) + addr_t'(1)) * addr_t'(4);
         break;
       end
     end
@@ -93,6 +103,30 @@ module branch_pred
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    btb_entry_t update_entry;
+
+    update_entry = btb_entries[btb_idx(update_i.br_packet.origin)];
+    if (rst) begin
+      perf_query_cycle_cnt <= '0;
+      perf_tail_branch_cnt <= '0;
+      perf_tail_taken_cnt <= '0;
+      perf_update_cnt <= '0;
+      perf_replace_cnt <= '0;
+    end else begin
+      perf_query_cycle_cnt <= perf_query_cycle_cnt + 1;
+      perf_tail_branch_cnt <= perf_tail_branch_cnt + longint'(resp_io.tail_pc_br);
+      perf_tail_taken_cnt <= perf_tail_taken_cnt +
+          longint'(resp_io.tail_pc_br && resp_io.tail_pc_br_taken);
+      perf_update_cnt <= perf_update_cnt + longint'(update_i.valid);
+      perf_replace_cnt <= perf_replace_cnt + longint'(update_i.valid &&
+          update_entry.valid &&
+          !btb_entry_hit(update_i.br_packet.origin, update_entry));
+    end
+  end
+`endif
+
   function automatic btb_entry_t new_btb_entry(input br_packet_t br_packet);
     return btb_entry_t'{
       valid: 1'b1,
@@ -101,16 +135,6 @@ module branch_pred
       target: br_packet.target,
       bp:     br_packet.take_branch ? WEAK_TAKE : WEAK_NTAKE
     };
-  endfunction
-
-  function automatic addr_t pred_target(
-    input addr_t origin,
-    input btb_entry_t entries[BR_PRED_BTB_SIZE]
-  );
-    return (
-        btb_hit(origin, entries) &&
-        entries[btb_idx(origin)].bp >= WEAK_TAKE
-      ) ? entries[btb_idx(origin)].target : origin + 4;
   endfunction
 
   function automatic logic btb_hit(
@@ -179,33 +203,49 @@ module branch_pred
         core_log_pkg::perf_log(
           $sformatf("%m"),
           $sformatf(
-            "update=1 predict_cnt=%0d tail_br=%0b use_rd=%0b\n",
+            "queries=%0d tail_branches=%0d tail_taken=%0d updates=%0d replacements=%0d update=1 predict_cnt=%0d tail_br=%0b tail_taken=%0b\n",
+`ifndef SYNTHESIS
+            perf_query_cycle_cnt,
+            perf_tail_branch_cnt,
+            perf_tail_taken_cnt,
+            perf_update_cnt,
+            perf_replace_cnt,
+`else
+            0, 0, 0, 0, 0,
+`endif
             int'(resp_io.tail_idx) + 1,
             resp_io.tail_pc_br,
-            resp_io.use_rd
+            resp_io.tail_pc_br_taken
           )
         );
       end else begin
         core_log_pkg::file_log(
           "branch_pred",
           $sformatf(
-            "predict curr_pc=%016h use_rd=%0b rd_pc=%016h next_pc=%016h tail_idx=%0d tail_br=%0b tail_target=%016h\n",
-            resp_io.curr_pc,
-            resp_io.use_rd,
-            resp_io.rd_pc,
-            resp_io.next_pc,
+            "predict st_pc=%016h next_st=%016h tail_idx=%0d tail_br=%0b tail_taken=%0b\n",
+            resp_io.st_pc,
+            resp_io.next_st,
             resp_io.tail_idx,
             resp_io.tail_pc_br,
-            resp_io.tail_pc_br_target
+            resp_io.tail_pc_br_taken
           )
         );
         core_log_pkg::perf_log(
           $sformatf("%m"),
           $sformatf(
-            "update=0 predict_cnt=%0d tail_br=%0b use_rd=%0b\n",
+            "queries=%0d tail_branches=%0d tail_taken=%0d updates=%0d replacements=%0d update=0 predict_cnt=%0d tail_br=%0b tail_taken=%0b\n",
+`ifndef SYNTHESIS
+            perf_query_cycle_cnt,
+            perf_tail_branch_cnt,
+            perf_tail_taken_cnt,
+            perf_update_cnt,
+            perf_replace_cnt,
+`else
+            0, 0, 0, 0, 0,
+`endif
             int'(resp_io.tail_idx) + 1,
             resp_io.tail_pc_br,
-            resp_io.use_rd
+            resp_io.tail_pc_br_taken
           )
         );
       end

@@ -30,6 +30,17 @@ module dispatch
   issue_packet_t issue_packet_q[ISSUE_WIDTH];
   core_common_pkg::issue_size_t valid_cnt_d, valid_cnt_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_input_cycle_cnt;
+  longint unsigned perf_dispatch_instr_cnt;
+  longint unsigned perf_stall_cnt;
+  longint unsigned perf_buf_full_stall_cnt;
+  longint unsigned perf_rob_full_stall_cnt;
+  longint unsigned perf_lsq_full_stall_cnt;
+  longint unsigned perf_rat_full_stall_cnt;
+  longint unsigned perf_spec_full_stall_cnt;
+`endif
+
   assign issue_packet_o.valid_cnt = valid_cnt_q;
   assign issue_packet_o.issue_packet = issue_packet_q;
 
@@ -290,6 +301,82 @@ module dispatch
     return instr_packet.reg_path.dst.wen && instr_packet.reg_path.dst.rd != '0;
   endfunction
 
+  function automatic logic input_has_ls(
+    input core_common_pkg::issue_size_t valid_cnt,
+    input instr_packet_t instr_packet[ISSUE_WIDTH]
+  );
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < valid_cnt &&
+          instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_LS) begin
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+  function automatic logic input_has_alloc(
+    input core_common_pkg::issue_size_t valid_cnt,
+    input instr_packet_t instr_packet[ISSUE_WIDTH]
+  );
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < valid_cnt && get_alloc_req(instr_packet[i])) begin
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+  function automatic logic input_has_br(
+    input core_common_pkg::issue_size_t valid_cnt,
+    input instr_packet_t instr_packet[ISSUE_WIDTH]
+  );
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (core_common_pkg::issue_size_t'(i) < valid_cnt &&
+          instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_BR) begin
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_input_cycle_cnt <= '0;
+      perf_dispatch_instr_cnt <= '0;
+      perf_stall_cnt <= '0;
+      perf_buf_full_stall_cnt <= '0;
+      perf_rob_full_stall_cnt <= '0;
+      perf_lsq_full_stall_cnt <= '0;
+      perf_rat_full_stall_cnt <= '0;
+      perf_spec_full_stall_cnt <= '0;
+    end else begin
+      if (instr_packet_i.valid_cnt != '0) begin
+        perf_input_cycle_cnt <= perf_input_cycle_cnt + 1;
+        perf_dispatch_instr_cnt <= perf_dispatch_instr_cnt +
+            longint'(instr_packet_i.consume_cnt);
+        if (instr_packet_i.consume_cnt == '0) begin
+          perf_stall_cnt <= perf_stall_cnt + 1;
+          perf_buf_full_stall_cnt <= perf_buf_full_stall_cnt +
+              longint'(valid_cnt_q == core_common_pkg::issue_size_t'(ISSUE_WIDTH) &&
+                  issue_packet_o.consume_cnt == '0);
+          perf_rob_full_stall_cnt <= perf_rob_full_stall_cnt +
+              longint'(rob_dispatch_io.free_cnt == '0);
+          perf_lsq_full_stall_cnt <= perf_lsq_full_stall_cnt +
+              longint'(input_has_ls(instr_packet_i.valid_cnt, instr_packet_i.instr_packet) &&
+                  lsq_dispatch_io.free_cnt == '0);
+          perf_rat_full_stall_cnt <= perf_rat_full_stall_cnt +
+              longint'(input_has_alloc(instr_packet_i.valid_cnt, instr_packet_i.instr_packet) &&
+                  rat_dispatch_io.free_cnt == '0);
+          perf_spec_full_stall_cnt <= perf_spec_full_stall_cnt +
+              longint'(input_has_br(instr_packet_i.valid_cnt, instr_packet_i.instr_packet) &&
+                  step_io.full);
+        end
+      end
+    end
+  end
+`endif
+
   always_ff @(posedge clk) begin
     if (!rst) begin
       core_log_pkg::file_log(
@@ -311,7 +398,19 @@ module dispatch
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "in_cnt=%0d in_consume=%0d out_cnt=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step=%0b ctrl=%0b\n",
+          "input_cycles=%0d dispatched=%0d stall=%0d buf_full=%0d rob_full=%0d lsq_full=%0d rat_full=%0d spec_full=%0d in_cnt=%0d in_consume=%0d out_cnt=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_input_cycle_cnt,
+          perf_dispatch_instr_cnt,
+          perf_stall_cnt,
+          perf_buf_full_stall_cnt,
+          perf_rob_full_stall_cnt,
+          perf_lsq_full_stall_cnt,
+          perf_rat_full_stall_cnt,
+          perf_spec_full_stall_cnt,
+`else
+          0, 0, 0, 0, 0, 0, 0, 0,
+`endif
           instr_packet_i.valid_cnt,
           instr_packet_i.consume_cnt,
           valid_cnt_q,

@@ -32,6 +32,14 @@ module spec_ctrl
   spec_snapshot_t snapshots_d[SPEC_EXEC_DEPTH];
   spec_snapshot_t snapshots_q[SPEC_EXEC_DEPTH];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_branch_cnt;
+  longint unsigned perf_correct_cnt;
+  longint unsigned perf_mispred_cnt;
+  longint unsigned perf_taken_cnt;
+  longint unsigned perf_recover_cnt;
+`endif
+
   assign curr_tag_o = '{mask: spec_state_q};
 
   always_comb begin
@@ -186,6 +194,30 @@ module spec_ctrl
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_branch_cnt <= '0;
+      perf_correct_cnt <= '0;
+      perf_mispred_cnt <= '0;
+      perf_taken_cnt <= '0;
+      perf_recover_cnt <= '0;
+    end else begin
+      if (pipeline_ctrl_o.valid) begin
+        perf_branch_cnt <= perf_branch_cnt + 1;
+        perf_correct_cnt <= perf_correct_cnt +
+            longint'(pipeline_ctrl_o.ctrl.br_packet.pred_correct);
+        perf_mispred_cnt <= perf_mispred_cnt +
+            longint'(!pipeline_ctrl_o.ctrl.br_packet.pred_correct);
+        perf_taken_cnt <= perf_taken_cnt +
+            longint'(pipeline_ctrl_o.ctrl.br_packet.take_branch);
+        perf_recover_cnt <= perf_recover_cnt +
+            longint'(pipeline_ctrl_o.ctrl.ctrl_type == core_backend_pkg::CTRL_FLUSH);
+      end
+    end
+  end
+`endif
+
   function automatic int get_snapshot_idx(input spec_mask_t spec_mask);
     for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
       if (spec_mask[i]) begin
@@ -216,7 +248,16 @@ module spec_ctrl
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy_cnt=%0d step=%0b step_full=%0b br0=%0b br_done0=%0b ctrl=%0b recover_rat=%0b recover_lsq=%0b\n",
+          "branches=%0d correct=%0d mispred=%0d taken=%0d recover=%0d busy_cnt=%0d step=%0b step_full=%0b br0=%0b br_done0=%0b ctrl=%0b recover_rat=%0b recover_lsq=%0b\n",
+`ifndef SYNTHESIS
+          perf_branch_cnt,
+          perf_correct_cnt,
+          perf_mispred_cnt,
+          perf_taken_cnt,
+          perf_recover_cnt,
+`else
+          0, 0, 0, 0, 0,
+`endif
           $countones(spec_state_q),
           step_io.valid,
           step_io.full,

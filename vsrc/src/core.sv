@@ -61,6 +61,16 @@ module core
   localparam core_common_pkg::instr_word_t TEST_END_INSTR = 32'h0005_006b;
 `endif
 
+`ifndef SYNTHESIS
+  longint unsigned perf_cycle_cnt;
+  longint unsigned perf_commit_instr_cnt;
+  longint unsigned perf_commit_group_cnt;
+  longint unsigned perf_commit_hist[core_conf_pkg::ISSUE_WIDTH + 1];
+  longint unsigned perf_frontend_empty_cnt;
+  longint unsigned perf_no_commit_cnt;
+  longint unsigned perf_flush_cnt;
+`endif
+
   assign ireq_o = '0;
 `ifdef VERILATOR
   assign trace_gpr[0] = '0;
@@ -234,6 +244,31 @@ module core
   );
 `endif
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk_i) begin : perf_counter_driver
+    if (reset_i) begin
+      perf_cycle_cnt <= '0;
+      perf_commit_instr_cnt <= '0;
+      perf_commit_group_cnt <= '0;
+      perf_commit_hist <= '{default: '0};
+      perf_frontend_empty_cnt <= '0;
+      perf_no_commit_cnt <= '0;
+      perf_flush_cnt <= '0;
+    end else begin
+      perf_cycle_cnt <= perf_cycle_cnt + 1;
+      perf_commit_instr_cnt <= perf_commit_instr_cnt + longint'(backend_i.rob_cmt_io.cmt_cnt);
+      perf_commit_group_cnt <= perf_commit_group_cnt + longint'(backend_i.rob_cmt_io.cmt_cnt != '0);
+      perf_commit_hist[int'(backend_i.rob_cmt_io.cmt_cnt)] <=
+          perf_commit_hist[int'(backend_i.rob_cmt_io.cmt_cnt)] + 1;
+      perf_frontend_empty_cnt <= perf_frontend_empty_cnt +
+          longint'(frontend_backend_io.valid_cnt == '0);
+      perf_no_commit_cnt <= perf_no_commit_cnt + longint'(backend_i.rob_cmt_io.cmt_cnt == '0);
+      perf_flush_cnt <= perf_flush_cnt + longint'(br_pred_update_io.valid &&
+          !br_pred_update_io.br_packet.pred_correct);
+    end
+  end
+`endif
+
   always_ff @(posedge clk_i) begin
     if (!reset_i) begin
       core_log_pkg::file_log(
@@ -251,7 +286,20 @@ module core
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "fb_cnt=%0d fb_consume=%0d ibus=%0b dbus=%0b mem=%0b mem_done=%0b\n",
+          "cycle=%0d commit_instr=%0d commit_group=%0d cmt0=%0d cmt1=%0d cmt2=%0d frontend_empty=%0d no_commit=%0d flush=%0d fb_cnt=%0d fb_consume=%0d ibus=%0b dbus=%0b mem=%0b mem_done=%0b\n",
+`ifndef SYNTHESIS
+          perf_cycle_cnt,
+          perf_commit_instr_cnt,
+          perf_commit_group_cnt,
+          perf_commit_hist[0],
+          perf_commit_hist[1],
+          perf_commit_hist[2],
+          perf_frontend_empty_cnt,
+          perf_no_commit_cnt,
+          perf_flush_cnt,
+`else
+          0, 0, 0, 0, 0, 0, 0, 0, 0,
+`endif
           frontend_backend_io.valid_cnt,
           frontend_backend_io.consume_cnt,
           ibus_io.valid,

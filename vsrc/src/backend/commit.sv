@@ -24,6 +24,15 @@ module commit
     prf_free.emit prf_free_o
 );
 
+`ifndef SYNTHESIS
+  longint unsigned perf_commit_cnt;
+  longint unsigned perf_commit_cycle_cnt;
+  longint unsigned perf_no_commit_cnt;
+  longint unsigned perf_head_incomplete_cnt;
+  longint unsigned perf_head_spec_cnt;
+  longint unsigned perf_store_wait_cnt;
+`endif
+
   always_comb begin
     core_common_pkg::issue_size_t ready_cnt;
     core_common_pkg::issue_size_t ready_lsq_cnt;
@@ -221,6 +230,49 @@ module commit
         lsq_entries[idx].ls_type == core_common_pkg::LS_STORE;
   endfunction
 
+  function automatic logic get_head_store_wait(
+    input core_backend_pkg::rob_entry_t rob_entries[core_conf_pkg::ISSUE_WIDTH],
+    input core_backend_pkg::lsq_entry_t lsq_entries[core_conf_pkg::ISSUE_WIDTH],
+    input logic store_done[core_conf_pkg::ISSUE_WIDTH]
+  );
+    return rob_entries[0].complete &&
+        rob_entries[0].instr_mask == '0 &&
+        rob_entries[0].is_ls &&
+        lsq_entries[0].ls_type == core_common_pkg::LS_STORE &&
+        !store_done[0];
+  endfunction
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_commit_cnt <= '0;
+      perf_commit_cycle_cnt <= '0;
+      perf_no_commit_cnt <= '0;
+      perf_head_incomplete_cnt <= '0;
+      perf_head_spec_cnt <= '0;
+      perf_store_wait_cnt <= '0;
+    end else begin
+      perf_commit_cnt <= perf_commit_cnt + longint'(rob_cmt_req_io.cmt_cnt);
+      perf_commit_cycle_cnt <= perf_commit_cycle_cnt + longint'(rob_cmt_req_io.cmt_cnt != '0);
+      perf_no_commit_cnt <= perf_no_commit_cnt +
+          longint'(rob_cmt_req_io.valid_cnt != '0 && rob_cmt_req_io.cmt_cnt == '0);
+      perf_head_incomplete_cnt <= perf_head_incomplete_cnt +
+          longint'(rob_cmt_req_io.valid_cnt != '0 &&
+              rob_cmt_req_io.cmt_cnt == '0 &&
+              !rob_cmt_req_io.entries[0].complete);
+      perf_head_spec_cnt <= perf_head_spec_cnt +
+          longint'(rob_cmt_req_io.valid_cnt != '0 &&
+              rob_cmt_req_io.cmt_cnt == '0 &&
+              rob_cmt_req_io.entries[0].complete &&
+              rob_cmt_req_io.entries[0].instr_mask != '0);
+      perf_store_wait_cnt <= perf_store_wait_cnt +
+          longint'(rob_cmt_req_io.valid_cnt != '0 &&
+              rob_cmt_req_io.cmt_cnt == '0 &&
+              get_head_store_wait(rob_cmt_req_io.entries, lsq_cmt_req_io.entries, dcache_wreq_io.done));
+    end
+  end
+`endif
+
   always_ff @(posedge clk) begin
     if (!rst) begin
       core_log_pkg::file_log(
@@ -242,7 +294,17 @@ module commit
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "rob_valid=%0d rob_cmt=%0d lsq_valid=%0d lsq_cmt=%0d creg0=%0b rat_free=%0d store0=%0b\n",
+          "committed=%0d commit_cycles=%0d no_commit=%0d head_incomplete=%0d head_spec=%0d store_wait=%0d rob_valid=%0d rob_cmt=%0d lsq_valid=%0d lsq_cmt=%0d creg0=%0b rat_free=%0d store0=%0b\n",
+`ifndef SYNTHESIS
+          perf_commit_cnt,
+          perf_commit_cycle_cnt,
+          perf_no_commit_cnt,
+          perf_head_incomplete_cnt,
+          perf_head_spec_cnt,
+          perf_store_wait_cnt,
+`else
+          0, 0, 0, 0, 0, 0,
+`endif
           rob_cmt_req_io.valid_cnt,
           rob_cmt_req_io.cmt_cnt,
           lsq_cmt_req_io.valid_cnt,

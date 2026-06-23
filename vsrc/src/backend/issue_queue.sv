@@ -42,6 +42,15 @@ module issue_queue
   issue_queue_entry_t entries_d[ISSUE_QUEUE_SIZE];
   issue_queue_entry_t entries_q[ISSUE_QUEUE_SIZE];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_insert_cnt;
+  longint unsigned perf_rr_issue_cnt;
+  longint unsigned perf_lsu_issue_cnt;
+  longint unsigned perf_full_cycle_cnt;
+  longint unsigned perf_no_issue_nonempty_cnt;
+  longint unsigned perf_ctrl_cnt;
+`endif
+
   assign entries_o = entries_q;
 
   always_comb begin
@@ -258,6 +267,35 @@ module issue_queue
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    int unsigned occupancy;
+    int unsigned lsu_valid_cnt;
+
+    occupancy = 0;
+    lsu_valid_cnt = 0;
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) occupancy += int'(entries_q[i].valid);
+    for (int i = 0; i < LSU_CNT; i++) lsu_valid_cnt += int'(lsu_packet_o.valid[i]);
+
+    if (rst) begin
+      perf_insert_cnt <= '0;
+      perf_rr_issue_cnt <= '0;
+      perf_lsu_issue_cnt <= '0;
+      perf_full_cycle_cnt <= '0;
+      perf_no_issue_nonempty_cnt <= '0;
+      perf_ctrl_cnt <= '0;
+    end else begin
+      perf_insert_cnt <= perf_insert_cnt + longint'(dispatch_i.consume_cnt);
+      perf_rr_issue_cnt <= perf_rr_issue_cnt + longint'(rr_packet_o.valid_cnt);
+      perf_lsu_issue_cnt <= perf_lsu_issue_cnt + longint'(lsu_valid_cnt);
+      perf_full_cycle_cnt <= perf_full_cycle_cnt + longint'(occupancy == ISSUE_QUEUE_SIZE);
+      perf_no_issue_nonempty_cnt <= perf_no_issue_nonempty_cnt +
+          longint'(occupancy != 0 && rr_packet_o.valid_cnt == '0 && lsu_valid_cnt == 0);
+      perf_ctrl_cnt <= perf_ctrl_cnt + longint'(dispatch_i.ctrl);
+    end
+  end
+`endif
+
   function automatic issue_packet_t set_ready(
     input issue_packet_t packet,
     input core_backend_pkg::preg_status_t status,
@@ -363,7 +401,17 @@ module issue_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d dispatch_cnt=%0d dispatch_consume=%0d rr_cnt=%0d rr_consume=%0d lsu_cnt=%0d wb0=%0b ctrl=%0b\n",
+          "inserted=%0d rr_issued=%0d lsu_issued=%0d full_cycles=%0d no_issue_nonempty=%0d ctrl_cnt=%0d occupancy=%0d dispatch_cnt=%0d dispatch_consume=%0d rr_cnt=%0d rr_consume=%0d lsu_cnt=%0d wb0=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_insert_cnt,
+          perf_rr_issue_cnt,
+          perf_lsu_issue_cnt,
+          perf_full_cycle_cnt,
+          perf_no_issue_nonempty_cnt,
+          perf_ctrl_cnt,
+`else
+          0, 0, 0, 0, 0, 0,
+`endif
           occupancy,
           dispatch_i.valid_cnt,
           dispatch_i.consume_cnt,

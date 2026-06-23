@@ -23,15 +23,13 @@ module exec_buffer
 );
 
   ExecPacketT packet_d, packet_q;
-  core_backend_pkg::ctrl_data_t ctrl_data_d, ctrl_data_q;
-  logic ctrl_d, ctrl_q;
   logic valid_d, valid_q;
 
   assign valid_o = valid_q || valid_i;
   assign consume_o = valid_i && get_input_ready(valid_q);
   assign exec_packet_o = get_output_packet(packet_q, exec_packet_i, valid_q);
-  assign ctrl_o = ctrl_q;
-  assign ctrl_data_o = ctrl_data_q;
+  assign ctrl_o = ctrl_i;
+  assign ctrl_data_o = ctrl_data_i;
   assign avail_o = get_input_ready(valid_q);
 
   always_comb begin
@@ -40,8 +38,6 @@ module exec_buffer
     // default
     valid_d = valid_q;
     packet_d = packet_q;
-    ctrl_d = ctrl_i;
-    ctrl_data_d = ctrl_data_i;
     accept_input = consume_o;
 
     // normal dataflow
@@ -68,13 +64,9 @@ module exec_buffer
     if (rst) begin
       valid_q <= 1'b0;
       packet_q <= '0;
-      ctrl_q <= 1'b0;
-      ctrl_data_q <= '0;
     end else begin
       valid_q <= valid_d;
       packet_q <= packet_d;
-      ctrl_q <= ctrl_d;
-      ctrl_data_q <= ctrl_data_d;
     end
   end
 

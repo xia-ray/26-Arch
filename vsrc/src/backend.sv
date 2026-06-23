@@ -108,6 +108,15 @@ module backend
   logic lsu_available_raw[LSU_CNT - 1 : 0];
   logic lsu_available[LSU_CNT - 1 : 0];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_cycle_cnt;
+  longint unsigned perf_alu_busy_cycles;
+  longint unsigned perf_mul_busy_cycles;
+  longint unsigned perf_div_busy_cycles;
+  longint unsigned perf_bru_busy_cycles;
+  longint unsigned perf_lsu_busy_cycles;
+`endif
+
   assign br_pred_update_o.valid = pipeline_ctrl_io.valid;
   assign br_pred_update_o.br_packet = pipeline_ctrl_io.ctrl.br_packet;
 
@@ -419,26 +428,48 @@ module backend
     .dbus_o(dbus_o)
   );
 
-  always_ff @(posedge clk) begin
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin : perf_counter_driver
     int unsigned alu_busy_cnt;
     int unsigned mul_busy_cnt;
     int unsigned div_busy_cnt;
     int unsigned bru_busy_cnt;
     int unsigned lsu_busy_cnt;
-    int unsigned iq_lsu_valid_cnt;
 
     alu_busy_cnt = 0;
     mul_busy_cnt = 0;
     div_busy_cnt = 0;
     bru_busy_cnt = 0;
     lsu_busy_cnt = 0;
-    iq_lsu_valid_cnt = 0;
     for (int i = 0; i < ALU_CNT; i++) alu_busy_cnt += int'(!alu_available[i]);
     for (int i = 0; i < MUL_CNT; i++) mul_busy_cnt += int'(!mul_available[i]);
     for (int i = 0; i < DIV_CNT; i++) div_busy_cnt += int'(!div_available[i]);
     for (int i = 0; i < BRU_CNT; i++) bru_busy_cnt += int'(!bru_available[i]);
+    for (int i = 0; i < LSU_CNT; i++) lsu_busy_cnt += int'(!lsu_available[i]);
+
+    if (rst) begin
+      perf_cycle_cnt <= '0;
+      perf_alu_busy_cycles <= '0;
+      perf_mul_busy_cycles <= '0;
+      perf_div_busy_cycles <= '0;
+      perf_bru_busy_cycles <= '0;
+      perf_lsu_busy_cycles <= '0;
+    end else begin
+      perf_cycle_cnt <= perf_cycle_cnt + 1;
+      perf_alu_busy_cycles <= perf_alu_busy_cycles + longint'(alu_busy_cnt);
+      perf_mul_busy_cycles <= perf_mul_busy_cycles + longint'(mul_busy_cnt);
+      perf_div_busy_cycles <= perf_div_busy_cycles + longint'(div_busy_cnt);
+      perf_bru_busy_cycles <= perf_bru_busy_cycles + longint'(bru_busy_cnt);
+      perf_lsu_busy_cycles <= perf_lsu_busy_cycles + longint'(lsu_busy_cnt);
+    end
+  end : perf_counter_driver
+`endif
+
+  always_ff @(posedge clk) begin
+    int unsigned iq_lsu_valid_cnt;
+
+    iq_lsu_valid_cnt = 0;
     for (int i = 0; i < LSU_CNT; i++) begin
-      lsu_busy_cnt += int'(!lsu_available[i]);
       iq_lsu_valid_cnt += int'(iq_lsu_io.valid[i]);
     end
 
@@ -464,16 +495,20 @@ module backend
           iq_lsu_valid_cnt,
           completion_wb_io.valid,
           rob_cmt_io.cmt_cnt,
-          alu_busy_cnt,
-          ALU_CNT,
-          mul_busy_cnt,
-          MUL_CNT,
-          div_busy_cnt,
-          DIV_CNT,
-          bru_busy_cnt,
-          BRU_CNT,
-          lsu_busy_cnt,
-          LSU_CNT,
+`ifndef SYNTHESIS
+          perf_alu_busy_cycles,
+          perf_cycle_cnt * longint'(ALU_CNT),
+          perf_mul_busy_cycles,
+          perf_cycle_cnt * longint'(MUL_CNT),
+          perf_div_busy_cycles,
+          perf_cycle_cnt * longint'(DIV_CNT),
+          perf_bru_busy_cycles,
+          perf_cycle_cnt * longint'(BRU_CNT),
+          perf_lsu_busy_cycles,
+          perf_cycle_cnt * longint'(LSU_CNT),
+`else
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+`endif
           pipeline_ctrl_io.valid,
           dbus_o.valid
         )

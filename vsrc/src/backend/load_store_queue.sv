@@ -37,6 +37,16 @@ module load_store_queue
   core_backend_pkg::lsq_ptr_t head_ptr_d, head_ptr_q;
   core_backend_pkg::lsq_ptr_t tail_ptr_d, tail_ptr_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_dispatch_cnt;
+  longint unsigned perf_commit_cnt;
+  longint unsigned perf_addr_update_cnt;
+  longint unsigned perf_data_update_cnt;
+  longint unsigned perf_forward_cnt;
+  longint unsigned perf_recover_cnt;
+  longint unsigned perf_full_cycle_cnt;
+`endif
+
   assign dispatch_i.free_cnt = core_backend_pkg::lsq_size_t'(LSQ_SIZE) -
       get_count(head_ptr_q, tail_ptr_q);
   assign dispatch_i.next_idx = tail_ptr_q[core_conf_pkg::LSQ_LOG_SIZE - 1 : 0];
@@ -173,6 +183,44 @@ module load_store_queue
       tail_ptr_q <= tail_ptr_d;
     end
   end
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    int unsigned dispatch_cnt;
+    int unsigned data_update_cnt;
+    int unsigned forward_cnt;
+
+    dispatch_cnt = 0;
+    data_update_cnt = 0;
+    forward_cnt = 0;
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      dispatch_cnt += int'(dispatch_i.valid[i]);
+    end
+    for (int i = 0; i < LSU_CNT; i++) begin
+      data_update_cnt += int'(data_update_i.valid[i]);
+      forward_cnt += int'(fwd_i.valid[i]);
+    end
+
+    if (rst) begin
+      perf_dispatch_cnt <= '0;
+      perf_commit_cnt <= '0;
+      perf_addr_update_cnt <= '0;
+      perf_data_update_cnt <= '0;
+      perf_forward_cnt <= '0;
+      perf_recover_cnt <= '0;
+      perf_full_cycle_cnt <= '0;
+    end else begin
+      perf_dispatch_cnt <= perf_dispatch_cnt + longint'(dispatch_cnt);
+      perf_commit_cnt <= perf_commit_cnt + longint'(cmt_resp_io.cmt_cnt);
+      perf_addr_update_cnt <= perf_addr_update_cnt + longint'(addr_update_i.valid);
+      perf_data_update_cnt <= perf_data_update_cnt + longint'(data_update_cnt);
+      perf_forward_cnt <= perf_forward_cnt + longint'(forward_cnt);
+      perf_recover_cnt <= perf_recover_cnt + longint'(recover_i.valid);
+      perf_full_cycle_cnt <= perf_full_cycle_cnt +
+          longint'(get_count(head_ptr_q, tail_ptr_q) == core_backend_pkg::lsq_size_t'(LSQ_SIZE));
+    end
+  end
+`endif
 
   function automatic core_backend_pkg::lsq_size_t get_count(
     input core_backend_pkg::lsq_ptr_t head_ptr,
@@ -397,7 +445,18 @@ module load_store_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d dispatch0=%0b addr_update=%0b data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          "dispatched=%0d committed=%0d addr_updates=%0d data_updates=%0d forwards=%0d recovers=%0d full_cycles=%0d occupancy=%0d dispatch0=%0b addr_update=%0b data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+`ifndef SYNTHESIS
+          perf_dispatch_cnt,
+          perf_commit_cnt,
+          perf_addr_update_cnt,
+          perf_data_update_cnt,
+          perf_forward_cnt,
+          perf_recover_cnt,
+          perf_full_cycle_cnt,
+`else
+          0, 0, 0, 0, 0, 0, 0,
+`endif
           get_count(head_ptr_q, tail_ptr_q),
           dispatch_i.valid[0],
           addr_update_i.valid,

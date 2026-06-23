@@ -18,43 +18,36 @@
 /**
  * Interface for requesting a branch prediction.
  *
- * next_pc indicate the start of the next sequence of pcs.
- * If use_rd is set, next_pc starts a prediction sequence at rd_pc. Otherwise,
- * next_pc starts after curr_pc according to the predictor.
- * tail_idx indicate the ending index of the next pcs:
- * So if tail_idx = 0, then there only 1 pc is predicted (next_pc);
- * if tail_idx = 2, then 3 pcs are predicted (next_pc, next_pc + 4,
- * next_pc + 8).
+ * st_pc is the first pc in the sequence to scan.
+ * tail_idx is the last pc index in the continuous sequence starting at st_pc.
+ * So if tail_idx = 0, then there is only 1 pc in the batch; if tail_idx = 2,
+ * then there are 3 pcs in the batch.
+ * next_st is the first pc for the next sequence after this batch.
+ * tail_pc_br indicates that the tail pc is a known branch. tail_pc_br_taken
+ * indicates whether that branch is predicted taken.
  * 
  * Requests must be resolved combinationally.
  */
 interface br_pred;
-  common::addr_t curr_pc;
-  common::addr_t rd_pc;
-  logic use_rd;
-  logic tail_pc_br;
-  common::addr_t tail_pc_br_target;
-  common::addr_t next_pc;
+  common::addr_t st_pc;
   logic[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0] tail_idx;
+  common::addr_t next_st;
+  logic tail_pc_br, tail_pc_br_taken;
 
   modport req(
-    output curr_pc,
-    output rd_pc,
-    output use_rd,
-    input next_pc,
+    output st_pc,
+    input tail_idx,
+    input next_st,
     input tail_pc_br,
-    input tail_pc_br_target,
-    input tail_idx
+    input tail_pc_br_taken
   );
 
   modport resp(
-    input curr_pc,
-    input rd_pc,
-    input use_rd,
-    output next_pc,
+    input st_pc,
+    output tail_idx,
+    output next_st,
     output tail_pc_br,
-    output tail_pc_br_target,
-    output tail_idx
+    output tail_pc_br_taken
   );
 endinterface // br_pred
 

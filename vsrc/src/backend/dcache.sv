@@ -88,6 +88,17 @@ module dcache
   logic cpu_accept;
   logic cpu_done;
   logic dbus_fire;
+
+`ifndef SYNTHESIS
+  longint unsigned perf_read_cnt;
+  longint unsigned perf_write_cnt;
+  longint unsigned perf_hit_cnt;
+  longint unsigned perf_miss_cnt;
+  longint unsigned perf_bypass_cnt;
+  longint unsigned perf_busy_cycle_cnt;
+  longint unsigned perf_dbus_wait_cnt;
+`endif
+
   assign cpu_req = selected_req;
   assign req_store = |cpu_req.strobe;
   assign req_cacheable = cpu_req.addr[31:28] == 4'h8;
@@ -385,6 +396,30 @@ module dcache
     end
   end : cache_driver
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin : perf_counter_driver
+    if (rst) begin
+      perf_read_cnt <= '0;
+      perf_write_cnt <= '0;
+      perf_hit_cnt <= '0;
+      perf_miss_cnt <= '0;
+      perf_bypass_cnt <= '0;
+      perf_busy_cycle_cnt <= '0;
+      perf_dbus_wait_cnt <= '0;
+    end else begin
+      if (selected_valid && cpu_accept) begin
+        perf_read_cnt <= perf_read_cnt + longint'(selected_read);
+        perf_write_cnt <= perf_write_cnt + longint'(selected_write);
+        perf_hit_cnt <= perf_hit_cnt + longint'(req_cacheable && hit);
+        perf_miss_cnt <= perf_miss_cnt + longint'(req_cacheable && !hit);
+        perf_bypass_cnt <= perf_bypass_cnt + longint'(!req_cacheable);
+      end
+      perf_busy_cycle_cnt <= perf_busy_cycle_cnt + longint'(cache_busy);
+      perf_dbus_wait_cnt <= perf_dbus_wait_cnt + longint'(dbus_o.valid && !dbus_o.done);
+    end
+  end : perf_counter_driver
+`endif
+
   always_ff @(posedge clk) begin : log_driver
     if (!rst) begin
       core_log_pkg::file_log(
@@ -410,7 +445,18 @@ module dcache
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b state=%0d selected=%0b read=%0b write=%0b accept=%0b done=%0b hit=%0b dbus=%0b dbus_done=%0b\n",
+          "reads=%0d writes=%0d hits=%0d misses=%0d bypass=%0d busy_cycles=%0d dbus_wait=%0d busy=%0b state=%0d selected=%0b read=%0b write=%0b accept=%0b done=%0b hit=%0b dbus=%0b dbus_done=%0b\n",
+`ifndef SYNTHESIS
+          perf_read_cnt,
+          perf_write_cnt,
+          perf_hit_cnt,
+          perf_miss_cnt,
+          perf_bypass_cnt,
+          perf_busy_cycle_cnt,
+          perf_dbus_wait_cnt,
+`else
+          0, 0, 0, 0, 0, 0, 0,
+`endif
           state_q != DcacheIdle,
           state_q,
           selected_valid,
