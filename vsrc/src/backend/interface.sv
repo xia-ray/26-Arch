@@ -1,10 +1,12 @@
 `ifndef BACKEND_INTERFACE_SV
 `define BACKEND_INTERFACE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
+`endif
 
 // Pipeline modules: dispatch; issue queue; register read; functional units;
 // completion buffer; write back

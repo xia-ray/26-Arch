@@ -1,12 +1,14 @@
 `ifndef BACKEND_FN_UNIT_ALU_SV
 `define BACKEND_FN_UNIT_ALU_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module alu
   import core_backend_pkg::alu_exec_packet_t;

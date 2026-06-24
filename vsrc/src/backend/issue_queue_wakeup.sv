@@ -1,10 +1,12 @@
 `ifndef BACKEND_ISSUE_QUEUE_WAKEUP_SV
 `define BACKEND_ISSUE_QUEUE_WAKEUP_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module issue_queue_wakeup
   import core_conf_pkg::ISSUE_QUEUE_SIZE;

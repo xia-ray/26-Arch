@@ -1,6 +1,7 @@
 `ifndef BACKEND_DISPATCH_SV
 `define BACKEND_DISPATCH_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
@@ -8,6 +9,7 @@
 
 `include "src/interface.sv"
 `include "src/backend/interface.sv"
+`endif
 
 module dispatch
   import core_conf_pkg::ISSUE_WIDTH;

@@ -1,8 +1,10 @@
 `ifndef CORE_CORE_BACKEND_PKG_SV
 `define CORE_CORE_BACKEND_PKG_SV
 
+`ifdef VERILATOR
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_conf_pkg.sv"
+`endif
 
 package core_backend_pkg;
 

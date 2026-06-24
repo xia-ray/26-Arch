@@ -1,6 +1,7 @@
 `ifndef FRONTEND_INSTR_DECODE_SV
 `define FRONTEND_INSTR_DECODE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/frontend/interface.sv"
+`endif
 
 module instr_decode
   import common::addr_t;

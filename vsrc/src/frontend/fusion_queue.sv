@@ -1,6 +1,7 @@
 `ifndef FRONTEND_FUSION_QUEUE_SV
 `define FRONTEND_FUSION_QUEUE_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
@@ -8,6 +9,7 @@
 
 `include "src/frontend/interface.sv"
 `include "src/interface.sv"
+`endif
 
 module fusion_queue
   import core_conf_pkg::FUSION_QUEUE_LOG_SIZE;

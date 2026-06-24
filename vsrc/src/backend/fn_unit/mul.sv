@@ -1,12 +1,14 @@
 `ifndef BACKEND_FN_UNIT_MUL_SV
 `define BACKEND_FN_UNIT_MUL_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module mul
   import core_backend_pkg::mul_exec_packet_t;

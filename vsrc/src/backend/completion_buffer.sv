@@ -1,11 +1,13 @@
 `ifndef BACKEND_COMPLETION_BUFFER_SV
 `define BACKEND_COMPLETION_BUFFER_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module completion_buffer
   import core_conf_pkg::ALU_CNT;

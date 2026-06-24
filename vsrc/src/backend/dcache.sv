@@ -1,12 +1,14 @@
 `ifndef DCACHE_SV
 `define DCACHE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/interface.sv"
 `include "src/backend/interface.sv"
+`endif
 
 /*
  * dcache

@@ -1,6 +1,10 @@
 `ifndef CORE_CORE_LOG_PKG_SV
 `define CORE_CORE_LOG_PKG_SV
 
+`ifdef VERILATOR
+`include "include/common.sv"
+`endif
+
 /*
  * core_log_pkg
  *
@@ -23,7 +27,7 @@ package core_log_pkg;
   localparam int unsigned PERF_LOG_CYCLE = 10000;
   localparam longint unsigned PERF_LOG_START_CYCLE = 0;
 
-  function automatic void simtime_log(input string tag, input string msg);
+  function automatic void simtime_log(input `STRING tag, input `STRING msg);
     if (!ENABLE_LOG) return;
 `ifndef SYNTHESIS
     $display("[%0t] [%s] %s", $time, tag, msg);
@@ -33,7 +37,7 @@ package core_log_pkg;
   int log_file;
   int perf_log_file;
 
-  function automatic void file_log(input string tag, input string msg);
+  function automatic void file_log(input `STRING tag, input `STRING msg);
     if (!ENABLE_LOG) return;
 `ifndef SYNTHESIS
     if (log_file == 0) begin
@@ -46,7 +50,7 @@ package core_log_pkg;
 `endif
   endfunction
 
-  function automatic void perf_log(input string tag, input string msg);
+  function automatic void perf_log(input `STRING tag, input `STRING msg);
     if (!ENABLE_PERF_LOG) return;
 `ifndef SYNTHESIS
     if (PERF_LOG_START_CYCLE != 0 && $time < PERF_LOG_START_CYCLE) return;
@@ -62,6 +66,5 @@ package core_log_pkg;
   endfunction
 
 endpackage
-;
 
 `endif

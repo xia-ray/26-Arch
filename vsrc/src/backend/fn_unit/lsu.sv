@@ -1,6 +1,7 @@
 `ifndef BACKEND_FN_UNIT_LSU_SV
 `define BACKEND_FN_UNIT_LSU_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module lsu
   import core_backend_pkg::lsu_exec_packet_t;

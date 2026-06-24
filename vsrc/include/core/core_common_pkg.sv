@@ -1,8 +1,10 @@
 `ifndef CORE_COMMON_PKG_SV
 `define CORE_COMMON_PKG_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
+`endif
 
 import common::*;
 
@@ -53,7 +55,7 @@ package core_common_pkg;
   } div_instr_t;
 
   /* Branch Instruction */
-  typedef enum u3 {
+  typedef enum common::u3 {
     BR_BEQ,
     BR_BNE,
     BR_BLT,
@@ -83,14 +85,14 @@ package core_common_pkg;
   } ls_instr_t;
 
   /* Generic Instruction */
-  typedef enum u3 {
+  typedef enum common::u3 {
     INSTR_ALU,
     INSTR_MUL,
     INSTR_DIV,
     INSTR_LS,
     INSTR_BR
   } instr_type_e;
-  typedef union packed {
+  typedef `PACKED_UNION {
     alu_instr_t alu_instr;
     mul_instr_t mul_instr;
     div_instr_t div_instr;

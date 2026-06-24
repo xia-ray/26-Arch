@@ -1,8 +1,10 @@
 `ifndef INTERFACE_SV
 `define INTERFACE_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
+`endif
 
 /*
  * Handshake convention:

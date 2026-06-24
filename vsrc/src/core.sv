@@ -3,13 +3,13 @@
 
 `ifdef VERILATOR
 `include "include/common.sv"
-`endif
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 `include "src/interface.sv"
 `include "src/frontend.sv"
 `include "src/backend.sv"
 `include "src/mem_adapter.sv"
+`endif
 
 /*
  * core

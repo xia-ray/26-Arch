@@ -1,11 +1,13 @@
 `ifndef BACKEND_SPEC_CTRL_SV
 `define BACKEND_SPEC_CTRL_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module spec_ctrl
   import core_conf_pkg::BRU_CNT;
@@ -111,12 +113,21 @@ module spec_ctrl
   always_comb begin
     logic br_valid;
     core_backend_pkg::br_packet_t br_packet;
+    int snapshot_idx;
 
     // default
     br_valid = 1'b0;
     br_packet = '0;
+    snapshot_idx = 0;
     recover_rat_o.valid = 1'b0;
-    recover_rat_o.rat_state = '0;
+    recover_rat_o.rat_state.free_head = '0;
+    recover_rat_o.rat_state.free_tail = '0;
+    for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+      recover_rat_o.rat_state.rat[rat_idx] = '0;
+    end
+    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+      recover_rat_o.rat_state.free_list[free_idx] = '0;
+    end
     recover_lsq_o.valid = 1'b0;
     recover_lsq_o.lsq_tail = '0;
 
@@ -129,21 +140,46 @@ module spec_ctrl
     end
 
     // control overwrite
+    snapshot_idx = get_snapshot_idx(br_packet.spec_mask);
     recover_rat_o.valid = br_valid && !br_packet.pred_correct;
-    recover_rat_o.rat_state = snapshots_q[get_snapshot_idx(br_packet.spec_mask)].rat_state;
+    recover_rat_o.rat_state.free_head = snapshots_q[snapshot_idx].rat_state.free_head;
+    recover_rat_o.rat_state.free_tail = snapshots_q[snapshot_idx].rat_state.free_tail;
+    for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+      recover_rat_o.rat_state.rat[rat_idx] = snapshots_q[snapshot_idx].rat_state.rat[rat_idx];
+    end
+    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+      recover_rat_o.rat_state.free_list[free_idx] =
+          snapshots_q[snapshot_idx].rat_state.free_list[free_idx];
+    end
     recover_lsq_o.valid = br_valid && !br_packet.pred_correct;
-    recover_lsq_o.lsq_tail = snapshots_q[get_snapshot_idx(br_packet.spec_mask)].lsq_tail;
+    recover_lsq_o.lsq_tail = snapshots_q[snapshot_idx].lsq_tail;
   end
 
   always_comb begin
     logic br_valid;
     core_backend_pkg::br_packet_t br_packet;
+    int step_idx;
+    int br_idx;
 
     // default
     spec_state_d = spec_state_q;
-    snapshots_d = snapshots_q;
     br_valid = 1'b0;
     br_packet = '0;
+    step_idx = 0;
+    br_idx = 0;
+    for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
+      snapshots_d[i].lsq_tail = snapshots_q[i].lsq_tail;
+      snapshots_d[i].spec_state = snapshots_q[i].spec_state;
+      snapshots_d[i].rat_state.free_head = snapshots_q[i].rat_state.free_head;
+      snapshots_d[i].rat_state.free_tail = snapshots_q[i].rat_state.free_tail;
+      for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+        snapshots_d[i].rat_state.rat[rat_idx] = snapshots_q[i].rat_state.rat[rat_idx];
+      end
+      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+        snapshots_d[i].rat_state.free_list[free_idx] =
+            snapshots_q[i].rat_state.free_list[free_idx];
+      end
+    end
 
     // normal dataflow
     for (int i = 0; i < BRU_CNT; i++) begin
@@ -154,22 +190,29 @@ module spec_ctrl
     end
 
     if (step_io.valid && !step_io.full) begin
+      step_idx = get_snapshot_idx(step_io.spec_mask);
       spec_state_d |= step_io.spec_mask;
-      snapshots_d[get_snapshot_idx(step_io.spec_mask)] = '{
-        rat_state: rat_state_i,
-        lsq_tail: lsq_tail_i,
-        spec_state: spec_state_q
-      };
+      snapshots_d[step_idx].lsq_tail = lsq_tail_i;
+      snapshots_d[step_idx].spec_state = spec_state_q;
+      snapshots_d[step_idx].rat_state.free_head = rat_state_i.free_head;
+      snapshots_d[step_idx].rat_state.free_tail = rat_state_i.free_tail;
+      for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+        snapshots_d[step_idx].rat_state.rat[rat_idx] = rat_state_i.rat[rat_idx];
+      end
+      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+        snapshots_d[step_idx].rat_state.free_list[free_idx] = rat_state_i.free_list[free_idx];
+      end
     end
 
     // control overwrite
     if (br_valid) begin
+      br_idx = get_snapshot_idx(br_packet.spec_mask);
       for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
         snapshots_d[i].spec_state &= ~br_packet.spec_mask;
       end
       spec_state_d &= ~br_packet.spec_mask;
       if (!br_packet.pred_correct) begin
-        spec_state_d = snapshots_d[get_snapshot_idx(br_packet.spec_mask)].spec_state;
+        spec_state_d = snapshots_d[br_idx].spec_state;
       end
     end
   end
@@ -191,7 +234,19 @@ module spec_ctrl
       end
     end else begin
       spec_state_q <= spec_state_d;
-      snapshots_q <= snapshots_d;
+      for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
+        snapshots_q[i].lsq_tail <= snapshots_d[i].lsq_tail;
+        snapshots_q[i].spec_state <= snapshots_d[i].spec_state;
+        snapshots_q[i].rat_state.free_head <= snapshots_d[i].rat_state.free_head;
+        snapshots_q[i].rat_state.free_tail <= snapshots_d[i].rat_state.free_tail;
+        for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+          snapshots_q[i].rat_state.rat[rat_idx] <= snapshots_d[i].rat_state.rat[rat_idx];
+        end
+        for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+          snapshots_q[i].rat_state.free_list[free_idx] <=
+              snapshots_d[i].rat_state.free_list[free_idx];
+        end
+      end
     end
   end
 

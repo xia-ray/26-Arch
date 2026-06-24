@@ -1,10 +1,12 @@
 `ifndef FRONTEND_INTERFACE_SV
 `define FRONTEND_INTERFACE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_frontend_pkg.sv"
+`endif
 
 /*
  * Handshake convention:

@@ -1,6 +1,7 @@
 `ifndef BACKEND_REG_READ_SV
 `define BACKEND_REG_READ_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module reg_read
   import core_conf_pkg::ISSUE_WIDTH;

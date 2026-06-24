@@ -1,6 +1,7 @@
 `ifndef FRONTEND_BRANCH_PRED_SV
 `define FRONTEND_BRANCH_PRED_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -9,6 +10,7 @@
 
 `include "src/frontend/interface.sv"
 `include "src/interface.sv"
+`endif
 
 module branch_pred
   import common::addr_t;

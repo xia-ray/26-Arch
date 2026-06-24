@@ -1,6 +1,7 @@
 `ifndef BACKEND_LOAD_STORE_QUEUE_SV
 `define BACKEND_LOAD_STORE_QUEUE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module load_store_queue
   import core_conf_pkg::LSQ_SIZE;

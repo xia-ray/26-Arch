@@ -1,6 +1,7 @@
 `ifndef BACKEND_SV
 `define BACKEND_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -29,6 +30,7 @@
 `include "src/backend/commit.sv"
 `include "src/backend/creg_file.sv"
 `include "src/backend/dcache.sv"
+`endif
 
 module backend
   import core_conf_pkg::ISSUE_WIDTH;

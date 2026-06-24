@@ -1,12 +1,14 @@
 `ifndef BACKEND_ISSUE_QUEUE_SELECT_SV
 `define BACKEND_ISSUE_QUEUE_SELECT_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module issue_queue_select
   import core_conf_pkg::ISSUE_QUEUE_SIZE;

@@ -1,12 +1,14 @@
 `ifndef BACKEND_FN_UNIT_DIV_SV
 `define BACKEND_FN_UNIT_DIV_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module div
   import core_backend_pkg::div_exec_packet_t;

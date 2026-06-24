@@ -1,6 +1,7 @@
 `ifndef FRONTEND_PC_SV
 `define FRONTEND_PC_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/frontend/interface.sv"
+`endif
 
 module pc
   import common::addr_t;

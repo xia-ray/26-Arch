@@ -1,8 +1,10 @@
 `ifndef BACKEND_EXEC_BUFFER_SV
 `define BACKEND_EXEC_BUFFER_SV
 
+`ifdef VERILATOR
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
+`endif
 
 module exec_buffer
 #(

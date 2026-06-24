@@ -415,3 +415,794 @@ selectTree(PAResourceEtoH.FileSetPanel_FILE_SET_PANEL_TREE, "[root, Design Sourc
 // TclEventType: FILE_SET_CHANGE
 // WARNING: HEventQueue.dispatchEvent() is taking  3294 ms.
 // WARNING: HEventQueue.dispatchEvent() is taking  3296 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3152 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  1796 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3064 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3070 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2880 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// HMemoryUtils.trashcanNow. Engine heap size: 1,246 MB. GUI used memory: 56 MB. Current time: 6/24/26, 4:16:49 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  2688 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3176 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  2572 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3105 ms.
+// Elapsed time: 476 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:19:19 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 16 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-2715] syntax error near ; [/home/ray/projects/26-Arch/vsrc/include/core/core_log_pkg.sv:65]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_log_pkg.sv;-;;-;16;-;line;-;65;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2628 ms.
+// HMemoryUtils.trashcanNow. Engine heap size: 1,268 MB. GUI used memory: 56 MB. Current time: 6/24/26, 4:19:41 PM CST
+selectCodeEditor("core_log_pkg.sv", 25, 241); // cl (w, cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-2715] syntax error near ; [/home/ray/projects/26-Arch/vsrc/include/core/core_log_pkg.sv:65]. ]", 4, false); // ah (Q, cp)
+selectCodeEditor("core_log_pkg.sv", 68, 242); // cl (w, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:19:55 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 14 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-3892] undeclared type 'u3'  [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:88]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;88;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2962 ms.
+selectCodeEditor("core_common_pkg.sv", 102, 254); // cl (w, cp)
+selectCodeEditor("core_common_pkg.sv", 101, 264); // cl (w, cp)
+selectCodeEditor("core_common_pkg.sv", 99, 129); // cl (w, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-660] unable to resolve 'instr_type_e' [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:94]. ]", 5, true); // ah (Q, cp) - Node
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;94;-;;-;16;-;"); // ah (Q, cp)
+// [Engine Memory]: 1,302 MB (+15680kb) [00:18:39]
+// HMemoryUtils.trashcanNow. Engine heap size: 1,302 MB. GUI used memory: 55 MB. Current time: 6/24/26, 4:20:34 PM CST
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-6156] failed synthesizing module 'frontend_backend_reg' [/home/ray/projects/26-Arch/vsrc/src/interface.sv:27]. ]", 6, true); // ah (Q, cp) - Node
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/interface.sv;-;;-;16;-;line;-;27;-;;-;16;-;"); // ah (Q, cp)
+expandTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-6156] failed synthesizing module 'frontend_backend_reg' [/home/ray/projects/26-Arch/vsrc/src/interface.sv:27]. ]", 6); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3267 ms.
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:20:56 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "interface.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_PROJECT_SUMMARY, "Project Summary"); // v
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "interface.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "interface.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 12 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-1766] cannot open include file include/common.sv [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:4]. ]", 4, true); // ah (Q, cp) - Node
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;4;-;;-;16;-;"); // ah (Q, cp)
+selectCodeEditor("core_common_pkg.sv", 126, 27); // cl (w, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 33 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: [Wed Jun 24 16:21:50 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// HMemoryUtils.trashcanNow. Engine heap size: 1,329 MB. GUI used memory: 56 MB. Current time: 6/24/26, 4:21:56 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  2414 ms.
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 19 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-3892] undeclared type 'u3'  [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:88]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;88;-;;-;16;-;"); // ah (Q, cp)
+selectCodeEditor("core_common_pkg.sv", 102, 123); // cl (w, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// HMemoryUtils.trashcanNow. Engine heap size: 1,345 MB. GUI used memory: 56 MB. Current time: 6/24/26, 4:22:18 PM CST
+// Elapsed time: 11 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:22:25 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3238 ms.
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 19 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-1766] cannot open include file include/common.sv [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:4]. ]", 4, true); // ah (Q, cp) - Node
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;4;-;;-;16;-;"); // ah (Q, cp)
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "core_common_pkg.sv", 1); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "interface.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: [Wed Jun 24 16:23:00 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2837 ms.
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 17 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-83] all members of packed union must have same size [/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv:97]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_common_pkg.sv;-;;-;16;-;line;-;97;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2867 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// [Engine Memory]: 1,377 MB (+10382kb) [00:21:58]
+// HMemoryUtils.trashcanNow. Engine heap size: 1,377 MB. GUI used memory: 57 MB. Current time: 6/24/26, 4:23:57 PM CST
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 42 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:24:03 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 15 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-27] string type not supported [/home/ray/projects/26-Arch/vsrc/include/core/core_log_pkg.sv:36]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/include/core/core_log_pkg.sv;-;;-;16;-;line;-;36;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2778 ms.
+// Elapsed time: 14 seconds
+selectCodeEditor("core_log_pkg.sv", 91, 220, false, false, false, true, false); // cl (w, cp) - Popup Trigger
+selectCodeEditor("core_log_pkg.sv", 59, 177); // cl (w, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// HMemoryUtils.trashcanNow. Engine heap size: 1,410 MB. GUI used memory: 57 MB. Current time: 6/24/26, 4:24:54 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  3600 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 29 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:25:06 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3018 ms.
+// Elapsed time: 36 seconds
+selectMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+dismissMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+selectMenu(PAResourceItoN.MainMenuMgr_EDIT, "Edit"); // X (q, cp)
+dismissMenu(PAResourceItoN.MainMenuMgr_EDIT, "Edit"); // X (q, cp)
+selectMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+selectMenu(PAResourceItoN.MainMenuMgr_PROJECT, "Project"); // ac (cp)
+selectMenu(PAResourceItoN.MainMenuMgr_PROJECT, "Project"); // ac (cp)
+selectMenu(PAResourceItoN.MainMenuMgr_OPEN_RECENT_PROJECT, "Open Recent"); // ac (cp)
+selectMenuItem(PAResourceItoN.MainMenuMgr_OPEN_RECENT_PROJECT, "/home/ray/projects/26-Arch/vivado/test-cpu/project/project_1.xpr"); // af (cp)
+dismissMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+// bx (cp):  Open Project : addNotify
+// Opening Vivado Project: /home/ray/projects/26-Arch/vivado/test-cpu/project/project_1.xpr. Version: Vivado v2018.3 
+selectButton("PAResourceOtoP.PABaseTab_WOULD_YOU_LIKE_TO_CLOSE_CURRENTLY_No", "No"); // JButton (C, I)
+// TclEventType: MSGMGR_MOVEMSG
+// TclEventType: FILESET_TARGET_UCF_CHANGE
+// TclEventType: FILE_SET_NEW
+// TclEventType: RUN_FAILED
+// TclEventType: FILESET_TARGET_UCF_CHANGE
+// TclEventType: RUN_COMPLETED
+// TclEventType: RUN_CURRENT
+// TclEventType: PROJECT_DASHBOARD_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// TclEventType: PROJECT_DASHBOARD_GADGET_NEW
+// TclEventType: PROJECT_DASHBOARD_GADGET_CHANGE
+// Tcl Message: open_project /home/ray/projects/26-Arch/vivado/test-cpu/project/project_1.xpr 
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: PROJECT_NEW
+// WARNING: HEventQueue.dispatchEvent() is taking  1859 ms.
+// Tcl Message: Scanning sources... Finished scanning sources 
+// Tcl Message: INFO: [IP_Flow 19-234] Refreshing IP repositories INFO: [IP_Flow 19-1704] No user IP repositories specified INFO: [IP_Flow 19-2313] Loaded Vivado IP repository '/tools/Xilinx/Vivado/2018.3/data/ip'. 
+// [Engine Memory]: 1,447 MB (+456kb) [00:23:58]
+// Project name: project_1; location: /home/ray/projects/26-Arch/vivado/test-cpu/project; part: xc7a35tcpg236-1
+dismissDialog("Open Project"); // bx (cp)
+// HMemoryUtils.trashcanNow. Engine heap size: 1,463 MB. GUI used memory: 120 MB. Current time: 6/24/26, 4:25:55 PM CST
+// a (cp): Critical Messages: addNotify
+selectList(PAResourceAtoD.CmdMsgDialog_MESSAGES, "[Project 1-19] Could not find the file '/home/ray/projects/26-Arch/vsrc/include/core/mmu.svh'.", 0); // b (D, a)
+// TclEventType: FILE_SET_CHANGE
+// Tcl Message: update_compile_order -fileset sources_1 
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// [Engine Memory]: 1,565 MB (+48124kb) [00:24:09]
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+// [GUI Memory]: 130 MB (+4571kb) [00:24:09]
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectButton(PAResourceAtoD.CmdMsgDialog_OK, "OK"); // f (a)
+selectButton(PAResourceAtoD.CmdMsgDialog_OK, "OK"); // f (a)
+dismissDialog("Critical Messages"); // a (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-6058] Synth Error: Assertion failed.  [/home/ray/projects/26-Arch/vsrc/src/backend/issue_queue.sv:226]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/issue_queue.sv;-;;-;16;-;line;-;226;-;;-;16;-;"); // ah (Q, cp)
+// Tcl Message: current_project Benchmark 
+// HMemoryUtils.trashcanNow. Engine heap size: 1,541 MB. GUI used memory: 70 MB. Current time: 6/24/26, 4:26:14 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  3213 ms.
+// Elapsed time: 67 seconds
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-6058] Synth Error: Assertion failed.  [/home/ray/projects/26-Arch/vsrc/src/backend/issue_queue.sv:226]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/issue_queue.sv;-;;-;16;-;line;-;226;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2690 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3189 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// [Engine Memory]: 1,670 MB (+28641kb) [00:26:09]
+// HMemoryUtils.trashcanNow. Engine heap size: 1,620 MB. GUI used memory: 69 MB. Current time: 6/24/26, 4:28:07 PM CST
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// [Engine Memory]: 1,755 MB (+1536kb) [00:26:30]
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// HMemoryUtils.trashcanNow. Engine heap size: 1,689 MB. GUI used memory: 69 MB. Current time: 6/24/26, 4:28:27 PM CST
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// [Engine Memory]: 1,862 MB (+20164kb) [00:26:37]
+// WARNING: HEventQueue.dispatchEvent() is taking  2806 ms.
+// Elapsed time: 81 seconds
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "issue_queue.sv", 2); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "core_log_pkg.sv", 1); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "core_common_pkg.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Simulation, Run Simulation]", 10, false); // u (Q, cp)
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// [Engine Memory]: 2,034 MB (+82707kb) [00:26:44]
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:28:40 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// Elapsed time: 22 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Project Manager, Settings]", 1, false); // u (Q, cp)
+// Run Command: RDIResourceCommand.RDICommands_SETTINGS
+// Tcl Command: 'rdi::info_commands {device::*}'
+// Tcl Command: 'rdi::info_commands {debug::*}'
+// Tcl Command: 'rdi::info_commands {*}'
+// F (cp): Settings: addNotify
+// WARNING: HEventQueue.dispatchEvent() is taking  2526 ms.
+// HMemoryUtils.trashcanNow. Engine heap size: 1,812 MB. GUI used memory: 87 MB. Current time: 6/24/26, 4:29:06 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  3341 ms.
+// Elapsed time: 14 seconds
+selectButton(PAResourceQtoS.SettingsProjectGeneralPage_CHOOSE_DEVICE_FOR_YOUR_PROJECT, (String) null); // q (a, F)
+selectButton(PAResourceQtoS.SettingsProjectGeneralPage_CHOOSE_DEVICE_FOR_YOUR_PROJECT, (String) null); // q (a, F)
+// [GUI Memory]: 137 MB (+1073kb) [00:27:23]
+// c (F): Select Device: addNotify
+// Elapsed time: 11 seconds
+setText("PAResourceEtoH.FPGAChooser_FPGA_TABLE_SEARCH_FIELD", "xc7a35tcpg"); // OverlayTextField (I, c)
+selectTable(PAResourceEtoH.FPGAChooser_FPGA_TABLE, "xc7a35tcpg236-2L ; 236 ; 106 ; 20800 ; 41600 ; 50 ; 0 ; 90 ; 2 ; 2 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 1 ; 5 ; 0 ; 100 ; 100 ; E ; 0.95 ; 0.95 ; 1.05", 2, "236", 1); // x (Q, c)
+selectTable(PAResourceEtoH.FPGAChooser_FPGA_TABLE, "xc7a35tcpg236-1 ; 236 ; 106 ; 20800 ; 41600 ; 50 ; 0 ; 90 ; 2 ; 2 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; 1 ; 5 ;  ;  ;  ;  ; 0.95 ; 0.95 ; 1.05", 3, "xc7a35tcpg236-1", 0); // x (Q, c)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (c)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (c)
+dismissDialog("Select Device"); // c (F)
+closeMainWindow("project_1 - [/home/ray/projects/26-Arch/vivado/test-cpu/project/project_1.xpr] - Vivado 2018.3"); // cp
+// Run Command: PAResourceCommand.PACommandNames_CLOSE_PROJECT
+// A (cp): Close Project: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (A)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (A)
+// bx (cp):  Close Project : addNotify
+dismissDialog("Close Project"); // A (cp)
+// Tcl Message: current_project project_1 
+// TclEventType: PROJECT_CLOSE
+// HMemoryUtils.trashcanNow. Engine heap size: 1,815 MB. GUI used memory: 91 MB. Current time: 6/24/26, 4:29:37 PM CST
+// Tcl Message: close_project 
+dismissDialog("Close Project"); // bx (cp)
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 12 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+dismissDialog("Settings"); // F (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-659] type mismatch in assignment: struct {bit [5:0]rat[31:0]; bit [5:0]free_list[31:0]; bit [5:0]free_head; bit [5:0]free_tail;} A vs. bit [3:0]B [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// [GUI Memory]: 147 MB (+3703kb) [00:28:00]
+// Elapsed time: 21 seconds
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-659] type mismatch in assignment: struct {bit [5:0]rat[31:0]; bit [5:0]free_list[31:0]; bit [5:0]free_head; bit [5:0]free_tail;} A vs. bit [3:0]B [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  2863 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3276 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  2973 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3181 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3126 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 247 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Simulation, Run Simulation]", 10, false); // u (Q, cp)
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:34:26 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+selectMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+dismissMenu(PAResourceItoN.MainMenuMgr_FILE, "File"); // X (q, cp)
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Project Manager, Settings]", 1, false); // u (Q, cp)
+// Run Command: RDIResourceCommand.RDICommands_SETTINGS
+// F (cp): Settings: addNotify
+// WARNING: HEventQueue.dispatchEvent() is taking  1360 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2588 ms.
+// Elapsed time: 10 seconds
+dismissDialog("Settings"); // F (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3349 ms.
+// TclEventType: RUN_FAILED
+// [GUI Memory]: 156 MB (+1116kb) [00:33:35]
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 52 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-359] invalid assignment pattern [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3113 ms.
+// Elapsed time: 13 seconds
+selectCodeEditor("spec_ctrl.sv", 110, 131); // cl (w, cp)
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "spec_ctrl.sv", 0); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-359] invalid assignment pattern [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// [GUI Memory]: 167 MB (+3903kb) [00:33:59]
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:35:55 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2728 ms.
+// TclEventType: RUN_FAILED
+// WARNING: HEventQueue.dispatchEvent() is taking  3024 ms.
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 66 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-359] invalid assignment pattern [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3256 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 42 seconds
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Run Synthesis]", 14, false); // u (Q, cp)
+// Run Command: PAResourceCommand.PACommandNames_RUN_SYNTHESIS
+// bx (cp):  Resetting Runs : addNotify
+// TclEventType: RUN_MODIFY
+// TclEventType: RUN_RESET
+// TclEventType: RUN_MODIFY
+// Tcl Message: reset_run synth_1 
+// f (cp): Launch Runs: addNotify
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (f)
+// bx (cp):  Starting Design Runs : addNotify
+dismissDialog("Launch Runs"); // f (cp)
+// TclEventType: RUN_LAUNCH
+// TclEventType: RUN_MODIFY
+// Tcl Message: launch_runs synth_1 -jobs 16 
+// Tcl Message: [Wed Jun 24 16:37:48 2026] Launched synth_1... Run output will be captured here: /home/ray/Benchmark/Benchmark.runs/synth_1/runme.log 
+dismissDialog("Starting Design Runs"); // bx (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2883 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3353 ms.
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 64 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-659] type mismatch in assignment: bit [5:0]A[31:0] vs. bit [31:0]B [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3103 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3307 ms.
+// Elapsed time: 68 seconds
+selectTree(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "[, Synthesis, [Synth 8-659] type mismatch in assignment: bit [5:0]A[31:0] vs. bit [31:0]B [/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv:121]. ]", 4, false); // ah (Q, cp)
+messagesViewCrossProbe(PAResourceItoN.MsgTreePanel_MESSAGE_VIEW_TREE, "src;-;/home/ray/projects/26-Arch/vsrc/src/backend/spec_ctrl.sv;-;;-;16;-;line;-;121;-;;-;16;-;"); // ah (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2722 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3377 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2938 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3880 ms.
+// TclEventType: RUN_FAILED
+// ah (cp): Synthesis Failed: addNotify
+// Elapsed time: 264 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_MESSAGE_WINDOW
+dismissDialog("Synthesis Failed"); // ah (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3130 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3397 ms.
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// WARNING: HEventQueue.dispatchEvent() is taking  3392 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3122 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3102 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3041 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2746 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3115 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3013 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3015 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3394 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3000 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3035 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2846 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3251 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3179 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3141 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2791 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3079 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3437 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2970 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2820 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3680 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2508 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3010 ms.
+// HMemoryUtils.trashcanNow. Engine heap size: 1,931 MB. GUI used memory: 89 MB. Current time: 6/24/26, 4:59:46 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  3548 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  1911 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3051 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2633 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3066 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3174 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2370 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2505 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3140 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2655 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2794 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2789 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3867 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2274 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  2846 ms.
+// TclEventType: RUN_COMPLETED
+// ah (cp): Synthesis Completed: addNotify
+// Elapsed time: 1507 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+// Run Command: PAResourceCommand.PACommandNames_RUN_IMPLEMENTATION
+// A (cp): Synthesis is Out-of-date: addNotify
+selectButton(RDIResource.BaseDialog_NO, "No"); // a (A)
+selectButton(RDIResource.BaseDialog_NO, "No"); // a (A)
+// f (cp): Launch Runs: addNotify
+dismissDialog("Synthesis is Out-of-date"); // A (cp)
+selectButton(RDIResource.BaseDialog_CANCEL, "Cancel"); // a (f)
+selectButton(RDIResource.BaseDialog_CANCEL, "Cancel"); // a (f)
+// 'c' command handler elapsed time: 7 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (ah)
+dismissDialog("Launch Runs"); // f (cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2930 ms.
+// Elapsed time: 10 seconds
+collapseTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Open Synthesized Design]", 15); // u (Q, cp)
+expandTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Open Synthesized Design]", 15); // u (Q, cp)
+selectTree(PAResourceEtoH.FlowNavigatorTreePanel_FLOW_NAVIGATOR_TREE, "[, Synthesis, Open Synthesized Design, Report Timing Summary]", 19, false); // u (Q, cp)
+// bt (cp): Synthesis is Out-of-date: addNotify
+selectButton(PAResourceQtoS.StaleRunDialog_OPEN_DESIGN, "Open Design"); // a (bt)
+selectButton(PAResourceQtoS.StaleRunDialog_OPEN_DESIGN, "Open Design"); // a (bt)
+// bx (cp):  Open Synthesized Design : addNotify
+dismissDialog("Synthesis is Out-of-date"); // bt (cp)
+// Tcl Message: open_run synth_1 -name synth_1 
+// Tcl Message: Design is defaulting to impl run constrset: constrs_1 Design is defaulting to synth run part: xc7a100tcsg324-1 
+// HMemoryUtils.trashcanNow. Engine heap size: 2,265 MB. GUI used memory: 87 MB. Current time: 6/24/26, 5:10:14 PM CST
+// TclEventType: READ_XDC_FILE_START
+// TclEventType: POWER_CNS_STALE
+// TclEventType: POWER_REPORT_STALE
+// TclEventType: SDC_CONSTRAINT_ADD
+// TclEventType: READ_XDC_FILE_END
+// TclEventType: FLOORPLAN_MODIFY
+// TclEventType: DESIGN_NEW
+// [Engine Memory]: 2,282 MB (+152978kb) [01:08:22]
+// HMemoryUtils.trashcanNow. Engine heap size: 2,282 MB. GUI used memory: 87 MB. Current time: 6/24/26, 5:10:17 PM CST
+// TclEventType: DESIGN_NEW
+// Xgd.load filename: /tools/Xilinx/Vivado/2018.3/data/parts/xilinx/artix7/devint/artix7/xc7a100t/xc7a100t.xgd; ZipEntry: xc7a100t_detail.xgd elapsed time: 0.5s
+// TclEventType: HFED_INIT_ROUTE_STORAGE_COMPLETED
+// RouteApi::loadEngineXgd elapsed time: 1.8s
+// [Engine Memory]: 2,461 MB (+67573kb) [01:08:25]
+// Schematic: addNotify
+// WARNING: updateGUI() is taking  2983 ms.
+// Tcl Message: INFO: [Netlist 29-17] Analyzing 11644 Unisim elements for replacement INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds INFO: [Project 1-479] Netlist was created with Vivado 2018.3 INFO: [Device 21-403] Loading part xc7a100tcsg324-1 INFO: [Project 1-570] Preparing netlist for logic optimization 
+// Tcl Message: Parsing XDC File [/home/ray/Benchmark/Benchmark.srcs/constrs_1/new/clock.xdc] Finished Parsing XDC File [/home/ray/Benchmark/Benchmark.srcs/constrs_1/new/clock.xdc] 
+// Tcl Message: INFO: [Opt 31-138] Pushed 0 inverter(s) to 0 load pin(s). 
+// Tcl Message: Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 7543.797 ; gain = 0.000 ; free physical = 11159 ; free virtual = 17499 
+// Tcl Message: INFO: [Project 1-111] Unisim Transformation Summary: No Unisim elements were transformed.  
+// TclEventType: CURR_DESIGN_SET
+// Tcl Message: open_run: Time (s): cpu = 00:00:38 ; elapsed = 00:00:25 . Memory (MB): peak = 7828.934 ; gain = 635.910 ; free physical = 11028 ; free virtual = 17374 
+// Run Command: PAResourceCommand.PACommandNames_REPORT_TIMING_SUMMARY
+// aJ (cp): Report Timing Summary: addNotify
+// TclEventType: DG_GRAPH_STALE
+// TclEventType: FILE_SET_CHANGE
+// Elapsed time: 31 seconds
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (aJ)
+selectButton(RDIResource.BaseDialog_OK, "OK"); // a (aJ)
+// 'r' command handler elapsed time: 3 seconds
+dismissDialog("Report Timing Summary"); // aJ (cp)
+// bx (cp):  Report Timing Summary : addNotify
+// Tcl Message: report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose -max_paths 10 -input_pins -routable_nets -name timing_1 
+// HMemoryUtils.trashcanNow. Engine heap size: 2,953 MB. GUI used memory: 115 MB. Current time: 6/24/26, 5:10:36 PM CST
+// Tcl Message: INFO: [Timing 38-35] Done setting XDC timing constraints. 
+// Tcl Message: INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -1, Delay Type: min_max. INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 8 CPUs 
+// TclEventType: TIMING_RESULTS_STALE
+// TclEventType: TIMING_SUMMARY_UPDATED
+// [Engine Memory]: 3,100 MB (+541539kb) [01:08:54]
+// WARNING: HEventQueue.dispatchEvent() is taking  1086 ms.
+// Tcl Message: report_timing_summary: Time (s): cpu = 00:01:11 ; elapsed = 00:00:21 . Memory (MB): peak = 8376.434 ; gain = 547.500 ; free physical = 10423 ; free virtual = 16787 
+// Elapsed time: 21 seconds
+dismissDialog("Report Timing Summary"); // bx (cp)
+// HMemoryUtils.trashcanNow. Engine heap size: 3,117 MB. GUI used memory: 119 MB. Current time: 6/24/26, 5:10:51 PM CST
+expandTree(PAResourceItoN.NavigableTimingReportTab_TIMING_REPORT_NAVIGATION_TREE, "[Root, Intra-Clock Paths]", 5); // a (Q, cp)
+selectTree(PAResourceItoN.NavigableTimingReportTab_TIMING_REPORT_NAVIGATION_TREE, "[Root, Intra-Clock Paths, clk]", 6, true); // a (Q, cp) - Node
+expandTree(PAResourceItoN.NavigableTimingReportTab_TIMING_REPORT_NAVIGATION_TREE, "[Root, Intra-Clock Paths, clk]", 6); // a (Q, cp)
+selectTree(PAResourceItoN.NavigableTimingReportTab_TIMING_REPORT_NAVIGATION_TREE, "[Root, Intra-Clock Paths, clk, Setup -93.243 ns]", 7, false); // a (Q, cp)
+// [GUI Memory]: 176 MB (+374kb) [01:09:08]
+// PAPropertyPanels.initPanels (Path 1) elapsed time: 5.7s
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4); // i (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  1083 ms.
+selectTableHeader(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "To", 5); // i (Q, cp)
+selectTableHeader(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "From", 4); // i (Q, cp)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4); // i (Q, cp)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4, false, false, false, false, true); // i (Q, cp) - Double Click
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4, false, false, false, true, false); // i (Q, cp) - Popup Trigger
+selectMenu(RDIResource.HTable_SET_ELIDING_FOR_TABLE_CELLS, "Elide Setting"); // G (al, Popup.HeavyWeightWindow)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Path Type ; Setup (Max at Slow Process Corner)", 5, "Setup (Max at Slow Process Corner)", 1); // C (p, cp)
+// HMemoryUtils.trashcanNow. Engine heap size: 3,181 MB. GUI used memory: 123 MB. Current time: 6/24/26, 5:11:16 PM CST
+// WARNING: HEventQueue.dispatchEvent() is taking  2438 ms.
+// Elapsed time: 74 seconds
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "Schematic", 0); // k (j, cp)
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "Schematic", 1); // k (j, cp)
+closeView(PAResourceOtoP.PAViews_CODE, "Code"); // B
+// PAPropertyPanels.initPanels (core/backend_i/p_0_out__2__0[39]) elapsed time: 0.3s
+selectTab("PlanAheadTabBaseWorkspace_JideTabbedPane", (HResource) null, "Path 1 - timing_1", 1); // k (j, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1, false, false, false, false, true); // C (p, cp) - Double Click
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1, false, false, false, true, false); // C (p, cp) - Popup Trigger
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1, false, false, false, true, false); // C (p, cp) - Popup Trigger
+// WARNING: HEventQueue.dispatchEvent() is taking  3142 ms.
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "Source", 0); // C (p, cp)
+// [GUI Memory]: 187 MB (+2010kb) [01:10:57]
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Destination ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 3, "VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1, false, false, false, true, false); // C (p, cp) - Popup Trigger
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1, false, false, false, true, false); // C (p, cp) - Popup Trigger
+selectMenu(RDIResource.HTable_SET_ELIDING_FOR_TABLE_CELLS, "Elide Setting"); // G (al, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Source ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 2, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+selectTable(PAResourceOtoP.PathReportTableView_DESCRIPTION, "Destination ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 3, "VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D   (rising edge-triggered cell FDRE clocked by clk  {rise@0.000ns fall@5.000ns period=10.000ns})", 1); // C (p, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  2783 ms.
+// PAPropertyPanels.initPanels (Path 1) elapsed time: 0.3s
+// Elapsed time: 71 seconds
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4); // i (Q, cp)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4, false, false, false, true, false); // i (Q, cp) - Popup Trigger
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "1036", 4, false, false, false, true, false); // i (Q, cp) - Popup Trigger
+selectMenu(PAResourceQtoS.SelectMenu_MARK, "Mark"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceTtoZ.TimingItemFlatTablePanel_FLOORPLANNING, "Floorplanning"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceTtoZ.TimingItemFlatTablePanel_FLOORPLANNING, "Floorplanning"); // ac (al, Popup.HeavyWeightWindow)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 1 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 0, "147", 3, false, false, false, true, false); // i (Q, cp) - Popup Trigger
+selectMenu(PAResourceQtoS.SelectMenu_MARK, "Mark"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceOtoP.PathMenu_SET_FALSE_PATH, "Set False Path"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceOtoP.PathMenu_SET_MULTICYCLE_PATH, "Set Multicycle Path"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceOtoP.PathMenu_SET_MAXIMUM_DELAY, "Set Maximum Delay"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceOtoP.PathMenu_SET_MULTICYCLE_PATH, "Set Multicycle Path"); // ac (al, Popup.HeavyWeightWindow)
+selectMenu(PAResourceOtoP.PathMenu_SET_FALSE_PATH, "Set False Path"); // ac (al, Popup.HeavyWeightWindow)
+// PAPropertyPanels.initPanels (Path 2) elapsed time: 0.3s
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 2 ; -93.24324 ; 146 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/tail_ptr_q_reg[5]_rep/D ; 103.10689 ; 28.302025 ; 74.805 ; 10.0 ; clk ; clk ;  ; 0.03535534", 1, "103.10689", 7); // i (Q, cp)
+// WARNING: HEventQueue.dispatchEvent() is taking  3233 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3226 ms.
+// WARNING: HEventQueue.dispatchEvent() is taking  3609 ms.
+// PAPropertyPanels.initPanels (Path 8) elapsed time: 0.3s
+// Elapsed time: 111 seconds
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 8 ; -91.737236 ; 143 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/count_q_reg[0]/D ; 101.60088 ; 27.119026 ; 74.482 ; 10.0 ; clk ; clk ;  ; 0.03535534", 7, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C", 5); // i (Q, cp)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 8 ; -91.737236 ; 143 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/count_q_reg[0]/D ; 101.60088 ; 27.119026 ; 74.482 ; 10.0 ; clk ; clk ;  ; 0.03535534", 7, "VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C", 5, false, false, false, false, true); // i (Q, cp) - Double Click
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 8 ; -91.737236 ; 143 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/count_q_reg[0]/D ; 101.60088 ; 27.119026 ; 74.482 ; 10.0 ; clk ; clk ;  ; 0.03535534", 7, "1036", 4); // i (Q, cp)
+selectTable(PAResourceTtoZ.TimingItemFlatTablePanel_TABLE, "Path 8 ; -91.737236 ; 143 ; 1036 ; VTop_inst/core/backend_i/load_store_queue_i/entries_q_reg[15][addr][6]/C ; VTop_inst/core/backend_i/reorder_buffer_i/count_q_reg[0]/D ; 101.60088 ; 27.119026 ; 74.482 ; 10.0 ; clk ; clk ;  ; 0.03535534", 7, "1036", 4, false, false, false, false, true); // i (Q, cp) - Double Click

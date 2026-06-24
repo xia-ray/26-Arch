@@ -1,10 +1,12 @@
 `ifndef MEM_ADAPTER_SV
 `define MEM_ADAPTER_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/interface.sv"
+`endif
 
 module mem_adapter
   import common::dbus_req_t;

@@ -1,6 +1,7 @@
 `ifndef FRONTEND_SV
 `define FRONTEND_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -15,6 +16,7 @@
 `include "src/frontend/instr_decode.sv"
 `include "src/frontend/fusion_queue.sv"
 `include "src/frontend/icache.sv"
+`endif
 
 module frontend (
     input logic clk_i,

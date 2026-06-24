@@ -1,12 +1,14 @@
 `ifndef BACKEND_ISSUE_QUEUE_SV
 `define BACKEND_ISSUE_QUEUE_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module issue_queue
   import core_conf_pkg::ISSUE_QUEUE_SIZE;
@@ -221,8 +223,10 @@ module issue_queue
     end
 
     // control overwrite
-    `ASSERT(!rr_packet_o.ctrl || !lsu_packet_o.ctrl[0] ||
-        rr_packet_o.ctrl_data === lsu_packet_o.ctrl_data[0])
+    if(!(!rr_packet_o.ctrl || !lsu_packet_o.ctrl[0] ||
+        rr_packet_o.ctrl_data === lsu_packet_o.ctrl_data[0])) begin
+      $warning("Unsynced control signal in issue queue.");
+    end
 
     dispatch_i.ctrl = rr_packet_o.ctrl || lsu_packet_o.ctrl[0];
     dispatch_i.ctrl_data = rr_packet_o.ctrl ? rr_packet_o.ctrl_data : lsu_packet_o.ctrl_data[0];

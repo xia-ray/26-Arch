@@ -1,12 +1,14 @@
 `ifndef BACKEND_REORDER_BUFFER_SV
 `define BACKEND_REORDER_BUFFER_SV
 
+`ifdef VERILATOR
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
 `include "include/core/core_backend_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module reorder_buffer
   import core_conf_pkg::ROB_SIZE;

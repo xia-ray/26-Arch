@@ -1,10 +1,12 @@
 `ifndef BACKEND_CREG_FILE_SV
 `define BACKEND_CREG_FILE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_log_pkg.sv"
 `include "src/backend/interface.sv"
+`endif
 
 module creg_file
   import core_conf_pkg::ISSUE_WIDTH;

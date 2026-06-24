@@ -1,6 +1,7 @@
 `ifndef BACKEND_ADDR_GEN_SV
 `define BACKEND_ADDR_GEN_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 `include "include/core/core_log_pkg.sv"
 
 `include "src/backend/interface.sv"
+`endif
 
 module addr_gen
   import core_conf_pkg::ISSUE_QUEUE_SIZE;

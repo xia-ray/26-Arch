@@ -1,6 +1,7 @@
 `ifndef FRONTEND_ICACHE_SV
 `define FRONTEND_ICACHE_SV
 
+`ifdef VERILATOR
 `include "include/common.sv"
 `include "include/core/core_conf_pkg.sv"
 `include "include/core/core_common_pkg.sv"
@@ -8,6 +9,7 @@
 
 `include "src/interface.sv"
 `include "src/frontend/interface.sv"
+`endif
 
 /*
  * icache
