@@ -26,6 +26,25 @@ module reorder_buffer
   core_backend_pkg::rob_ptr_t tail_ptr_d, tail_ptr_q;
   core_backend_pkg::rob_size_t count_d, count_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_cycle_cnt;
+  longint unsigned perf_dispatch_cnt;
+  longint unsigned perf_complete_cnt;
+  longint unsigned perf_commit_cnt;
+  longint unsigned perf_full_cycle_cnt;
+  longint unsigned perf_head_incomplete_cnt;
+  longint unsigned perf_head_incomplete_ls_cnt;
+  longint unsigned perf_head_incomplete_br_cnt;
+  longint unsigned perf_head_incomplete_other_cnt;
+  longint unsigned perf_head_age_sum;
+  longint unsigned perf_head_age_max;
+  longint unsigned perf_head_blocked_young_complete_sum;
+  longint unsigned perf_head_blocked_young_complete_max;
+  longint unsigned perf_complete_entry_cycles;
+  longint unsigned perf_occupancy_cycles;
+  longint unsigned perf_dispatch_cycle[ROB_SIZE];
+`endif
+
   assign head_ptr = head_ptr_q;
   assign dispatch_resp_io.free_cnt = core_backend_pkg::rob_size_t'(ROB_SIZE) - count_q;
   assign dispatch_resp_io.next_idx = tail_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
@@ -117,6 +136,92 @@ module reorder_buffer
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    int unsigned dispatch_cnt;
+    int unsigned complete_entry_cnt;
+    int unsigned young_complete_cnt;
+    longint unsigned head_age;
+    core_backend_pkg::rob_idx_t head_idx;
+    core_backend_pkg::rob_idx_t entry_idx;
+
+    dispatch_cnt = 0;
+    complete_entry_cnt = 0;
+    young_complete_cnt = 0;
+    head_age = '0;
+    head_idx = head_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
+    for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+      dispatch_cnt += int'(dispatch_resp_io.valid[i]);
+    end
+    for (int i = 0; i < ROB_SIZE; i++) begin
+      if (core_backend_pkg::rob_size_t'(i) < count_q) begin
+        entry_idx = core_backend_pkg::rob_idx_t'(
+          head_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0] + core_backend_pkg::rob_idx_t'(i)
+        );
+        complete_entry_cnt += int'(entries_q[entry_idx].complete);
+        if (i != 0) begin
+          young_complete_cnt += int'(entries_q[entry_idx].complete);
+        end
+      end
+    end
+    if (count_q != '0 && !entries_q[head_idx].complete) begin
+      head_age = perf_cycle_cnt - perf_dispatch_cycle[head_idx];
+    end
+
+    if (rst) begin
+      perf_cycle_cnt <= '0;
+      perf_dispatch_cnt <= '0;
+      perf_complete_cnt <= '0;
+      perf_commit_cnt <= '0;
+      perf_full_cycle_cnt <= '0;
+      perf_head_incomplete_cnt <= '0;
+      perf_head_incomplete_ls_cnt <= '0;
+      perf_head_incomplete_br_cnt <= '0;
+      perf_head_incomplete_other_cnt <= '0;
+      perf_head_age_sum <= '0;
+      perf_head_age_max <= '0;
+      perf_head_blocked_young_complete_sum <= '0;
+      perf_head_blocked_young_complete_max <= '0;
+      perf_complete_entry_cycles <= '0;
+      perf_occupancy_cycles <= '0;
+      perf_dispatch_cycle <= '{default: '0};
+    end else begin
+      perf_cycle_cnt <= perf_cycle_cnt + 1;
+      perf_dispatch_cnt <= perf_dispatch_cnt + longint'(dispatch_cnt);
+      perf_complete_cnt <= perf_complete_cnt + longint'(complete_i.valid_cnt);
+      perf_commit_cnt <= perf_commit_cnt + longint'(cmt_resp_io.cmt_cnt);
+      perf_full_cycle_cnt <= perf_full_cycle_cnt + longint'(count_q == core_backend_pkg::rob_size_t'(ROB_SIZE));
+      perf_complete_entry_cycles <= perf_complete_entry_cycles + longint'(complete_entry_cnt);
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(count_q);
+      for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
+        if (dispatch_resp_io.valid[i]) begin
+          perf_dispatch_cycle[
+            core_backend_pkg::rob_idx_t'(
+              tail_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0] + core_backend_pkg::rob_idx_t'(i)
+            )
+          ] <= perf_cycle_cnt;
+        end
+      end
+      if (count_q != '0 && !entries_q[head_idx].complete) begin
+        perf_head_incomplete_cnt <= perf_head_incomplete_cnt + 1;
+        perf_head_incomplete_ls_cnt <= perf_head_incomplete_ls_cnt + longint'(entries_q[head_idx].is_ls);
+        perf_head_incomplete_br_cnt <= perf_head_incomplete_br_cnt + longint'(entries_q[head_idx].is_br);
+        perf_head_incomplete_other_cnt <= perf_head_incomplete_other_cnt +
+            longint'(!entries_q[head_idx].is_ls && !entries_q[head_idx].is_br);
+        perf_head_age_sum <= perf_head_age_sum + head_age;
+        if (head_age > perf_head_age_max) begin
+          perf_head_age_max <= head_age;
+        end
+        perf_head_blocked_young_complete_sum <=
+            perf_head_blocked_young_complete_sum + longint'(young_complete_cnt);
+        if (longint'(young_complete_cnt) > perf_head_blocked_young_complete_max) begin
+          perf_head_blocked_young_complete_max <= longint'(young_complete_cnt);
+        end
+      end
+    end
+  end
+`endif
+
   function automatic rob_entry_t make_entry(
     input core_backend_pkg::rob_idx_t idx,
     input core_common_pkg::instr_packet_t instr_packet,
@@ -192,7 +297,25 @@ module reorder_buffer
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d dispatch=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
+          "dispatches=%0d completes=%0d commits=%0d full_cycles=%0d head_incomplete=%0d head_inc_ls=%0d head_inc_br=%0d head_inc_other=%0d head_age_sum=%0d head_age_max=%0d head_blocked_young_complete_sum=%0d head_blocked_young_complete_max=%0d complete_entry_cycles=%0d occupancy=%0d curr_occupancy=%0d dispatch=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_dispatch_cnt,
+          perf_complete_cnt,
+          perf_commit_cnt,
+          perf_full_cycle_cnt,
+          perf_head_incomplete_cnt,
+          perf_head_incomplete_ls_cnt,
+          perf_head_incomplete_br_cnt,
+          perf_head_incomplete_other_cnt,
+          perf_head_age_sum,
+          perf_head_age_max,
+          perf_head_blocked_young_complete_sum,
+          perf_head_blocked_young_complete_max,
+          perf_complete_entry_cycles,
+          perf_occupancy_cycles,
+`else
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+`endif
           count_q,
           dispatch_resp_io.valid,
           complete_i.valid_cnt,

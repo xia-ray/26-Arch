@@ -27,6 +27,16 @@ module reg_read
     prf_read.req preg_read_o
 );
 
+`ifndef SYNTHESIS
+  longint unsigned perf_input_cnt;
+  longint unsigned perf_consume_cnt;
+  longint unsigned perf_alu_out_cnt;
+  longint unsigned perf_mul_out_cnt;
+  longint unsigned perf_div_out_cnt;
+  longint unsigned perf_bru_out_cnt;
+  longint unsigned perf_ctrl_cnt;
+`endif
+
   always_comb begin
     issue_select_packet_t select_packet;
     issue_packet_t packet;
@@ -256,6 +266,42 @@ module reg_read
     };
   endfunction
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    int unsigned alu_out_cnt;
+    int unsigned mul_out_cnt;
+    int unsigned div_out_cnt;
+    int unsigned bru_out_cnt;
+
+    alu_out_cnt = 0;
+    mul_out_cnt = 0;
+    div_out_cnt = 0;
+    bru_out_cnt = 0;
+    for (int i = 0; i < ALU_CNT; i++) alu_out_cnt += int'(alu_exec_o.valid[i]);
+    for (int i = 0; i < MUL_CNT; i++) mul_out_cnt += int'(mul_exec_o.valid[i]);
+    for (int i = 0; i < DIV_CNT; i++) div_out_cnt += int'(div_exec_o.valid[i]);
+    for (int i = 0; i < BRU_CNT; i++) bru_out_cnt += int'(bru_exec_o.valid[i]);
+
+    if (rst) begin
+      perf_input_cnt <= '0;
+      perf_consume_cnt <= '0;
+      perf_alu_out_cnt <= '0;
+      perf_mul_out_cnt <= '0;
+      perf_div_out_cnt <= '0;
+      perf_bru_out_cnt <= '0;
+      perf_ctrl_cnt <= '0;
+    end else begin
+      perf_input_cnt <= perf_input_cnt + longint'(issue_packet_i.valid_cnt);
+      perf_consume_cnt <= perf_consume_cnt + longint'(issue_packet_i.consume_cnt);
+      perf_alu_out_cnt <= perf_alu_out_cnt + longint'(alu_out_cnt);
+      perf_mul_out_cnt <= perf_mul_out_cnt + longint'(mul_out_cnt);
+      perf_div_out_cnt <= perf_div_out_cnt + longint'(div_out_cnt);
+      perf_bru_out_cnt <= perf_bru_out_cnt + longint'(bru_out_cnt);
+      perf_ctrl_cnt <= perf_ctrl_cnt + longint'(issue_packet_i.ctrl);
+    end
+  end
+`endif
+
   always_ff @(posedge clk) begin
     if (!rst) begin
       core_log_pkg::file_log(
@@ -283,7 +329,18 @@ module reg_read
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "in_cnt=%0d consume=%0d alu0=%0b mul0=%0b div0=%0b bru0=%0b ctrl=%0b\n",
+          "inputs=%0d consumed=%0d alu_out=%0d mul_out=%0d div_out=%0d bru_out=%0d ctrl_cnt=%0d in_cnt=%0d consume=%0d alu0=%0b mul0=%0b div0=%0b bru0=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_input_cnt,
+          perf_consume_cnt,
+          perf_alu_out_cnt,
+          perf_mul_out_cnt,
+          perf_div_out_cnt,
+          perf_bru_out_cnt,
+          perf_ctrl_cnt,
+`else
+          0, 0, 0, 0, 0, 0, 0,
+`endif
           issue_packet_i.valid_cnt,
           issue_packet_i.consume_cnt,
           alu_exec_o.valid[0],

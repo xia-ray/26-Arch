@@ -16,6 +16,14 @@ module write_back (
     prf_write.emit preg_wreq_o
 );
 
+`ifndef SYNTHESIS
+  longint unsigned perf_completion_valid_cnt;
+  longint unsigned perf_completion_consume_cnt;
+  longint unsigned perf_rob_complete_cnt;
+  longint unsigned perf_preg_write_cnt;
+  longint unsigned perf_ctrl_drop_cnt;
+`endif
+
   always_comb begin
     // default
     completion_packet_i.consume = completion_packet_i.valid;
@@ -53,6 +61,26 @@ module write_back (
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_completion_valid_cnt <= '0;
+      perf_completion_consume_cnt <= '0;
+      perf_rob_complete_cnt <= '0;
+      perf_preg_write_cnt <= '0;
+      perf_ctrl_drop_cnt <= '0;
+    end else begin
+      perf_completion_valid_cnt <= perf_completion_valid_cnt + longint'(completion_packet_i.valid);
+      perf_completion_consume_cnt <= perf_completion_consume_cnt + longint'(completion_packet_i.consume);
+      perf_rob_complete_cnt <= perf_rob_complete_cnt + longint'(rob_complete_o.valid_cnt);
+      perf_preg_write_cnt <= perf_preg_write_cnt + longint'(preg_wreq_o.valid[0]);
+      perf_ctrl_drop_cnt <= perf_ctrl_drop_cnt +
+          longint'(completion_packet_i.valid && completion_packet_i.consume &&
+              rob_complete_o.valid_cnt == '0);
+    end
+  end
+`endif
+
   always_ff @(posedge clk) begin
     if (!rst) begin
       core_log_pkg::file_log(
@@ -71,7 +99,16 @@ module write_back (
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "completion_valid=%0b consume=%0b rob_complete_cnt=%0d preg_write0=%0b ctrl=%0b\n",
+          "completion_valid_cnt=%0d completion_consume_cnt=%0d rob_completes=%0d preg_writes=%0d ctrl_drops=%0d completion_valid=%0b consume=%0b rob_complete_cnt=%0d preg_write0=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_completion_valid_cnt,
+          perf_completion_consume_cnt,
+          perf_rob_complete_cnt,
+          perf_preg_write_cnt,
+          perf_ctrl_drop_cnt,
+`else
+          0, 0, 0, 0, 0,
+`endif
           completion_packet_i.valid,
           completion_packet_i.consume,
           rob_complete_o.valid_cnt,

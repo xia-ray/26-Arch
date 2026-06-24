@@ -49,6 +49,13 @@ module issue_queue
   longint unsigned perf_full_cycle_cnt;
   longint unsigned perf_no_issue_nonempty_cnt;
   longint unsigned perf_ctrl_cnt;
+  longint unsigned perf_valid_entry_cycles;
+  longint unsigned perf_ready_entry_cycles;
+  longint unsigned perf_wait_rs1_cycles;
+  longint unsigned perf_wait_rs2_cycles;
+  longint unsigned perf_wait_lsq_addr_cycles;
+  longint unsigned perf_wait_lsq_hazard_cycles;
+  longint unsigned perf_wait_fu_cycles;
 `endif
 
   assign entries_o = entries_q;
@@ -271,11 +278,73 @@ module issue_queue
   always_ff @(posedge clk) begin
     int unsigned occupancy;
     int unsigned lsu_valid_cnt;
+    int unsigned ready_entry_cnt;
+    int unsigned wait_rs1_cnt;
+    int unsigned wait_rs2_cnt;
+    int unsigned wait_lsq_addr_cnt;
+    int unsigned wait_lsq_hazard_cnt;
+    int unsigned wait_fu_cnt;
+    logic alu_ready;
+    logic mul_ready;
+    logic div_ready;
+    logic bru_ready;
+    logic lsu_ready;
 
     occupancy = 0;
     lsu_valid_cnt = 0;
+    ready_entry_cnt = 0;
+    wait_rs1_cnt = 0;
+    wait_rs2_cnt = 0;
+    wait_lsq_addr_cnt = 0;
+    wait_lsq_hazard_cnt = 0;
+    wait_fu_cnt = 0;
+    alu_ready = 1'b0;
+    mul_ready = 1'b0;
+    div_ready = 1'b0;
+    bru_ready = 1'b0;
+    lsu_ready = 1'b0;
+    for (int i = 0; i < ALU_CNT; i++) alu_ready |= alu_available_i[i];
+    for (int i = 0; i < MUL_CNT; i++) mul_ready |= mul_available_i[i];
+    for (int i = 0; i < DIV_CNT; i++) div_ready |= div_available_i[i];
+    for (int i = 0; i < BRU_CNT; i++) bru_ready |= bru_available_i[i];
+    for (int i = 0; i < LSU_CNT; i++) lsu_ready |= lsu_available_i[i];
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) occupancy += int'(entries_q[i].valid);
     for (int i = 0; i < LSU_CNT; i++) lsu_valid_cnt += int'(lsu_packet_o.valid[i]);
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      if (entries_q[i].valid) begin
+        if (!entries_q[i].packet.rs1_ready) begin
+          wait_rs1_cnt++;
+        end else if (!entries_q[i].packet.rs2_ready) begin
+          wait_rs2_cnt++;
+        end else if (entries_q[i].packet.instr.instr_type == core_common_pkg::INSTR_LS &&
+            !lsq_status_i[entries_q[i].packet.lsq_idx].addr_ready) begin
+          wait_lsq_addr_cnt++;
+        end else if (entries_q[i].packet.instr.instr_type == core_common_pkg::INSTR_LS &&
+            lsq_status_i[entries_q[i].packet.lsq_idx].possible_hazard) begin
+          wait_lsq_hazard_cnt++;
+        end else begin
+          unique case (entries_q[i].packet.instr.instr_type)
+            core_common_pkg::INSTR_ALU: begin
+              if (alu_ready) ready_entry_cnt++; else wait_fu_cnt++;
+            end
+            core_common_pkg::INSTR_MUL: begin
+              if (mul_ready) ready_entry_cnt++; else wait_fu_cnt++;
+            end
+            core_common_pkg::INSTR_DIV: begin
+              if (div_ready) ready_entry_cnt++; else wait_fu_cnt++;
+            end
+            core_common_pkg::INSTR_BR: begin
+              if (bru_ready) ready_entry_cnt++; else wait_fu_cnt++;
+            end
+            core_common_pkg::INSTR_LS: begin
+              if (lsu_ready) ready_entry_cnt++; else wait_fu_cnt++;
+            end
+            default: begin
+            end
+          endcase
+        end
+      end
+    end
 
     if (rst) begin
       perf_insert_cnt <= '0;
@@ -284,6 +353,13 @@ module issue_queue
       perf_full_cycle_cnt <= '0;
       perf_no_issue_nonempty_cnt <= '0;
       perf_ctrl_cnt <= '0;
+      perf_valid_entry_cycles <= '0;
+      perf_ready_entry_cycles <= '0;
+      perf_wait_rs1_cycles <= '0;
+      perf_wait_rs2_cycles <= '0;
+      perf_wait_lsq_addr_cycles <= '0;
+      perf_wait_lsq_hazard_cycles <= '0;
+      perf_wait_fu_cycles <= '0;
     end else begin
       perf_insert_cnt <= perf_insert_cnt + longint'(dispatch_i.consume_cnt);
       perf_rr_issue_cnt <= perf_rr_issue_cnt + longint'(rr_packet_o.valid_cnt);
@@ -292,6 +368,13 @@ module issue_queue
       perf_no_issue_nonempty_cnt <= perf_no_issue_nonempty_cnt +
           longint'(occupancy != 0 && rr_packet_o.valid_cnt == '0 && lsu_valid_cnt == 0);
       perf_ctrl_cnt <= perf_ctrl_cnt + longint'(dispatch_i.ctrl);
+      perf_valid_entry_cycles <= perf_valid_entry_cycles + longint'(occupancy);
+      perf_ready_entry_cycles <= perf_ready_entry_cycles + longint'(ready_entry_cnt);
+      perf_wait_rs1_cycles <= perf_wait_rs1_cycles + longint'(wait_rs1_cnt);
+      perf_wait_rs2_cycles <= perf_wait_rs2_cycles + longint'(wait_rs2_cnt);
+      perf_wait_lsq_addr_cycles <= perf_wait_lsq_addr_cycles + longint'(wait_lsq_addr_cnt);
+      perf_wait_lsq_hazard_cycles <= perf_wait_lsq_hazard_cycles + longint'(wait_lsq_hazard_cnt);
+      perf_wait_fu_cycles <= perf_wait_fu_cycles + longint'(wait_fu_cnt);
     end
   end
 `endif
@@ -401,7 +484,7 @@ module issue_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "inserted=%0d rr_issued=%0d lsu_issued=%0d full_cycles=%0d no_issue_nonempty=%0d ctrl_cnt=%0d occupancy=%0d dispatch_cnt=%0d dispatch_consume=%0d rr_cnt=%0d rr_consume=%0d lsu_cnt=%0d wb0=%0b ctrl=%0b\n",
+          "inserted=%0d rr_issued=%0d lsu_issued=%0d full_cycles=%0d no_issue_nonempty=%0d ctrl_cnt=%0d valid_entry_cycles=%0d ready_entry_cycles=%0d wait_rs1=%0d wait_rs2=%0d wait_lsq_addr=%0d wait_lsq_hazard=%0d wait_fu=%0d occupancy=%0d curr_occupancy=%0d dispatch_cnt=%0d dispatch_consume=%0d rr_cnt=%0d rr_consume=%0d lsu_cnt=%0d wb0=%0b ctrl=%0b\n",
 `ifndef SYNTHESIS
           perf_insert_cnt,
           perf_rr_issue_cnt,
@@ -409,8 +492,16 @@ module issue_queue
           perf_full_cycle_cnt,
           perf_no_issue_nonempty_cnt,
           perf_ctrl_cnt,
+          perf_valid_entry_cycles,
+          perf_ready_entry_cycles,
+          perf_wait_rs1_cycles,
+          perf_wait_rs2_cycles,
+          perf_wait_lsq_addr_cycles,
+          perf_wait_lsq_hazard_cycles,
+          perf_wait_fu_cycles,
+          perf_valid_entry_cycles,
 `else
-          0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 `endif
           occupancy,
           dispatch_i.valid_cnt,

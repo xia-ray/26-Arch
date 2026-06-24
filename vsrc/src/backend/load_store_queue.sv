@@ -45,6 +45,7 @@ module load_store_queue
   longint unsigned perf_forward_cnt;
   longint unsigned perf_recover_cnt;
   longint unsigned perf_full_cycle_cnt;
+  longint unsigned perf_occupancy_cycles;
 `endif
 
   assign dispatch_i.free_cnt = core_backend_pkg::lsq_size_t'(LSQ_SIZE) -
@@ -209,6 +210,7 @@ module load_store_queue
       perf_forward_cnt <= '0;
       perf_recover_cnt <= '0;
       perf_full_cycle_cnt <= '0;
+      perf_occupancy_cycles <= '0;
     end else begin
       perf_dispatch_cnt <= perf_dispatch_cnt + longint'(dispatch_cnt);
       perf_commit_cnt <= perf_commit_cnt + longint'(cmt_resp_io.cmt_cnt);
@@ -218,6 +220,7 @@ module load_store_queue
       perf_recover_cnt <= perf_recover_cnt + longint'(recover_i.valid);
       perf_full_cycle_cnt <= perf_full_cycle_cnt +
           longint'(get_count(head_ptr_q, tail_ptr_q) == core_backend_pkg::lsq_size_t'(LSQ_SIZE));
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(get_count(head_ptr_q, tail_ptr_q));
     end
   end
 `endif
@@ -445,7 +448,7 @@ module load_store_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "dispatched=%0d committed=%0d addr_updates=%0d data_updates=%0d forwards=%0d recovers=%0d full_cycles=%0d occupancy=%0d dispatch0=%0b addr_update=%0b data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          "dispatched=%0d committed=%0d addr_updates=%0d data_updates=%0d forwards=%0d recovers=%0d full_cycles=%0d occupancy=%0d curr_occupancy=%0d dispatch0=%0b addr_update=%0b data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
 `ifndef SYNTHESIS
           perf_dispatch_cnt,
           perf_commit_cnt,
@@ -454,8 +457,9 @@ module load_store_queue
           perf_forward_cnt,
           perf_recover_cnt,
           perf_full_cycle_cnt,
+          perf_occupancy_cycles,
 `else
-          0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0,
 `endif
           get_count(head_ptr_q, tail_ptr_q),
           dispatch_i.valid[0],

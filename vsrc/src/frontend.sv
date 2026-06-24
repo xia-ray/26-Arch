@@ -32,6 +32,14 @@ module frontend (
   if_id_reg if_id_reg_io();
   id_fusion_reg id_fusion_reg_io();
 
+`ifndef SYNTHESIS
+  longint unsigned perf_pc_lane_cycles;
+  longint unsigned perf_if_lane_cycles;
+  longint unsigned perf_id_lane_cycles;
+  longint unsigned perf_fb_lane_cycles;
+  longint unsigned perf_fb_consume_cycles;
+`endif
+
   branch_pred branch_pred_i (
     .clk(clk_i),
     .rst(rst_i),
@@ -75,6 +83,26 @@ module frontend (
     .frontend_backend_reg_src(frontend_backend_reg_src_o)
   );
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk_i) begin
+    if (rst_i) begin
+      perf_pc_lane_cycles <= '0;
+      perf_if_lane_cycles <= '0;
+      perf_id_lane_cycles <= '0;
+      perf_fb_lane_cycles <= '0;
+      perf_fb_consume_cycles <= '0;
+    end else begin
+      perf_pc_lane_cycles <= perf_pc_lane_cycles +
+          longint'(pc_if_reg_io.valid ? $countones(pc_if_reg_io.mask) : 0);
+      perf_if_lane_cycles <= perf_if_lane_cycles + longint'($countones(if_id_reg_io.valid));
+      perf_id_lane_cycles <= perf_id_lane_cycles + longint'(id_fusion_reg_io.valid_cnt);
+      perf_fb_lane_cycles <= perf_fb_lane_cycles + longint'(frontend_backend_reg_src_o.valid_cnt);
+      perf_fb_consume_cycles <= perf_fb_consume_cycles +
+          longint'(frontend_backend_reg_src_o.consume_cnt);
+    end
+  end
+`endif
+
   always_ff @(posedge clk_i) begin
     if (!rst_i) begin
       core_log_pkg::file_log(
@@ -92,7 +120,16 @@ module frontend (
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "pc_cnt=%0d if_cnt=%0d id_cnt=%0d fb_cnt=%0d fb_consume=%0d icache_req=%0b bus_req=%0b\n",
+          "pc_cnt=%0d if_cnt=%0d id_cnt=%0d fb_cnt=%0d fb_consume=%0d curr_pc_cnt=%0d curr_if_cnt=%0d curr_id_cnt=%0d curr_fb_cnt=%0d curr_fb_consume=%0d icache_req=%0b bus_req=%0b\n",
+`ifndef SYNTHESIS
+          perf_pc_lane_cycles,
+          perf_if_lane_cycles,
+          perf_id_lane_cycles,
+          perf_fb_lane_cycles,
+          perf_fb_consume_cycles,
+`else
+          0, 0, 0, 0, 0,
+`endif
           pc_if_reg_io.valid ? $countones(pc_if_reg_io.mask) : 0,
           $countones(if_id_reg_io.valid),
           id_fusion_reg_io.valid_cnt,

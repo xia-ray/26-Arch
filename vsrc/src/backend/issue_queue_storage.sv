@@ -25,6 +25,10 @@ module issue_queue_storage
   core_backend_pkg::issue_queue_entry_t entries_d[ISSUE_QUEUE_SIZE];
   core_backend_pkg::issue_queue_entry_t entries_q[ISSUE_QUEUE_SIZE];
 
+`ifndef SYNTHESIS
+  longint unsigned perf_occupancy_cycles;
+`endif
+
   assign entries_o = entries_q;
 
   always_comb begin
@@ -72,8 +76,14 @@ module issue_queue_storage
   always_ff @(posedge clk) begin
     if (rst) begin
       entries_q <= '{default: '0};
+      `ifndef SYNTHESIS
+      perf_occupancy_cycles <= '0;
+      `endif
     end else begin
       entries_q <= entries_d;
+      `ifndef SYNTHESIS
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(get_occupancy(entries_q));
+      `endif
     end
   end
 
@@ -104,11 +114,22 @@ module issue_queue_storage
     return insert_cnt;
   endfunction
 
-  always_ff @(posedge clk) begin
+  function automatic int unsigned get_occupancy(
+    input core_backend_pkg::issue_queue_entry_t entries[ISSUE_QUEUE_SIZE]
+  );
     int unsigned occupancy;
 
     occupancy = 0;
-    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) occupancy += int'(entries_q[i].valid);
+    for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
+      occupancy += int'(entries[i].valid);
+    end
+    return occupancy;
+  endfunction
+
+  always_ff @(posedge clk) begin
+    int unsigned occupancy;
+
+    occupancy = get_occupancy(entries_q);
 
     if (!rst) begin
       core_log_pkg::file_log(
@@ -126,7 +147,12 @@ module issue_queue_storage
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d dispatch_cnt=%0d consume=%0d select_cnt=%0d ctrl=%0b\n",
+          "occupancy=%0d curr_occupancy=%0d dispatch_cnt=%0d consume=%0d select_cnt=%0d ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_occupancy_cycles,
+`else
+          0,
+`endif
           occupancy,
           dispatch_i.valid_cnt,
           dispatch_i.consume_cnt,

@@ -42,6 +42,7 @@ class Line:
     y: list[float]
     label: str
     percent: bool = False
+    axis: str = "left"
 
 
 @dataclass(frozen=True)
@@ -172,7 +173,7 @@ def finite_lines(lines: list[Line]) -> list[Line]:
                 x_values.append(x_value)
                 y_values.append(y_value)
         if x_values:
-            out.append(Line(x_values, y_values, line.label, line.percent))
+            out.append(Line(x_values, y_values, line.label, line.percent, line.axis))
     return out
 
 
@@ -186,7 +187,7 @@ def clip_line(line: Line, cycle_st: int | None, cycle_ed: int | None) -> Line:
             continue
         x_values.append(x_value)
         y_values.append(y_value)
-    return Line(x_values, y_values, line.label, line.percent)
+    return Line(x_values, y_values, line.label, line.percent, line.axis)
 
 
 def clip_lines(lines: list[Line], cycle_st: int | None, cycle_ed: int | None) -> list[Line]:
@@ -262,18 +263,37 @@ def delta_per_core_cycle(
     return metric_delta[0], ys
 
 
+def sum_sources(sources: list[tuple[list[int], list[float]] | None]) -> tuple[list[int], list[float]] | None:
+    total_by_time: dict[int, float] = {}
+    found = False
+    for source in sources:
+        if source is None:
+            continue
+        found = True
+        for x_value, y_value in zip(source[0], source[1]):
+            if math.isfinite(y_value):
+                total_by_time[x_value] = total_by_time.get(x_value, 0.0) + y_value
+    if not found or not total_by_time:
+        return None
+    xs = sorted(total_by_time)
+    return xs, [total_by_time[x_value] for x_value in xs]
+
+
 def add_line(
     lines: list[Line],
     source: tuple[list[int], list[float]] | None,
     label: str,
     percent: bool | None = None,
+    axis: str | None = None,
 ) -> None:
     if source is not None:
+        line_percent = "%" in label if percent is None else percent
         lines.append(Line(
             source[0],
             source[1],
             label,
-            "%" in label if percent is None else percent,
+            line_percent,
+            "percent" if line_percent and axis is None else (axis or "left"),
         ))
 
 
@@ -304,12 +324,14 @@ def save_line_plot(
 
     plt = load_matplotlib()
     fig, ax = plt.subplots(figsize=(12, 6))
-    percent_lines = [line for line in lines if line.percent]
-    count_lines = [line for line in lines if not line.percent]
-    mixed_axes = bool(percent_lines and count_lines)
-    right_ax = ax.twinx() if mixed_axes else None
-    if right_ax is not None:
-        right_ax.set_prop_cycle(color=[
+    percent_lines = [line for line in lines if line.axis == "percent"]
+    state_lines = [line for line in lines if line.axis == "state"]
+    left_lines = [line for line in lines if line.axis == "left"]
+    percent_ax = ax.twinx() if percent_lines else None
+    state_ax = ax.twinx() if state_lines else None
+
+    if percent_ax is not None:
+        percent_ax.set_prop_cycle(color=[
             "tab:red",
             "tab:pink",
             "tab:purple",
@@ -317,26 +339,38 @@ def save_line_plot(
             "tab:olive",
             "tab:cyan",
         ])
-
-    left_lines = count_lines if mixed_axes else lines
-    right_lines = percent_lines if mixed_axes else []
+    if state_ax is not None:
+        state_ax.spines["right"].set_position(("outward", 58 if percent_ax is not None else 0))
+        state_ax.set_prop_cycle(color=[
+            "black",
+            "dimgray",
+            "slategray",
+            "darkslategray",
+        ])
 
     for line in lines:
-        target_ax = right_ax if mixed_axes and line.percent else ax
+        if line.axis == "percent":
+            target_ax = percent_ax
+        elif line.axis == "state":
+            target_ax = state_ax
+        else:
+            target_ax = ax
         assert target_ax is not None
         target_ax.plot(line.x, line.y, label=line.label, linewidth=1.6)
 
     ax.set_title(title)
     ax.set_xlabel("cycle")
-    ax.set_ylabel(ylabel if left_lines else "percent")
+    ax.set_ylabel(ylabel if left_lines else "value")
     ax.grid(True, alpha=0.3)
-    if right_ax is not None:
-        right_ax.set_ylabel("percent")
-        right_ax.set_ylim(0, 100)
+    if percent_ax is not None:
+        percent_ax.set_ylabel("percent")
+        percent_ax.set_ylim(0, 100)
+    if state_ax is not None:
+        state_ax.set_ylabel("state count")
 
     handles: list[object] = []
     labels: list[str] = []
-    for plot_ax in (ax, right_ax):
+    for plot_ax in (ax, percent_ax, state_ax):
         if plot_ax is None:
             continue
         plot_handles, plot_labels = plot_ax.get_legend_handles_labels()
@@ -434,13 +468,13 @@ def plot_frontend(
 ) -> Path | None:
     lines: list[Line] = []
     for metric, label in (
-        ("pc_cnt", "PC lanes"),
-        ("if_cnt", "fetch lanes"),
-        ("id_cnt", "decode lanes"),
-        ("fb_cnt", "frontend/backend lanes"),
-        ("fb_consume", "backend consume"),
+        ("pc_cnt", "avg PC lanes"),
+        ("if_cnt", "avg fetch lanes"),
+        ("id_cnt", "avg decode lanes"),
+        ("fb_cnt", "avg frontend/backend lanes"),
+        ("fb_consume", "avg backend consume"),
     ):
-        add_line(lines, values(data, "frontend", metric), label)
+        add_line(lines, delta_per_core_cycle(data, "frontend", metric), label)
     add_line(lines, delta_ratio(data, "pc", "lanes", "packets"), "avg PC lanes/packet")
     return save_line_plot(
         output_dir, "frontend_supply", "Frontend Supply", "lanes", lines,
@@ -459,7 +493,12 @@ def plot_branch(
     add_line(lines, delta_ratio(data, "spec_ctrl", "mispred", "branches", 100.0), "mispredict %")
     add_line(lines, delta_ratio(data, "branch_pred", "tail_taken", "tail_branches", 100.0), "predicted taken tail %")
     add_line(lines, deltas(data, "spec_ctrl", "recover"), "recoveries / interval")
-    add_line(lines, values(data, "spec_ctrl", "busy_cnt"), "active spec masks")
+    add_line(
+        lines,
+        delta_per_core_cycle(data, "spec_ctrl", "busy_cnt"),
+        "avg active spec masks",
+        axis="state",
+    )
     return save_line_plot(
         output_dir, "branch_prediction", "Branch Prediction And Recovery", "rate / count", lines,
         cycle_st, cycle_ed,
@@ -495,7 +534,12 @@ def plot_issue_queue(
     cycle_ed: int | None,
 ) -> Path | None:
     lines: list[Line] = []
-    add_line(lines, values(data, "issue_queue", "occupancy"), "occupancy")
+    add_line(
+        lines,
+        delta_per_core_cycle(data, "issue_queue", "occupancy"),
+        "avg occupancy",
+        axis="state",
+    )
     add_line(lines, deltas(data, "issue_queue", "inserted"), "inserted / interval")
     add_line(lines, deltas(data, "issue_queue", "rr_issued"), "RR issued / interval")
     add_line(lines, deltas(data, "issue_queue", "lsu_issued"), "LSU issued / interval")
@@ -503,6 +547,166 @@ def plot_issue_queue(
     add_line(lines, deltas(data, "issue_queue", "no_issue_nonempty"), "nonempty no-issue / interval")
     return save_line_plot(
         output_dir, "issue_queue", "Issue Queue Pressure", "entries / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_issue_wait_causes(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "issue_queue", "wait_rs1"), "wait rs1")
+    add_line(lines, deltas(data, "issue_queue", "wait_rs2"), "wait rs2")
+    add_line(lines, deltas(data, "issue_queue", "wait_lsq_addr"), "wait LSQ addr")
+    add_line(lines, deltas(data, "issue_queue", "wait_lsq_hazard"), "wait LSQ hazard")
+    add_line(lines, deltas(data, "issue_queue", "wait_fu"), "wait FU")
+    add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready entries")
+    return save_line_plot(
+        output_dir, "issue_wait_causes", "Issue Queue Wait Causes", "entry cycles / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_backend_ladder(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "dispatch", "dispatched"), "dispatch consumed")
+    add_line(lines, deltas(data, "issue_queue", "inserted"), "IQ inserted")
+    add_line(lines, sum_sources([
+        deltas(data, "issue_queue", "rr_issued"),
+        deltas(data, "issue_queue", "lsu_issued"),
+    ]), "IQ issued")
+    add_line(lines, deltas(data, "reg_read", "consumed"), "reg-read consumed")
+    add_line(lines, sum_sources([
+        deltas(data, "reg_read", "alu_out"),
+        deltas(data, "reg_read", "mul_out"),
+        deltas(data, "reg_read", "div_out"),
+        deltas(data, "reg_read", "bru_out"),
+    ]), "reg-read FU out")
+    add_line(lines, sum_sources([
+        deltas(data, "completion_buffer", "alu_in"),
+        deltas(data, "completion_buffer", "mul_in"),
+        deltas(data, "completion_buffer", "div_in"),
+        deltas(data, "completion_buffer", "bru_in"),
+        deltas(data, "completion_buffer", "lsu_in"),
+    ]), "completion-buffer in")
+    add_line(lines, deltas(data, "write_back", "rob_completes"), "ROB complete writes")
+    add_line(lines, deltas(data, "reorder_buffer", "commits"), "ROB commits")
+    return save_line_plot(
+        output_dir, "backend_ladder", "Backend Throughput Ladder", "instructions / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_rob_head(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_other"), "head incomplete other")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_ls"), "head incomplete LS")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_br"), "head incomplete BR")
+    add_line(
+        lines,
+        delta_ratio(data, "reorder_buffer", "head_age_sum", "head_incomplete"),
+        "avg head age",
+        axis="state",
+    )
+    add_line(
+        lines,
+        delta_ratio(
+            data,
+            "reorder_buffer",
+            "head_blocked_young_complete_sum",
+            "head_incomplete",
+        ),
+        "avg younger complete behind head",
+        axis="state",
+    )
+    add_line(lines, values(data, "reorder_buffer", "head_age_max"), "max head age", axis="state")
+    add_line(
+        lines,
+        values(data, "reorder_buffer", "head_blocked_young_complete_max"),
+        "max younger complete behind head",
+        axis="state",
+    )
+    return save_line_plot(
+        output_dir, "rob_head", "ROB Head Incomplete Breakdown", "cycles / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_rob_occupancy(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(
+        lines,
+        delta_per_core_cycle(data, "reorder_buffer", "occupancy"),
+        "avg occupancy",
+        axis="state",
+    )
+    add_line(lines, deltas(data, "reorder_buffer", "full_cycles"), "full cycles")
+    add_line(lines, deltas(data, "reorder_buffer", "dispatches"), "dispatches / interval")
+    add_line(lines, deltas(data, "reorder_buffer", "completes"), "completes / interval")
+    add_line(lines, deltas(data, "reorder_buffer", "commits"), "commits / interval")
+    return save_line_plot(
+        output_dir, "rob_occupancy", "ROB Occupancy And Flow", "events / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_completion_buffer(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, delta_per_core_cycle(data, "completion_buffer", "occupancy"), "avg occupancy", axis="state")
+    add_line(lines, sum_sources([
+        deltas(data, "completion_buffer", "alu_in"),
+        deltas(data, "completion_buffer", "mul_in"),
+        deltas(data, "completion_buffer", "div_in"),
+        deltas(data, "completion_buffer", "bru_in"),
+        deltas(data, "completion_buffer", "lsu_in"),
+    ]), "total enqueue / interval")
+    add_line(lines, deltas(data, "completion_buffer", "out_valid_cnt"), "out valid cycles")
+    add_line(lines, deltas(data, "completion_buffer", "out_consume_cnt"), "out consumed")
+    add_line(lines, deltas(data, "completion_buffer", "full_cycles"), "full cycles")
+    add_line(lines, deltas(data, "completion_buffer", "blocked_inputs"), "blocked FU inputs")
+    return save_line_plot(
+        output_dir, "completion_buffer", "Completion Buffer Health", "events / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_writeback(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "write_back", "completion_valid_cnt"), "completion valid cycles")
+    add_line(lines, deltas(data, "write_back", "completion_consume_cnt"), "completion consumed")
+    add_line(lines, deltas(data, "write_back", "rob_completes"), "ROB completes")
+    add_line(lines, deltas(data, "write_back", "preg_writes"), "PRF writes")
+    add_line(lines, deltas(data, "write_back", "ctrl_drops"), "control drops")
+    return save_line_plot(
+        output_dir, "writeback", "Writeback Visibility", "events / interval", lines,
         cycle_st, cycle_ed,
     )
 
@@ -552,7 +756,7 @@ def plot_lsq(
     cycle_ed: int | None,
 ) -> Path | None:
     lines: list[Line] = []
-    add_line(lines, values(data, "load_store_queue", "occupancy"), "occupancy")
+    add_line(lines, delta_per_core_cycle(data, "load_store_queue", "occupancy"), "avg occupancy")
     add_line(lines, deltas(data, "load_store_queue", "dispatches"), "dispatches / interval")
     add_line(lines, deltas(data, "load_store_queue", "commits"), "commits / interval")
     add_line(lines, deltas(data, "load_store_queue", "forwards"), "forwards / interval")
@@ -592,6 +796,12 @@ DEFAULT_PLOTS: tuple[PlotFunc, ...] = (
     plot_branch,
     plot_dispatch_stalls,
     plot_issue_queue,
+    plot_issue_wait_causes,
+    plot_backend_ladder,
+    plot_rob_head,
+    plot_rob_occupancy,
+    plot_completion_buffer,
+    plot_writeback,
     plot_commit_blockers,
     plot_memory,
     plot_lsq,

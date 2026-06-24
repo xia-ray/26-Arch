@@ -38,6 +38,7 @@ module spec_ctrl
   longint unsigned perf_mispred_cnt;
   longint unsigned perf_taken_cnt;
   longint unsigned perf_recover_cnt;
+  longint unsigned perf_busy_mask_cycles;
 `endif
 
   assign curr_tag_o = '{mask: spec_state_q};
@@ -202,7 +203,9 @@ module spec_ctrl
       perf_mispred_cnt <= '0;
       perf_taken_cnt <= '0;
       perf_recover_cnt <= '0;
+      perf_busy_mask_cycles <= '0;
     end else begin
+      perf_busy_mask_cycles <= perf_busy_mask_cycles + longint'($countones(spec_state_q));
       if (pipeline_ctrl_o.valid) begin
         perf_branch_cnt <= perf_branch_cnt + 1;
         perf_correct_cnt <= perf_correct_cnt +
@@ -248,15 +251,16 @@ module spec_ctrl
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "branches=%0d correct=%0d mispred=%0d taken=%0d recover=%0d busy_cnt=%0d step=%0b step_full=%0b br0=%0b br_done0=%0b ctrl=%0b recover_rat=%0b recover_lsq=%0b\n",
+          "branches=%0d correct=%0d mispred=%0d taken=%0d recover=%0d busy_cnt=%0d curr_busy_cnt=%0d step=%0b step_full=%0b br0=%0b br_done0=%0b ctrl=%0b recover_rat=%0b recover_lsq=%0b\n",
 `ifndef SYNTHESIS
           perf_branch_cnt,
           perf_correct_cnt,
           perf_mispred_cnt,
           perf_taken_cnt,
           perf_recover_cnt,
+          perf_busy_mask_cycles,
 `else
-          0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0,
 `endif
           $countones(spec_state_q),
           step_io.valid,

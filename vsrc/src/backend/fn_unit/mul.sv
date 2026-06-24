@@ -11,6 +11,7 @@
 module mul
   import core_backend_pkg::mul_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
+  import core_conf_pkg::MUL_CYCLE_CNT;
   #(
     parameter int unsigned MulIdx = 0
   )
@@ -22,6 +23,12 @@ module mul
 
   typedef logic [6:0] step_cnt_t;
   typedef logic [127:0] product_t;
+  localparam int unsigned MUL_STEP_BITS = 64 / MUL_CYCLE_CNT;
+  localparam bit MUL_CYCLE_CNT_ASSERT = static_assert(
+    MUL_CYCLE_CNT > 0 &&
+    MUL_CYCLE_CNT <= 64 &&
+    64 % MUL_CYCLE_CNT == 0
+  );
 
   completion_packet_t completion_packet_d, completion_packet_q;
   mul_exec_packet_t packet_d, packet_q;
@@ -68,8 +75,8 @@ module mul
     if (busy_q) begin
       next_product = get_next_product(product_q, multiplicand_q, multiplier_q);
       product_d = next_product;
-      multiplicand_d = multiplicand_q << 1;
-      multiplier_d = multiplier_q >> 1;
+      multiplicand_d = multiplicand_q << MUL_STEP_BITS;
+      multiplier_d = multiplier_q >> MUL_STEP_BITS;
       step_cnt_d = step_cnt_q - step_cnt_t'(1);
 
       if (step_cnt_q == step_cnt_t'(1)) begin
@@ -181,7 +188,15 @@ module mul
     input product_t multiplicand,
     input common::word_t multiplier
   );
-    return multiplier[0] ? product + multiplicand : product;
+    product_t out;
+
+    out = product;
+    for (int bit_idx = 0; bit_idx < MUL_STEP_BITS; bit_idx++) begin
+      if (multiplier[bit_idx]) begin
+        out += multiplicand << bit_idx;
+      end
+    end
+    return out;
   endfunction
 
   function automatic product_t get_multiplicand(input mul_exec_packet_t packet);
@@ -246,7 +261,11 @@ module mul
   endfunction
 
   function automatic step_cnt_t get_step_cnt(input logic wd);
-    return wd ? step_cnt_t'(32) : step_cnt_t'(64);
+    return wd ? step_cnt_t'(get_step_count(32)) : step_cnt_t'(get_step_count(64));
+  endfunction
+
+  function automatic int unsigned get_step_count(input int unsigned bit_count);
+    return (bit_count + MUL_STEP_BITS - 1) / MUL_STEP_BITS;
   endfunction
 
   always_ff @(posedge clk) begin

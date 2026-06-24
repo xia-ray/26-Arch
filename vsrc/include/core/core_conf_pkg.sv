@@ -21,7 +21,7 @@ package core_conf_pkg;
   parameter int FUSION_QUEUE_SIZE = 1 << FUSION_QUEUE_LOG_SIZE;
 
   /* Reorder buffer */
-  parameter int ROB_LOG_SIZE = 4;
+  parameter int ROB_LOG_SIZE = 6;
   parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
 
   /* Issue queue */
@@ -33,10 +33,13 @@ package core_conf_pkg;
   parameter int PREG_SIZE = 1 << PREG_LOG_SIZE;
 
   /* Functional units */
-  parameter int ALU_LOG_CNT = 0;
+  parameter int ALU_LOG_CNT = 2;
   parameter int ALU_CNT = 1 << ALU_LOG_CNT;
   parameter int MUL_LOG_CNT = 2;
   parameter int MUL_CNT = 1 << MUL_LOG_CNT;
+  // number of cycles a multiplication takes
+  parameter int MUL_CYCLE_LOG_CNT = 4;
+  parameter int MUL_CYCLE_CNT = 1 << MUL_CYCLE_LOG_CNT;
   parameter int DIV_LOG_CNT = 2;
   parameter int DIV_CNT = 1 << DIV_LOG_CNT;
   parameter int BRU_LOG_CNT = 0;
@@ -49,7 +52,7 @@ package core_conf_pkg;
   parameter int COMPLETION_BUFFER_SIZE = 1 << COMPLETION_BUFFER_LOG_SIZE;
 
   /* Load Store Queue */
-  parameter int LSQ_LOG_SIZE = 3;
+  parameter int LSQ_LOG_SIZE = 4;
   parameter int LSQ_SIZE = 1 << LSQ_LOG_SIZE;
   parameter bit LSQ_FORWARD_ENABLE = 1'b1;
 
@@ -76,7 +79,7 @@ package core_conf_pkg;
   );
 
   /* Speculative Execution */
-  parameter int SPEC_EXEC_LOG_DEPTH = 1;
+  parameter int SPEC_EXEC_LOG_DEPTH = 2;
   parameter int SPEC_EXEC_DEPTH = 1 << SPEC_EXEC_LOG_DEPTH;
 
 endpackage

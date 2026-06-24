@@ -34,6 +34,19 @@ module completion_buffer
   buffer_ptr_t head_ptr_d, head_ptr_q;
   buffer_ptr_t tail_ptr_d, tail_ptr_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_alu_in_cnt;
+  longint unsigned perf_mul_in_cnt;
+  longint unsigned perf_div_in_cnt;
+  longint unsigned perf_bru_in_cnt;
+  longint unsigned perf_lsu_in_cnt;
+  longint unsigned perf_out_valid_cnt;
+  longint unsigned perf_out_consume_cnt;
+  longint unsigned perf_full_cycle_cnt;
+  longint unsigned perf_blocked_input_cnt;
+  longint unsigned perf_occupancy_cycles;
+`endif
+
   assign head_o.valid = !is_empty(head_ptr_q, tail_ptr_q);
   assign head_o.completion_packet = entries_q[get_idx(head_ptr_q)];
 
@@ -151,6 +164,69 @@ module completion_buffer
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    int unsigned alu_in_cnt;
+    int unsigned mul_in_cnt;
+    int unsigned div_in_cnt;
+    int unsigned bru_in_cnt;
+    int unsigned lsu_in_cnt;
+    int unsigned blocked_input_cnt;
+
+    alu_in_cnt = 0;
+    mul_in_cnt = 0;
+    div_in_cnt = 0;
+    bru_in_cnt = 0;
+    lsu_in_cnt = 0;
+    blocked_input_cnt = 0;
+    for (int i = 0; i < ALU_CNT; i++) begin
+      alu_in_cnt += int'(alu_completion_i.consume[i]);
+      blocked_input_cnt += int'(alu_completion_i.valid[i] && !alu_completion_i.consume[i]);
+    end
+    for (int i = 0; i < MUL_CNT; i++) begin
+      mul_in_cnt += int'(mul_completion_i.consume[i]);
+      blocked_input_cnt += int'(mul_completion_i.valid[i] && !mul_completion_i.consume[i]);
+    end
+    for (int i = 0; i < DIV_CNT; i++) begin
+      div_in_cnt += int'(div_completion_i.consume[i]);
+      blocked_input_cnt += int'(div_completion_i.valid[i] && !div_completion_i.consume[i]);
+    end
+    for (int i = 0; i < BRU_CNT; i++) begin
+      bru_in_cnt += int'(bru_completion_i.consume[i]);
+      blocked_input_cnt += int'(bru_completion_i.valid[i] && !bru_completion_i.consume[i]);
+    end
+    for (int i = 0; i < LSU_CNT; i++) begin
+      lsu_in_cnt += int'(lsu_completion_i.consume[i]);
+      blocked_input_cnt += int'(lsu_completion_i.valid[i] && !lsu_completion_i.consume[i]);
+    end
+
+    if (rst) begin
+      perf_alu_in_cnt <= '0;
+      perf_mul_in_cnt <= '0;
+      perf_div_in_cnt <= '0;
+      perf_bru_in_cnt <= '0;
+      perf_lsu_in_cnt <= '0;
+      perf_out_valid_cnt <= '0;
+      perf_out_consume_cnt <= '0;
+      perf_full_cycle_cnt <= '0;
+      perf_blocked_input_cnt <= '0;
+      perf_occupancy_cycles <= '0;
+    end else begin
+      perf_alu_in_cnt <= perf_alu_in_cnt + longint'(alu_in_cnt);
+      perf_mul_in_cnt <= perf_mul_in_cnt + longint'(mul_in_cnt);
+      perf_div_in_cnt <= perf_div_in_cnt + longint'(div_in_cnt);
+      perf_bru_in_cnt <= perf_bru_in_cnt + longint'(bru_in_cnt);
+      perf_lsu_in_cnt <= perf_lsu_in_cnt + longint'(lsu_in_cnt);
+      perf_out_valid_cnt <= perf_out_valid_cnt + longint'(head_o.valid);
+      perf_out_consume_cnt <= perf_out_consume_cnt + longint'(head_o.consume);
+      perf_full_cycle_cnt <= perf_full_cycle_cnt +
+          longint'(get_count(head_ptr_q, tail_ptr_q) == buffer_ptr_t'(COMPLETION_BUFFER_SIZE));
+      perf_blocked_input_cnt <= perf_blocked_input_cnt + longint'(blocked_input_cnt);
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(get_count(head_ptr_q, tail_ptr_q));
+    end
+  end
+`endif
+
   function automatic buffer_idx_t get_idx(input buffer_ptr_t ptr);
     return buffer_idx_t'(ptr);
   endfunction
@@ -217,7 +293,21 @@ module completion_buffer
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
+          "alu_in=%0d mul_in=%0d div_in=%0d bru_in=%0d lsu_in=%0d out_valid_cnt=%0d out_consume_cnt=%0d full_cycles=%0d blocked_inputs=%0d occupancy=%0d curr_occupancy=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_alu_in_cnt,
+          perf_mul_in_cnt,
+          perf_div_in_cnt,
+          perf_bru_in_cnt,
+          perf_lsu_in_cnt,
+          perf_out_valid_cnt,
+          perf_out_consume_cnt,
+          perf_full_cycle_cnt,
+          perf_blocked_input_cnt,
+          perf_occupancy_cycles,
+`else
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+`endif
           get_count(head_ptr_q, tail_ptr_q),
           head_o.valid,
           head_o.consume,

@@ -31,6 +31,10 @@ module fusion_queue
   queue_idx_t tail_idx_d, tail_idx_q;
   queue_cnt_t count_d, count_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_occupancy_cycles;
+`endif
+
   assign id_fusion_reg_dst_i.flush = frontend_backend_reg_src.flush;
   assign id_fusion_reg_dst_i.flush_info = frontend_backend_reg_src.flush_info;
   assign id_fusion_reg_dst_i.consume_cnt = get_input_consume_cnt(
@@ -106,6 +110,16 @@ module fusion_queue
       end
     end
   end
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_occupancy_cycles <= '0;
+    end else begin
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(count_q);
+    end
+  end
+`endif
 
   /* Function */
   function automatic issue_cnt_t get_input_consume_cnt(
@@ -212,7 +226,12 @@ module fusion_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "occupancy=%0d in_cnt=%0d out_cnt=%0d out_consume=%0d flush=%0b\n",
+          "occupancy=%0d curr_occupancy=%0d in_cnt=%0d out_cnt=%0d out_consume=%0d flush=%0b\n",
+`ifndef SYNTHESIS
+          perf_occupancy_cycles,
+`else
+          0,
+`endif
           count_q,
           id_fusion_reg_dst_i.valid_cnt,
           frontend_backend_reg_src.valid_cnt,

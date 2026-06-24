@@ -25,6 +25,15 @@ module exec_buffer
   ExecPacketT packet_d, packet_q;
   logic valid_d, valid_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_input_valid_cnt;
+  longint unsigned perf_input_accept_cnt;
+  longint unsigned perf_output_valid_cnt;
+  longint unsigned perf_output_consume_cnt;
+  longint unsigned perf_buffered_cycle_cnt;
+  longint unsigned perf_stall_cnt;
+`endif
+
   assign valid_o = valid_q || valid_i;
   assign consume_o = valid_i && get_input_ready(valid_q);
   assign exec_packet_o = get_output_packet(packet_q, exec_packet_i, valid_q);
@@ -70,6 +79,26 @@ module exec_buffer
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_input_valid_cnt <= '0;
+      perf_input_accept_cnt <= '0;
+      perf_output_valid_cnt <= '0;
+      perf_output_consume_cnt <= '0;
+      perf_buffered_cycle_cnt <= '0;
+      perf_stall_cnt <= '0;
+    end else begin
+      perf_input_valid_cnt <= perf_input_valid_cnt + longint'(valid_i);
+      perf_input_accept_cnt <= perf_input_accept_cnt + longint'(consume_o);
+      perf_output_valid_cnt <= perf_output_valid_cnt + longint'(valid_o);
+      perf_output_consume_cnt <= perf_output_consume_cnt + longint'(consume_i);
+      perf_buffered_cycle_cnt <= perf_buffered_cycle_cnt + longint'(valid_q);
+      perf_stall_cnt <= perf_stall_cnt + longint'(valid_i && !consume_o);
+    end
+  end
+`endif
+
   function automatic logic get_input_ready(input logic buffered_valid);
     return !buffered_valid;
   endfunction
@@ -109,7 +138,17 @@ module exec_buffer
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b valid_i=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
+          "input_valid=%0d input_accept=%0d output_valid=%0d output_consume=%0d buffered_cycles=%0d stalls=%0d busy=%0b valid_i=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_input_valid_cnt,
+          perf_input_accept_cnt,
+          perf_output_valid_cnt,
+          perf_output_consume_cnt,
+          perf_buffered_cycle_cnt,
+          perf_stall_cnt,
+`else
+          0, 0, 0, 0, 0, 0,
+`endif
           valid_q,
           valid_i,
           valid_o,
