@@ -271,18 +271,6 @@ module core
 
   always_ff @(posedge clk_i) begin
     if (!reset_i) begin
-      core_log_pkg::file_log(
-        "core",
-        $sformatf(
-          "fb_valid_cnt=%0d fb_consume=%0d ibus_valid=%0b dbus_valid=%0b mem_valid=%0b mem_addr=%016h\n",
-          frontend_backend_io.valid_cnt,
-          frontend_backend_io.consume_cnt,
-          ibus_io.valid,
-          dbus_io.valid,
-          dreq_o.valid,
-          dreq_o.addr
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -306,6 +294,18 @@ module core
           dbus_io.valid,
           dreq_o.valid,
           dresp_i.data_ok
+        )
+      );
+      core_log_pkg::file_log(
+        "core",
+        $sformatf(
+          "fb_valid_cnt=%0d fb_consume=%0d ibus_valid=%0b dbus_valid=%0b mem_valid=%0b mem_addr=%016h\n",
+          frontend_backend_io.valid_cnt,
+          frontend_backend_io.consume_cnt,
+          ibus_io.valid,
+          dbus_io.valid,
+          dreq_o.valid,
+          dreq_o.addr
         )
       );
     end

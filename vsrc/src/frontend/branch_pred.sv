@@ -190,18 +190,6 @@ module branch_pred
         end else begin
           entry_d = new_btb_entry(update_i.br_packet);
         end
-        core_log_pkg::file_log(
-          "branch_pred",
-          $sformatf(
-            "update origin=%016h target=%016h taken=%0b correct=%0b idx=%0d bp=%0d\n",
-            update_i.br_packet.origin,
-            update_i.br_packet.target,
-            update_i.br_packet.take_branch,
-            update_i.br_packet.pred_correct,
-            update_idx,
-            entry_d.bp
-          )
-        );
         core_log_pkg::perf_log(
           $sformatf("%m"),
           $sformatf(
@@ -220,18 +208,19 @@ module branch_pred
             resp_io.tail_pc_br_taken
           )
         );
-      end else begin
         core_log_pkg::file_log(
           "branch_pred",
           $sformatf(
-            "predict st_pc=%016h next_st=%016h tail_idx=%0d tail_br=%0b tail_taken=%0b\n",
-            resp_io.st_pc,
-            resp_io.next_st,
-            resp_io.tail_idx,
-            resp_io.tail_pc_br,
-            resp_io.tail_pc_br_taken
+            "update origin=%016h target=%016h taken=%0b correct=%0b idx=%0d bp=%0d\n",
+            update_i.br_packet.origin,
+            update_i.br_packet.target,
+            update_i.br_packet.take_branch,
+            update_i.br_packet.pred_correct,
+            update_idx,
+            entry_d.bp
           )
         );
+      end else begin
         core_log_pkg::perf_log(
           $sformatf("%m"),
           $sformatf(
@@ -246,6 +235,17 @@ module branch_pred
             0, 0, 0, 0, 0,
 `endif
             int'(resp_io.tail_idx) + 1,
+            resp_io.tail_pc_br,
+            resp_io.tail_pc_br_taken
+          )
+        );
+        core_log_pkg::file_log(
+          "branch_pred",
+          $sformatf(
+            "predict st_pc=%016h next_st=%016h tail_idx=%0d tail_br=%0b tail_taken=%0b\n",
+            resp_io.st_pc,
+            resp_io.next_st,
+            resp_io.tail_idx,
             resp_io.tail_pc_br,
             resp_io.tail_pc_br_taken
           )

@@ -314,6 +314,19 @@ module div
 
   always_ff @(posedge clk) begin
     if (!rst) begin
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b step=%0d in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          busy_q,
+          step_cnt_q,
+          exec_packet_i.valid[DivIdx],
+          exec_packet_i.consume[DivIdx],
+          completion_packet_o.valid[DivIdx],
+          completion_packet_o.consume[DivIdx],
+          completion_packet_o.ctrl[DivIdx]
+        )
+      );
       core_log_pkg::file_log(
         "div",
         $sformatf(
@@ -329,19 +342,6 @@ module div
           completion_packet_d.rob_idx,
           completion_packet_d.dst_reg.rd,
           completion_packet_d.dst_data,
-          completion_packet_o.ctrl[DivIdx]
-        )
-      );
-      core_log_pkg::perf_log(
-        $sformatf("%m"),
-        $sformatf(
-          "busy=%0b step=%0d in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
-          busy_q,
-          step_cnt_q,
-          exec_packet_i.valid[DivIdx],
-          exec_packet_i.consume[DivIdx],
-          completion_packet_o.valid[DivIdx],
-          completion_packet_o.consume[DivIdx],
           completion_packet_o.ctrl[DivIdx]
         )
       );

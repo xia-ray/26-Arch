@@ -26,6 +26,14 @@ module creg_file
   end
 
   always_ff @(posedge clk) begin
+    core_log_pkg::perf_log(
+      $sformatf("%m"),
+      $sformatf(
+        "write0=%0b write1=%0b\n",
+        wreq_i.valid[0],
+        core_conf_pkg::ISSUE_WIDTH > 1 ? wreq_i.valid[1] : 1'b0
+      )
+    );
     core_log_pkg::file_log(
       "creg_file",
       $sformatf(
@@ -36,14 +44,6 @@ module creg_file
         core_conf_pkg::ISSUE_WIDTH > 1 ? wreq_i.valid[1] : 1'b0,
         core_conf_pkg::ISSUE_WIDTH > 1 ? wreq_i.rd[1] : '0,
         core_conf_pkg::ISSUE_WIDTH > 1 ? wreq_i.data[1] : '0
-      )
-    );
-    core_log_pkg::perf_log(
-      $sformatf("%m"),
-      $sformatf(
-        "write0=%0b write1=%0b\n",
-        wreq_i.valid[0],
-        core_conf_pkg::ISSUE_WIDTH > 1 ? wreq_i.valid[1] : 1'b0
       )
     );
   end

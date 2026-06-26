@@ -19,18 +19,18 @@ module load_store_queue
     input logic clk, rst,
     // dispatch
     lsq_dispatch.resp dispatch_i,
-    output core_backend_pkg::lsq_ptr_t tail_ptr,
-    // for issue queue select
-    output core_backend_pkg::lsq_issue_status_t issue_status_o[LSQ_SIZE],
     // from addr_gen
     lsq_addr_update.receive addr_update_i,
     // from lsu
     lsq_data_update.receive data_update_i,
     // to lsu
+    lsq_lsu_reg.src lsu_packet_o,
     lsq_fwd.resp fwd_i,
     // commit
     lsq_cmt.resp cmt_resp_io,
+    pipeline_ctrl.receive pipeline_ctrl_i,
     // recover
+    output core_backend_pkg::lsq_ptr_t tail_ptr,
     lsq_recover.receive recover_i
 );
 
@@ -38,6 +38,8 @@ module load_store_queue
   lsq_entry_t entries_q[LSQ_SIZE];
   core_backend_pkg::lsq_ptr_t head_ptr_d, head_ptr_q;
   core_backend_pkg::lsq_ptr_t tail_ptr_d, tail_ptr_q;
+  core_backend_pkg::lsu_exec_packet_t lsu_packet_d[LSU_CNT];
+  logic lsu_valid_d[LSU_CNT];
 
 `ifndef SYNTHESIS
   longint unsigned perf_dispatch_cnt;
@@ -54,17 +56,6 @@ module load_store_queue
       get_count(head_ptr_q, tail_ptr_q);
   assign dispatch_i.next_idx = tail_ptr_q[core_conf_pkg::LSQ_LOG_SIZE - 1 : 0];
   assign tail_ptr = tail_ptr_q;
-
-  always_comb begin
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      issue_status_o[i] = '{
-        addr_ready: entries_q[i].valid && entries_q[i].addr_valid,
-        possible_hazard: get_possible_hazard(entries_q, head_ptr_q, tail_ptr_q, i),
-        addr: entries_q[i].addr,
-        store_data: entries_q[i].data
-      };
-    end
-  end
 
   always_comb begin
     core_backend_pkg::lsq_size_t count;
@@ -117,18 +108,39 @@ module load_store_queue
   end
 
   always_comb begin
-    core_backend_pkg::lsq_size_t count;
+    logic has_older_store;
+    logic has_older_load;
+    logic lsu_ready;
+    logic lsu_valid;
+    core_backend_pkg::lsq_idx_t lsu_idx;
 
     // default
     entries_d = entries_q;
     head_ptr_d = head_ptr_q;
     tail_ptr_d = tail_ptr_q;
-    count = get_count(head_ptr_q, tail_ptr_q);
+    lsu_packet_d = lsu_packet_o.exec_packet;
+    lsu_valid_d = lsu_packet_o.valid;
+    has_older_store = 1'b0;
+    has_older_load = 1'b0;
+    lsu_ready = 1'b0;
+    lsu_valid = 1'b0;
+    lsu_idx = '0;
 
     // normal dataflow
+    for (int i = 0; i < LSU_CNT; i++) begin
+      if (lsu_packet_o.consume[i]) begin
+        lsu_valid_d[i] = 1'b0;
+      end
+    end
+    lsu_ready = !lsu_packet_o.valid[0];
+
     if (addr_update_i.valid) begin
       entries_d[addr_update_i.entry_idx].addr = addr_update_i.addr;
       entries_d[addr_update_i.entry_idx].addr_valid = 1'b1;
+      entries_d[addr_update_i.entry_idx].dst_reg = addr_update_i.dst_reg;
+      entries_d[addr_update_i.entry_idx].instr = addr_update_i.instr;
+      entries_d[addr_update_i.entry_idx].rob_idx = addr_update_i.rob_idx;
+      entries_d[addr_update_i.entry_idx].instr_mask = addr_update_i.instr_mask;
       entries_d[addr_update_i.entry_idx].strobe =
           get_strobe(entries_q[addr_update_i.entry_idx].size, addr_update_i.addr);
       if (addr_update_i.data_valid) begin
@@ -139,6 +151,26 @@ module load_store_queue
         );
         entries_d[addr_update_i.entry_idx].data_valid = 1'b1;
       end
+    end
+
+    if (lsu_ready) begin
+      for (int off = 0; off < LSQ_SIZE; off++) begin
+        core_backend_pkg::lsq_idx_t entry_idx;
+
+        if (!lsu_valid && core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_q, tail_ptr_q)) begin
+          entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_q + core_backend_pkg::lsq_ptr_t'(off));
+          if (is_lsu_candidate(entries_q[entry_idx])) begin
+            lsu_valid = 1'b1;
+            lsu_idx = entry_idx;
+          end
+        end
+      end
+    end
+
+    if (lsu_valid) begin
+      lsu_valid_d[0] = 1'b1;
+      lsu_packet_d[0] = make_lsu_packet(entries_q[lsu_idx], lsu_idx);
+      entries_d[lsu_idx].issued = 1'b1;
     end
 
     for (int i = 0; i < LSU_CNT; i++) begin
@@ -164,12 +196,88 @@ module load_store_queue
       end
     end
 
+    for (int i = 0; i < LSQ_SIZE; i++) begin
+      entries_d[i].possible_hazard = 1'b0;
+    end
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      core_backend_pkg::lsq_idx_t entry_idx;
+
+      if (core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_d, tail_ptr_d)) begin
+        entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_d + core_backend_pkg::lsq_ptr_t'(off));
+        if (entries_d[entry_idx].valid) begin
+          unique case (entries_d[entry_idx].ls_type)
+            core_common_pkg::LS_STORE: begin
+              entries_d[entry_idx].possible_hazard = has_older_store;
+              has_older_store = 1'b1;
+            end
+            core_common_pkg::LS_LOAD: begin
+              entries_d[entry_idx].possible_hazard = has_older_store || has_older_load;
+              has_older_load = 1'b1;
+            end
+            default: begin
+              entries_d[entry_idx].possible_hazard = 1'b0;
+            end
+          endcase
+        end
+      end
+    end
+
     // control overwrite
+    if (pipeline_ctrl_i.valid) begin
+      for (int i = 0; i < LSQ_SIZE; i++) begin
+        if (entries_d[i].valid) begin
+          if (core_backend_pkg::ctrl_flush_packet(pipeline_ctrl_i.ctrl, entries_d[i].instr_mask)) begin
+            entries_d[i] = '0;
+          end else begin
+            entries_d[i].instr_mask =
+                core_backend_pkg::ctrl_apply_mask(pipeline_ctrl_i.ctrl, entries_d[i].instr_mask);
+          end
+        end
+      end
+      for (int i = 0; i < LSU_CNT; i++) begin
+        if (lsu_valid_d[i]) begin
+          if (core_backend_pkg::ctrl_flush_packet(pipeline_ctrl_i.ctrl, lsu_packet_d[i].instr_mask)) begin
+            lsu_valid_d[i] = 1'b0;
+            lsu_packet_d[i] = '0;
+          end else begin
+            lsu_packet_d[i].instr_mask =
+                core_backend_pkg::ctrl_apply_mask(pipeline_ctrl_i.ctrl, lsu_packet_d[i].instr_mask);
+          end
+        end
+      end
+    end
     if (recover_i.valid) begin
       tail_ptr_d = recover_i.lsq_tail;
       for (int i = 0; i < LSQ_SIZE; i++) begin
         if (!is_live_idx(core_backend_pkg::lsq_idx_t'(i), head_ptr_q, recover_i.lsq_tail)) begin
           entries_d[i] = '0;
+        end
+      end
+      has_older_store = 1'b0;
+      has_older_load = 1'b0;
+      for (int i = 0; i < LSQ_SIZE; i++) begin
+        entries_d[i].possible_hazard = 1'b0;
+      end
+      for (int off = 0; off < LSQ_SIZE; off++) begin
+        core_backend_pkg::lsq_idx_t entry_idx;
+
+        if (core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_d, tail_ptr_d)) begin
+          entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_d + core_backend_pkg::lsq_ptr_t'(off));
+          if (entries_d[entry_idx].valid) begin
+            unique case (entries_d[entry_idx].ls_type)
+              core_common_pkg::LS_STORE: begin
+                entries_d[entry_idx].possible_hazard = has_older_store;
+                has_older_store = 1'b1;
+              end
+              core_common_pkg::LS_LOAD: begin
+                entries_d[entry_idx].possible_hazard = has_older_store || has_older_load;
+                has_older_load = 1'b1;
+              end
+              default: begin
+                entries_d[entry_idx].possible_hazard = 1'b0;
+              end
+            endcase
+          end
         end
       end
     end
@@ -180,10 +288,14 @@ module load_store_queue
       entries_q <= '{default: '0};
       head_ptr_q <= '0;
       tail_ptr_q <= '0;
+      lsu_packet_o.exec_packet <= '{default: '0};
+      lsu_packet_o.valid <= '{default: 1'b0};
     end else begin
       entries_q <= entries_d;
       head_ptr_q <= head_ptr_d;
       tail_ptr_q <= tail_ptr_d;
+      lsu_packet_o.exec_packet <= lsu_packet_d;
+      lsu_packet_o.valid <= lsu_valid_d;
     end
   end
 
@@ -242,8 +354,13 @@ module load_store_queue
       strobe: '0,
       addr_valid: 1'b0,
       data_valid: instr_packet.generic_instr.instr.ls_instr.ls_type == core_common_pkg::LS_LOAD,
+      issued: 1'b0,
+      possible_hazard: instr_packet.generic_instr.instr.ls_instr.ls_type == core_common_pkg::LS_LOAD,
       addr: '0,
       data: '0,
+      dst_reg: '0,
+      instr: instr_packet.generic_instr.instr.ls_instr,
+      instr_mask: '0,
       rob_idx: '0
     };
   endfunction
@@ -270,53 +387,6 @@ module load_store_queue
       default: base = '0;
     endcase
     return base << addr[2:0];
-  endfunction
-
-  function automatic logic get_possible_hazard(
-    input lsq_entry_t entries[LSQ_SIZE],
-    input core_backend_pkg::lsq_ptr_t head_ptr,
-    input core_backend_pkg::lsq_ptr_t tail_ptr,
-    input int idx
-  );
-    common::strobe_t load_strobe;
-    common::strobe_t covered_strobe;
-
-    if (!entries[core_backend_pkg::lsq_idx_t'(idx)].valid ||
-        entries[core_backend_pkg::lsq_idx_t'(idx)].ls_type != core_common_pkg::LS_LOAD ||
-        !entries[core_backend_pkg::lsq_idx_t'(idx)].addr_valid) begin
-      return 1'b0;
-    end
-
-    load_strobe = get_strobe(
-      entries[core_backend_pkg::lsq_idx_t'(idx)].size,
-      entries[core_backend_pkg::lsq_idx_t'(idx)].addr
-    );
-    covered_strobe = '0;
-
-    for (int off = 0; off < LSQ_SIZE; off++) begin
-      core_backend_pkg::lsq_idx_t entry_idx;
-
-      if (core_backend_pkg::lsq_size_t'(off) >= get_count(head_ptr, tail_ptr)) begin
-        return 1'b0;
-      end
-      entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr + core_backend_pkg::lsq_ptr_t'(off));
-      if (entry_idx == core_backend_pkg::lsq_idx_t'(idx)) begin
-        return covered_strobe != '0 && (covered_strobe & load_strobe) != load_strobe;
-      end
-      if (entries[entry_idx].valid &&
-          entries[entry_idx].ls_type == core_common_pkg::LS_STORE) begin
-        if (!entries[entry_idx].addr_valid) begin
-          return 1'b1;
-        end
-        if (get_addr_overlap(entries[entry_idx], entries[core_backend_pkg::lsq_idx_t'(idx)])) begin
-          if (!entries[entry_idx].data_valid) begin
-            return 1'b1;
-          end
-          covered_strobe |= entries[entry_idx].strobe;
-        end
-      end
-    end
-    return covered_strobe != '0 && (covered_strobe & load_strobe) != load_strobe;
   endfunction
 
   function automatic logic get_forward_valid(
@@ -393,6 +463,29 @@ module load_store_queue
         entry.addr[common::XLEN - 1 : 3] == addr[common::XLEN - 1 : 3];
   endfunction
 
+  function automatic logic is_lsu_candidate(input lsq_entry_t entry);
+    return entry.valid &&
+        !entry.issued &&
+        entry.addr_valid &&
+        entry.data_valid &&
+        !entry.possible_hazard;
+  endfunction
+
+  function automatic core_backend_pkg::lsu_exec_packet_t make_lsu_packet(
+    input lsq_entry_t entry,
+    input core_backend_pkg::lsq_idx_t idx
+  );
+    return '{
+      addr: entry.addr,
+      store_data: entry.data,
+      dst_reg: entry.dst_reg,
+      instr: entry.instr,
+      rob_idx: entry.rob_idx,
+      lsq_idx: idx,
+      instr_mask: entry.instr_mask
+    };
+  endfunction
+
   function automatic logic get_addr_overlap(
     input lsq_entry_t store_entry,
     input lsq_entry_t load_entry
@@ -430,23 +523,6 @@ module load_store_queue
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "load_store_queue",
-        $sformatf(
-          "count=%0d head=%0d tail=%0d dispatch_valid0=%0b addr_update=%0b addr_idx=%0d data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
-          get_count(head_ptr_q, tail_ptr_q),
-          head_ptr_q,
-          tail_ptr_q,
-          dispatch_i.valid[0],
-          addr_update_i.valid,
-          addr_update_i.entry_idx,
-          data_update_i.valid[0],
-          fwd_i.valid[0],
-          cmt_resp_io.valid_cnt,
-          cmt_resp_io.cmt_cnt,
-          recover_i.valid
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -466,6 +542,23 @@ module load_store_queue
           get_count(head_ptr_q, tail_ptr_q),
           dispatch_i.valid[0],
           addr_update_i.valid,
+          data_update_i.valid[0],
+          fwd_i.valid[0],
+          cmt_resp_io.valid_cnt,
+          cmt_resp_io.cmt_cnt,
+          recover_i.valid
+        )
+      );
+      core_log_pkg::file_log(
+        "load_store_queue",
+        $sformatf(
+          "count=%0d head=%0d tail=%0d dispatch_valid0=%0b addr_update=%0b addr_idx=%0d data_update0=%0b fwd0=%0b cmt_valid=%0d cmt_cnt=%0d recover=%0b\n",
+          get_count(head_ptr_q, tail_ptr_q),
+          head_ptr_q,
+          tail_ptr_q,
+          dispatch_i.valid[0],
+          addr_update_i.valid,
+          addr_update_i.entry_idx,
           data_update_i.valid[0],
           fwd_i.valid[0],
           cmt_resp_io.valid_cnt,

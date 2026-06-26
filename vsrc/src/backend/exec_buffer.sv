@@ -56,9 +56,11 @@ module exec_buffer
       valid_d = 1'b0;
     end
 
-    if (accept_input && (valid_q || !consume_i)) begin
-      valid_d = 1'b1;
+    if (accept_input) begin
       packet_d = exec_packet_i;
+      if (valid_q || !consume_i) begin
+        valid_d = 1'b1;
+      end
     end
 
     // control overwrite
@@ -123,20 +125,6 @@ module exec_buffer
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "exec_buffer",
-        $sformatf(
-          "valid_i=%0b consume_o=%0b valid_q=%0b valid_d=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
-          valid_i,
-          consume_o,
-          valid_q,
-          valid_d,
-          valid_o,
-          consume_i,
-          avail_o,
-          ctrl_i
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -153,6 +141,20 @@ module exec_buffer
 `endif
           valid_q,
           valid_i,
+          valid_o,
+          consume_i,
+          avail_o,
+          ctrl_i
+        )
+      );
+      core_log_pkg::file_log(
+        "exec_buffer",
+        $sformatf(
+          "valid_i=%0b consume_o=%0b valid_q=%0b valid_d=%0b valid_o=%0b consume_i=%0b avail=%0b ctrl=%0b\n",
+          valid_i,
+          consume_o,
+          valid_q,
+          valid_d,
           valid_o,
           consume_i,
           avail_o,

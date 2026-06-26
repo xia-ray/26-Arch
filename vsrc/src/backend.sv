@@ -13,13 +13,15 @@
 `include "src/backend/dispatch.sv"
 `include "src/backend/reg_alias_table.sv"
 `include "src/backend/reorder_buffer.sv"
+`include "src/backend/issue_queue_wakeup.sv"
+`include "src/backend/issue_queue_select.sv"
 `include "src/backend/issue_queue.sv"
-`include "src/backend/addr_gen.sv"
 `include "src/backend/preg_file.sv"
 `include "src/backend/reg_read.sv"
 `include "src/backend/exec_buffer.sv"
 `include "src/backend/load_store_queue.sv"
 `include "src/backend/spec_ctrl.sv"
+`include "src/backend/fn_unit/addr_gen.sv"
 `include "src/backend/fn_unit/alu.sv"
 `include "src/backend/fn_unit/mul.sv"
 `include "src/backend/fn_unit/div.sv"
@@ -45,7 +47,7 @@ module backend
   import core_backend_pkg::mul_exec_packet_t;
   import core_backend_pkg::div_exec_packet_t;
   import core_backend_pkg::bru_exec_packet_t;
-  import core_backend_pkg::lsu_exec_packet_t;
+  import core_backend_pkg::addr_gen_exec_packet_t;
 (
     input logic clk, rst,
     dbus.req dbus_o,
@@ -55,8 +57,9 @@ module backend
 
   dispatch_iq_reg dispatch_iq_io();
   iq_rr_reg iq_rr_io();
-  iq_lsu_reg iq_lsu_io();
-  iq_lsu_reg iq_lsu_buffered_io();
+  rr_addr_gen_reg rr_addr_gen_io();
+  rr_addr_gen_reg rr_addr_gen_buffered_io();
+  lsq_lsu_reg lsq_lsu_io();
   rr_alu_reg rr_alu_io();
   rr_alu_reg rr_alu_buffered_io();
   rr_mul_reg rr_mul_io();
@@ -88,6 +91,7 @@ module backend
   prf_addr_read addr_prf_read_io();
   rob_complete rob_complete_io();
   rob_cmt rob_cmt_io();
+  rob_recover rob_recover_io();
   lsq_cmt lsq_cmt_io();
   lsq_addr_update lsq_addr_update_io();
   lsq_data_update lsq_data_update_io();
@@ -99,16 +103,14 @@ module backend
   core_backend_pkg::spec_tag_t curr_spec_tag;
   core_backend_pkg::rat_state_t rat_state;
   core_backend_pkg::rob_ptr_t rob_head_ptr;
+  core_backend_pkg::rob_ptr_t rob_tail_ptr;
   core_backend_pkg::lsq_ptr_t lsq_tail_ptr;
   core_backend_pkg::preg_status_t preg_status;
-  core_backend_pkg::issue_queue_entry_t issue_queue_entries[ISSUE_QUEUE_SIZE];
-  core_backend_pkg::lsq_issue_status_t lsq_issue_status[LSQ_SIZE];
   logic alu_available[ALU_CNT - 1 : 0];
   logic mul_available[MUL_CNT - 1 : 0];
   logic div_available[DIV_CNT - 1 : 0];
   logic bru_available[BRU_CNT - 1 : 0];
-  logic lsu_available_raw[LSU_CNT - 1 : 0];
-  logic lsu_available[LSU_CNT - 1 : 0];
+  logic addr_gen_available[LSU_CNT - 1 : 0];
 
 `ifndef SYNTHESIS
   longint unsigned perf_cycle_cnt;
@@ -121,13 +123,8 @@ module backend
 
   assign br_pred_update_o.valid = pipeline_ctrl_io.valid;
   assign br_pred_update_o.br_packet = pipeline_ctrl_io.ctrl.br_packet;
-
-  assign lsu_available[0] = lsu_available_raw[0];
-  for (genvar i = 1; i < LSU_CNT; i++) begin : gen_unused_lsu_select
-    assign lsu_available[i] = 1'b0;
-    assign iq_lsu_io.valid[i] = 1'b0;
-    assign iq_lsu_io.exec_packet[i] = '0;
-  end
+  assign addr_prf_read_io.rs1 = '0;
+  assign addr_prf_read_io.rs2 = '0;
 
   dispatch dispatch_i (
     .clk(clk),
@@ -156,7 +153,9 @@ module backend
     .rst(rst),
     .dispatch_resp_io(rob_dispatch_io),
     .head_ptr(rob_head_ptr),
+    .tail_ptr(rob_tail_ptr),
     .pipeline_ctrl_i(pipeline_ctrl_io),
+    .recover_i(rob_recover_io),
     .complete_i(rob_complete_io),
     .cmt_resp_io(rob_cmt_io)
   );
@@ -166,11 +165,12 @@ module backend
     .rst(rst),
     .dispatch_i(lsq_dispatch_io),
     .tail_ptr(lsq_tail_ptr),
-    .issue_status_o(lsq_issue_status),
     .addr_update_i(lsq_addr_update_io),
     .data_update_i(lsq_data_update_io),
+    .lsu_packet_o(lsq_lsu_io),
     .fwd_i(lsq_fwd_io),
     .cmt_resp_io(lsq_cmt_io),
+    .pipeline_ctrl_i(pipeline_ctrl_io),
     .recover_i(lsq_recover_io)
   );
 
@@ -179,26 +179,22 @@ module backend
     .rst(rst),
     .dispatch_i(dispatch_iq_io),
     .rr_packet_o(iq_rr_io),
-    .lsu_packet_o(iq_lsu_io),
     .preg_status_i(preg_status),
     .preg_wreq_i(prf_write_io),
-    .entries_o(issue_queue_entries),
-    .lsq_status_i(lsq_issue_status),
-    .rob_head_idx_i(rob_head_ptr),
     .alu_available_i(alu_available),
     .mul_available_i(mul_available),
     .div_available_i(div_available),
     .bru_available_i(bru_available),
-    .lsu_available_i(lsu_available)
+    .addr_gen_available_i(addr_gen_available)
   );
 
-  addr_gen addr_gen_i (
+  addr_gen #(
+    .AddrGenIdx(0)
+  ) addr_gen_i (
     .clk(clk),
     .rst(rst),
-    .entries_i(issue_queue_entries),
-    .lsq_status_i(lsq_issue_status),
-    .rob_head_idx_i(rob_head_ptr),
-    .prf_rreq(addr_prf_read_io),
+    .exec_packet_i(rr_addr_gen_buffered_io),
+    .pipeline_ctrl_i(pipeline_ctrl_io),
     .lsq_addr_update_o(lsq_addr_update_io)
   );
 
@@ -221,8 +217,36 @@ module backend
     .mul_exec_o(rr_mul_io),
     .div_exec_o(rr_div_io),
     .bru_exec_o(rr_bru_io),
+    .addr_gen_exec_o(rr_addr_gen_io),
     .preg_read_o(prf_read_io)
   );
+
+  exec_buffer #(
+    .ExecPacketT(addr_gen_exec_packet_t)
+  ) addr_gen_exec_buffer_i (
+    .clk(clk),
+    .rst(rst),
+    .valid_i(rr_addr_gen_io.valid[0]),
+    .consume_o(rr_addr_gen_io.consume[0]),
+    .exec_packet_i(rr_addr_gen_io.exec_packet[0]),
+    .ctrl_i(rr_addr_gen_buffered_io.ctrl[0]),
+    .ctrl_data_i(rr_addr_gen_buffered_io.ctrl_data[0]),
+    .valid_o(rr_addr_gen_buffered_io.valid[0]),
+    .consume_i(rr_addr_gen_buffered_io.consume[0]),
+    .exec_packet_o(rr_addr_gen_buffered_io.exec_packet[0]),
+    .ctrl_o(rr_addr_gen_io.ctrl[0]),
+    .ctrl_data_o(rr_addr_gen_io.ctrl_data[0]),
+    .avail_o(addr_gen_available[0])
+  );
+
+  for (genvar i = 1; i < LSU_CNT; i++) begin : gen_unused_addr_gen_path
+    assign addr_gen_available[i] = 1'b0;
+    assign rr_addr_gen_io.consume[i] = 1'b0;
+    assign rr_addr_gen_io.ctrl[i] = pipeline_ctrl_io.valid;
+    assign rr_addr_gen_io.ctrl_data[i] = pipeline_ctrl_io.ctrl;
+    assign rr_addr_gen_buffered_io.valid[i] = 1'b0;
+    assign rr_addr_gen_buffered_io.exec_packet[i] = '0;
+  end
 
   spec_ctrl spec_ctrl_i (
     .clk(clk),
@@ -230,9 +254,11 @@ module backend
     .curr_tag_o(curr_spec_tag),
     .step_io(spec_step_io),
     .rat_state_i(rat_state),
+    .rob_tail_i(rob_tail_ptr),
     .lsq_tail_i(lsq_tail_ptr),
     .br_packet_i(br_exec_io),
     .pipeline_ctrl_o(pipeline_ctrl_io),
+    .recover_rob_o(rob_recover_io),
     .recover_rat_o(rat_recover_io),
     .recover_lsq_o(lsq_recover_io)
   );
@@ -355,30 +381,12 @@ module backend
   end
 
   for (genvar i = 0; i < LSU_CNT; i++) begin : gen_lsu_path
-    exec_buffer #(
-      .ExecPacketT(lsu_exec_packet_t)
-    ) lsu_exec_buffer_i (
-      .clk(clk),
-      .rst(rst),
-      .valid_i(iq_lsu_io.valid[i]),
-      .consume_o(iq_lsu_io.consume[i]),
-      .exec_packet_i(iq_lsu_io.exec_packet[i]),
-      .ctrl_i(iq_lsu_buffered_io.ctrl[i]),
-      .ctrl_data_i(iq_lsu_buffered_io.ctrl_data[i]),
-      .valid_o(iq_lsu_buffered_io.valid[i]),
-      .consume_i(iq_lsu_buffered_io.consume[i]),
-      .exec_packet_o(iq_lsu_buffered_io.exec_packet[i]),
-      .ctrl_o(iq_lsu_io.ctrl[i]),
-      .ctrl_data_o(iq_lsu_io.ctrl_data[i]),
-      .avail_o(lsu_available_raw[i])
-    );
-
     lsu #(
       .LsuIdx(i)
     ) lsu_i (
       .clk(clk),
       .rst(rst),
-      .exec_packet_i(iq_lsu_buffered_io),
+      .exec_packet_i(lsq_lsu_io),
       .completion_packet_o(lsu_completion_io),
       .lsq_data_update_o(lsq_data_update_io),
       .lsq_fwd_o(lsq_fwd_io),
@@ -447,7 +455,7 @@ module backend
     for (int i = 0; i < MUL_CNT; i++) mul_busy_cnt += int'(!mul_available[i]);
     for (int i = 0; i < DIV_CNT; i++) div_busy_cnt += int'(!div_available[i]);
     for (int i = 0; i < BRU_CNT; i++) bru_busy_cnt += int'(!bru_available[i]);
-    for (int i = 0; i < LSU_CNT; i++) lsu_busy_cnt += int'(!lsu_available[i]);
+    for (int i = 0; i < LSU_CNT; i++) lsu_busy_cnt += int'(lsq_lsu_io.valid[i] && !lsq_lsu_io.consume[i]);
 
     if (rst) begin
       perf_cycle_cnt <= '0;
@@ -468,33 +476,21 @@ module backend
 `endif
 
   always_ff @(posedge clk) begin
-    int unsigned iq_lsu_valid_cnt;
+    int unsigned lsq_lsu_valid_cnt;
 
-    iq_lsu_valid_cnt = 0;
+    lsq_lsu_valid_cnt = 0;
     for (int i = 0; i < LSU_CNT; i++) begin
-      iq_lsu_valid_cnt += int'(iq_lsu_io.valid[i]);
+      lsq_lsu_valid_cnt += int'(lsq_lsu_io.valid[i]);
     end
 
     if (!rst) begin
-      core_log_pkg::file_log(
-        "backend",
-        $sformatf(
-          "dispatch_cnt=%0d iq_rr_cnt=%0d rob_cmt_cnt=%0d pipe_ctrl=%0b dbus_valid=%0b dbus_addr=%016h\n",
-          dispatch_iq_io.valid_cnt,
-          iq_rr_io.valid_cnt,
-          rob_cmt_io.cmt_cnt,
-          pipeline_ctrl_io.valid,
-          dbus_o.valid,
-          dbus_o.addr
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "dispatch_cnt=%0d iq_rr_cnt=%0d iq_lsu_cnt=%0d wb_cnt=%0d commit_cnt=%0d alu_busy=%0d/%0d mul_busy=%0d/%0d div_busy=%0d/%0d bru_busy=%0d/%0d lsu_busy=%0d/%0d ctrl=%0b dbus=%0b\n",
+          "dispatch_cnt=%0d iq_rr_cnt=%0d lsq_lsu_cnt=%0d wb_cnt=%0d commit_cnt=%0d alu_busy=%0d/%0d mul_busy=%0d/%0d div_busy=%0d/%0d bru_busy=%0d/%0d lsu_busy=%0d/%0d ctrl=%0b dbus=%0b\n",
           dispatch_iq_io.valid_cnt,
           iq_rr_io.valid_cnt,
-          iq_lsu_valid_cnt,
+          lsq_lsu_valid_cnt,
           completion_wb_io.valid,
           rob_cmt_io.cmt_cnt,
 `ifndef SYNTHESIS
@@ -513,6 +509,18 @@ module backend
 `endif
           pipeline_ctrl_io.valid,
           dbus_o.valid
+        )
+      );
+      core_log_pkg::file_log(
+        "backend",
+        $sformatf(
+          "dispatch_cnt=%0d iq_rr_cnt=%0d rob_cmt_cnt=%0d pipe_ctrl=%0b dbus_valid=%0b dbus_addr=%016h\n",
+          dispatch_iq_io.valid_cnt,
+          iq_rr_io.valid_cnt,
+          rob_cmt_io.cmt_cnt,
+          pipeline_ctrl_io.valid,
+          dbus_o.valid,
+          dbus_o.addr
         )
       );
     end

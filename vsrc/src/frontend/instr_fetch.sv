@@ -251,6 +251,18 @@ module instr_fetch
 
   always_ff @(posedge clk) begin
     if (!rst) begin
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "pc_cnt=%0d if_cnt=%0d recover=%0b icache_req=%0b icache_done=%0b flush=%0b\n",
+          pc_if_reg_dst_i.valid ? $countones(pc_if_reg_dst_i.mask) : 0,
+          $countones(if_id_reg_src_o.valid),
+          in_recover_q,
+          icache_req_io.valid,
+          icache_req_io.done,
+          if_id_reg_src_o.flush
+        )
+      );
       core_log_pkg::file_log(
         "instr_fetch",
         $sformatf(
@@ -264,18 +276,6 @@ module instr_fetch
           if_id_reg_src_o.consume,
           in_recover_d,
           icache_recover_addr_d,
-          if_id_reg_src_o.flush
-        )
-      );
-      core_log_pkg::perf_log(
-        $sformatf("%m"),
-        $sformatf(
-          "pc_cnt=%0d if_cnt=%0d recover=%0b icache_req=%0b icache_done=%0b flush=%0b\n",
-          pc_if_reg_dst_i.valid ? $countones(pc_if_reg_dst_i.mask) : 0,
-          $countones(if_id_reg_src_o.valid),
-          in_recover_q,
-          icache_req_io.valid,
-          icache_req_io.done,
           if_id_reg_src_o.flush
         )
       );

@@ -29,12 +29,19 @@ module completion_buffer
 );
 
   typedef logic [COMPLETION_BUFFER_LOG_SIZE - 1 : 0] buffer_idx_t;
-  typedef logic [COMPLETION_BUFFER_LOG_SIZE : 0] buffer_ptr_t;
+  typedef logic [COMPLETION_BUFFER_LOG_SIZE : 0] buffer_cnt_t;
+  typedef struct packed {
+    logic valid;
+    buffer_idx_t idx;
+  } free_slot_t;
 
   completion_packet_t entries_d[COMPLETION_BUFFER_SIZE];
   completion_packet_t entries_q[COMPLETION_BUFFER_SIZE];
-  buffer_ptr_t head_ptr_d, head_ptr_q;
-  buffer_ptr_t tail_ptr_d, tail_ptr_q;
+  logic valid_d[COMPLETION_BUFFER_SIZE];
+  logic valid_q[COMPLETION_BUFFER_SIZE];
+  buffer_idx_t scan_base_d, scan_base_q;
+  buffer_idx_t head_idx;
+  logic head_valid;
 
 `ifndef SYNTHESIS
   longint unsigned perf_alu_in_cnt;
@@ -49,21 +56,36 @@ module completion_buffer
   longint unsigned perf_occupancy_cycles;
 `endif
 
-  assign head_o.valid = !is_empty(head_ptr_q, tail_ptr_q);
-  assign head_o.completion_packet = entries_q[get_idx(head_ptr_q)];
+  always_comb begin
+    // default
+    head_valid = 1'b0;
+    head_idx = '0;
+
+    // normal dataflow
+    for (int off = 0; off < COMPLETION_BUFFER_SIZE; off++) begin
+      int i = int'(scan_base_q) + int'(off);
+      if (!head_valid && valid_q[i]) begin
+        head_valid = 1'b1;
+        head_idx = buffer_idx_t'(i);
+      end
+    end
+
+    // control overwrite
+  end
+
+  assign head_o.valid = head_valid;
+  assign head_o.completion_packet = entries_q[head_idx];
 
   always_comb begin
-    completion_packet_t compact_entries[COMPLETION_BUFFER_SIZE];
-    buffer_ptr_t compact_read_ptr;
-    buffer_ptr_t compact_count;
+    logic slot_used[COMPLETION_BUFFER_SIZE];
+    free_slot_t free_slot;
 
     // default
     entries_d = entries_q;
-    head_ptr_d = head_ptr_q;
-    tail_ptr_d = tail_ptr_q;
-    compact_entries = '{default: '0};
-    compact_read_ptr = '0;
-    compact_count = '0;
+    valid_d = valid_q;
+    scan_base_d = scan_base_q;
+    slot_used = '{default: 1'b0};
+    free_slot = '0;
 
     for (int i = 0; i < ALU_CNT; i++) begin
       alu_completion_i.consume[i] = 1'b0;
@@ -92,77 +114,92 @@ module completion_buffer
     end
 
     // normal dataflow
-    if (head_o.consume && !is_empty(head_ptr_d, tail_ptr_d)) begin
-      entries_d[get_idx(head_ptr_d)] = '0;
-      head_ptr_d++;
+    if (head_o.consume && head_valid) begin
+      entries_d[head_idx] = '0;
+      valid_d[head_idx] = 1'b0;
+      scan_base_d = head_idx + buffer_idx_t'(1);
     end
 
     for (int i = 0; i < ALU_CNT; i++) begin
-      if (alu_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        alu_completion_i.consume[i] = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = alu_completion_i.completion_packet[i];
-        tail_ptr_d++;
+      if (alu_completion_i.valid[i]) begin
+        free_slot = get_free_slot(slot_used);
+        if (free_slot.valid) begin
+          alu_completion_i.consume[i] = 1'b1;
+          entries_d[free_slot.idx] = alu_completion_i.completion_packet[i];
+          valid_d[free_slot.idx] = 1'b1;
+          slot_used[free_slot.idx] = 1'b1;
+        end
       end
     end
     for (int i = 0; i < MUL_CNT; i++) begin
-      if (mul_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        mul_completion_i.consume[i] = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = mul_completion_i.completion_packet[i];
-        tail_ptr_d++;
+      if (mul_completion_i.valid[i]) begin
+        free_slot = get_free_slot(slot_used);
+        if (free_slot.valid) begin
+          mul_completion_i.consume[i] = 1'b1;
+          entries_d[free_slot.idx] = mul_completion_i.completion_packet[i];
+          valid_d[free_slot.idx] = 1'b1;
+          slot_used[free_slot.idx] = 1'b1;
+        end
       end
     end
     for (int i = 0; i < DIV_CNT; i++) begin
-      if (div_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        div_completion_i.consume[i] = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = div_completion_i.completion_packet[i];
-        tail_ptr_d++;
+      if (div_completion_i.valid[i]) begin
+        free_slot = get_free_slot(slot_used);
+        if (free_slot.valid) begin
+          div_completion_i.consume[i] = 1'b1;
+          entries_d[free_slot.idx] = div_completion_i.completion_packet[i];
+          valid_d[free_slot.idx] = 1'b1;
+          slot_used[free_slot.idx] = 1'b1;
+        end
       end
     end
     for (int i = 0; i < BRU_CNT; i++) begin
-      if (bru_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        bru_completion_i.consume[i] = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = bru_completion_i.completion_packet[i];
-        tail_ptr_d++;
+      if (bru_completion_i.valid[i]) begin
+        free_slot = get_free_slot(slot_used);
+        if (free_slot.valid) begin
+          bru_completion_i.consume[i] = 1'b1;
+          entries_d[free_slot.idx] = bru_completion_i.completion_packet[i];
+          valid_d[free_slot.idx] = 1'b1;
+          slot_used[free_slot.idx] = 1'b1;
+        end
       end
     end
     for (int i = 0; i < LSU_CNT; i++) begin
-      if (lsu_completion_i.valid[i] && can_enqueue(head_ptr_d, tail_ptr_d)) begin
-        lsu_completion_i.consume[i] = 1'b1;
-        entries_d[get_idx(tail_ptr_d)] = lsu_completion_i.completion_packet[i];
-        tail_ptr_d++;
+      if (lsu_completion_i.valid[i]) begin
+        free_slot = get_free_slot(slot_used);
+        if (free_slot.valid) begin
+          lsu_completion_i.consume[i] = 1'b1;
+          entries_d[free_slot.idx] = lsu_completion_i.completion_packet[i];
+          valid_d[free_slot.idx] = 1'b1;
+          slot_used[free_slot.idx] = 1'b1;
+        end
       end
     end
 
     // control overwrite
     if (head_o.ctrl) begin
-      compact_read_ptr = head_ptr_d;
-      compact_count = '0;
       for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
-        if (buffer_ptr_t'(i) < get_count(head_ptr_d, tail_ptr_d)) begin
-          if (!is_flushed(head_o.ctrl, head_o.ctrl_data,
-                          entries_d[get_idx(compact_read_ptr)].instr_mask)) begin
-            compact_entries[get_idx(compact_count)] =
-                packet_after_ctrl(entries_d[get_idx(compact_read_ptr)], head_o.ctrl_data);
-            compact_count++;
+        if (valid_d[i]) begin
+          if (is_flushed(head_o.ctrl, head_o.ctrl_data, entries_d[i].instr_mask)) begin
+            valid_d[i] = 1'b0;
+            entries_d[i] = '0;
+          end else begin
+            entries_d[i] = packet_after_ctrl(entries_d[i], head_o.ctrl_data);
           end
-          compact_read_ptr++;
         end
       end
-      entries_d = compact_entries;
-      head_ptr_d = '0;
-      tail_ptr_d = compact_count;
     end
   end
 
   always_ff @(posedge clk) begin
     if (rst) begin
       entries_q <= '{default: '0};
-      head_ptr_q <= '0;
-      tail_ptr_q <= '0;
+      valid_q <= '{default: 1'b0};
+      scan_base_q <= '0;
     end else begin
       entries_q <= entries_d;
-      head_ptr_q <= head_ptr_d;
-      tail_ptr_q <= tail_ptr_d;
+      valid_q <= valid_d;
+      scan_base_q <= scan_base_d;
     end
   end
 
@@ -222,36 +259,35 @@ module completion_buffer
       perf_out_valid_cnt <= perf_out_valid_cnt + longint'(head_o.valid);
       perf_out_consume_cnt <= perf_out_consume_cnt + longint'(head_o.consume);
       perf_full_cycle_cnt <= perf_full_cycle_cnt +
-          longint'(get_count(head_ptr_q, tail_ptr_q) == buffer_ptr_t'(COMPLETION_BUFFER_SIZE));
+          longint'(get_count(valid_q) == buffer_cnt_t'(COMPLETION_BUFFER_SIZE));
       perf_blocked_input_cnt <= perf_blocked_input_cnt + longint'(blocked_input_cnt);
-      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(get_count(head_ptr_q, tail_ptr_q));
+      perf_occupancy_cycles <= perf_occupancy_cycles + longint'(get_count(valid_q));
     end
   end
 `endif
 
-  function automatic buffer_idx_t get_idx(input buffer_ptr_t ptr);
-    return buffer_idx_t'(ptr);
+  function automatic free_slot_t get_free_slot(input logic slot_used[COMPLETION_BUFFER_SIZE]);
+    free_slot_t slot;
+
+    slot = '0;
+    for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
+      if (!valid_q[i] && !slot_used[i]) begin
+        slot.valid = 1'b1;
+        slot.idx = buffer_idx_t'(i);
+        return slot;
+      end
+    end
+    return slot;
   endfunction
 
-  function automatic buffer_ptr_t get_count(
-    input buffer_ptr_t head_ptr,
-    input buffer_ptr_t tail_ptr
-  );
-    return tail_ptr - head_ptr;
-  endfunction
+  function automatic buffer_cnt_t get_count(input logic valid[COMPLETION_BUFFER_SIZE]);
+    buffer_cnt_t count;
 
-  function automatic logic is_empty(
-    input buffer_ptr_t head_ptr,
-    input buffer_ptr_t tail_ptr
-  );
-    return get_count(head_ptr, tail_ptr) == '0;
-  endfunction
-
-  function automatic logic can_enqueue(
-    input buffer_ptr_t head_ptr,
-    input buffer_ptr_t tail_ptr
-  );
-    return get_count(head_ptr, tail_ptr) < buffer_ptr_t'(COMPLETION_BUFFER_SIZE);
+    count = '0;
+    for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
+      count += buffer_cnt_t'(valid[i]);
+    end
+    return count;
   endfunction
 
   function automatic logic is_flushed(
@@ -275,23 +311,6 @@ module completion_buffer
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "completion_buffer",
-        $sformatf(
-          "count=%0d head=%0d tail=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
-          get_count(head_ptr_q, tail_ptr_q),
-          head_ptr_q,
-          tail_ptr_q,
-          head_o.valid,
-          head_o.consume,
-          alu_completion_i.valid[0],
-          mul_completion_i.valid[0],
-          div_completion_i.valid[0],
-          bru_completion_i.valid[0],
-          lsu_completion_i.valid[0],
-          head_o.ctrl
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -310,7 +329,23 @@ module completion_buffer
 `else
           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 `endif
-          get_count(head_ptr_q, tail_ptr_q),
+          get_count(valid_q),
+          head_o.valid,
+          head_o.consume,
+          alu_completion_i.valid[0],
+          mul_completion_i.valid[0],
+          div_completion_i.valid[0],
+          bru_completion_i.valid[0],
+          lsu_completion_i.valid[0],
+          head_o.ctrl
+        )
+      );
+      core_log_pkg::file_log(
+        "completion_buffer",
+        $sformatf(
+          "count=%0d head=%0d out_valid=%0b out_consume=%0b alu0=%0b mul0=%0b div0=%0b bru0=%0b lsu0=%0b ctrl=%0b\n",
+          get_count(valid_q),
+          head_idx,
           head_o.valid,
           head_o.consume,
           alu_completion_i.valid[0],

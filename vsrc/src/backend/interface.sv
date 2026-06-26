@@ -149,6 +149,88 @@ interface iq_lsu_reg;
 endinterface // iq_lsu_reg
 
 /**
+ * register_read-addr_gen pipeline register.
+ *
+ * valid and consume are independent address-generator lanes, not ordered
+ * instruction batch masks.
+ */
+interface rr_addr_gen_reg;
+  logic valid[core_conf_pkg::LSU_CNT];
+  logic consume[core_conf_pkg::LSU_CNT];
+  logic ctrl[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::addr_gen_exec_packet_t exec_packet[core_conf_pkg::LSU_CNT];
+
+  modport src(
+    output valid,
+    output exec_packet,
+    input consume,
+    input ctrl,
+    input ctrl_data
+  );
+
+  modport dst(
+    input valid,
+    input exec_packet,
+    output consume,
+    output ctrl,
+    output ctrl_data
+  );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::LSU_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("rr_addr_gen_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
+endinterface // rr_addr_gen_reg
+
+/**
+ * load_store_queue-lsu pipeline register.
+ *
+ * valid and consume are independent LSU-lane masks, not ordered instruction
+ * batch masks.
+ */
+interface lsq_lsu_reg;
+  logic valid[core_conf_pkg::LSU_CNT];
+  logic consume[core_conf_pkg::LSU_CNT];
+  logic ctrl[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::ctrl_data_t ctrl_data[core_conf_pkg::LSU_CNT];
+  core_backend_pkg::lsu_exec_packet_t exec_packet[core_conf_pkg::LSU_CNT];
+
+  modport src(
+    output valid,
+    output exec_packet,
+    input consume,
+    input ctrl,
+    input ctrl_data
+  );
+
+  modport dst(
+    input valid,
+    input exec_packet,
+    output consume,
+    output ctrl,
+    output ctrl_data
+  );
+
+`ifndef SYNTHESIS
+  always_comb begin
+    for (int i = 0; i < core_conf_pkg::LSU_CNT; i++) begin
+      if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
+        assert (!consume[i] || valid[i] || ctrl[i])
+          else $error("lsq_lsu_reg consumed an invalid lane");
+      end
+    end
+  end
+`endif
+endinterface // lsq_lsu_reg
+
+/**
  * register_read-alu pipeline register.
  *
  * valid and consume are independent ALU-lane masks, not ordered instruction
@@ -680,13 +762,21 @@ interface lsq_addr_update;
   core_backend_pkg::lsq_idx_t entry_idx;
   common::addr_t addr;
   common::word_t data;
+  core_backend_pkg::preg_dst_t dst_reg;
+  core_common_pkg::ls_instr_t instr;
+  core_backend_pkg::rob_idx_t rob_idx;
+  core_backend_pkg::spec_mask_t instr_mask;
 
   modport emit(
     output valid,
     output data_valid,
     output entry_idx,
     output addr,
-    output data
+    output data,
+    output dst_reg,
+    output instr,
+    output rob_idx,
+    output instr_mask
   );
 
   modport receive(
@@ -694,7 +784,11 @@ interface lsq_addr_update;
     input data_valid,
     input entry_idx,
     input addr,
-    input data
+    input data,
+    input dst_reg,
+    input instr,
+    input rob_idx,
+    input instr_mask
   );
 endinterface // lsq_addr_update
 
@@ -896,6 +990,26 @@ interface rat_recover;
     input rat_state
   );
 endinterface // rat_recover
+
+/**
+ * One-way valid-consume channel for ROB recovery pointers.
+ *
+ * Recover must take exactly 1 cycle.
+ */
+interface rob_recover;
+  logic valid;
+  core_backend_pkg::rob_ptr_t rob_tail;
+
+  modport emit(
+    output valid,
+    output rob_tail
+  );
+
+  modport receive(
+    input valid,
+    input rob_tail
+  );
+endinterface // rob_recover
 
 /**
  * One-way valid-consume channel for LSQ recovery pointers.

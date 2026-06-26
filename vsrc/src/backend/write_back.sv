@@ -85,19 +85,6 @@ module write_back (
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "write_back",
-        $sformatf(
-          "completion_valid=%0b consume=%0b rob_complete_cnt=%0d preg_write0=%0b rd0=%0d data0=%016h pipe_ctrl=%0b\n",
-          completion_packet_i.valid,
-          completion_packet_i.consume,
-          rob_complete_o.valid_cnt,
-          preg_wreq_o.valid[0],
-          preg_wreq_o.rd[0],
-          preg_wreq_o.data[0],
-          pipeline_ctrl_i.valid
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -115,6 +102,19 @@ module write_back (
           completion_packet_i.consume,
           rob_complete_o.valid_cnt,
           preg_wreq_o.valid[0],
+          pipeline_ctrl_i.valid
+        )
+      );
+      core_log_pkg::file_log(
+        "write_back",
+        $sformatf(
+          "completion_valid=%0b consume=%0b rob_complete_cnt=%0d preg_write0=%0b rd0=%0d data0=%016h pipe_ctrl=%0b\n",
+          completion_packet_i.valid,
+          completion_packet_i.consume,
+          rob_complete_o.valid_cnt,
+          preg_wreq_o.valid[0],
+          preg_wreq_o.rd[0],
+          preg_wreq_o.data[0],
           pipeline_ctrl_i.valid
         )
       );

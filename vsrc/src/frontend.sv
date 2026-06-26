@@ -107,18 +107,6 @@ module frontend (
 
   always_ff @(posedge clk_i) begin
     if (!rst_i) begin
-      core_log_pkg::file_log(
-        "frontend",
-        $sformatf(
-          "pc_valid=%0b pc_base=%016h if_valid=%b id_valid_cnt=%0d fb_valid_cnt=%0d fb_consume=%0d\n",
-          pc_if_reg_io.valid,
-          pc_if_reg_io.pc_base,
-          if_id_reg_io.valid,
-          id_fusion_reg_io.valid_cnt,
-          frontend_backend_reg_src_o.valid_cnt,
-          frontend_backend_reg_src_o.consume_cnt
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -139,6 +127,18 @@ module frontend (
           frontend_backend_reg_src_o.consume_cnt,
           icache_bus_io.valid,
           bus_req_io.valid
+        )
+      );
+      core_log_pkg::file_log(
+        "frontend",
+        $sformatf(
+          "pc_valid=%0b pc_base=%016h if_valid=%b id_valid_cnt=%0d fb_valid_cnt=%0d fb_consume=%0d\n",
+          pc_if_reg_io.valid,
+          pc_if_reg_io.pc_base,
+          if_id_reg_io.valid,
+          id_fusion_reg_io.valid_cnt,
+          frontend_backend_reg_src_o.valid_cnt,
+          frontend_backend_reg_src_o.consume_cnt
         )
       );
     end

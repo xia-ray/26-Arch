@@ -542,9 +542,9 @@ def plot_issue_queue(
     )
     add_line(lines, deltas(data, "issue_queue", "inserted"), "inserted / interval")
     add_line(lines, deltas(data, "issue_queue", "rr_issued"), "RR issued / interval")
-    add_line(lines, deltas(data, "issue_queue", "lsu_issued"), "LSU issued / interval")
     add_line(lines, deltas(data, "issue_queue", "full_cycles"), "full cycles / interval")
     add_line(lines, deltas(data, "issue_queue", "no_issue_nonempty"), "nonempty no-issue / interval")
+    add_line(lines, values(data, "issue_queue", "free_cnt"), "free entries", axis="state")
     return save_line_plot(
         output_dir, "issue_queue", "Issue Queue Pressure", "entries / interval", lines,
         cycle_st, cycle_ed,
@@ -560,8 +560,6 @@ def plot_issue_wait_causes(
     lines: list[Line] = []
     add_line(lines, deltas(data, "issue_queue", "wait_rs1"), "wait rs1")
     add_line(lines, deltas(data, "issue_queue", "wait_rs2"), "wait rs2")
-    add_line(lines, deltas(data, "issue_queue", "wait_lsq_addr"), "wait LSQ addr")
-    add_line(lines, deltas(data, "issue_queue", "wait_lsq_hazard"), "wait LSQ hazard")
     add_line(lines, deltas(data, "issue_queue", "wait_fu"), "wait FU")
     add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready entries")
     return save_line_plot(
@@ -581,7 +579,6 @@ def plot_backend_ladder(
     add_line(lines, deltas(data, "issue_queue", "inserted"), "IQ inserted")
     add_line(lines, sum_sources([
         deltas(data, "issue_queue", "rr_issued"),
-        deltas(data, "issue_queue", "lsu_issued"),
     ]), "IQ issued")
     add_line(lines, deltas(data, "reg_read", "consumed"), "reg-read consumed")
     add_line(lines, sum_sources([
@@ -589,7 +586,9 @@ def plot_backend_ladder(
         deltas(data, "reg_read", "mul_out"),
         deltas(data, "reg_read", "div_out"),
         deltas(data, "reg_read", "bru_out"),
+        deltas(data, "reg_read", "addr_gen_out"),
     ]), "reg-read FU out")
+    add_line(lines, deltas(data, "addr_gen", "updates"), "addr-gen updates")
     add_line(lines, sum_sources([
         deltas(data, "completion_buffer", "alu_in"),
         deltas(data, "completion_buffer", "mul_in"),
@@ -689,6 +688,24 @@ def plot_completion_buffer(
     add_line(lines, deltas(data, "completion_buffer", "blocked_inputs"), "blocked FU inputs")
     return save_line_plot(
         output_dir, "completion_buffer", "Completion Buffer Health", "events / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
+def plot_addr_gen(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "addr_gen", "input_valid"), "input valid / interval")
+    add_line(lines, deltas(data, "addr_gen", "input_consume"), "input consumed / interval")
+    add_line(lines, deltas(data, "addr_gen", "updates"), "LSQ addr updates / interval")
+    add_line(lines, deltas(data, "addr_gen", "store_data"), "store data updates / interval")
+    add_line(lines, deltas(data, "addr_gen", "ctrl_drops"), "control drops / interval")
+    return save_line_plot(
+        output_dir, "addr_gen", "Address Generation Flow", "events / interval", lines,
         cycle_st, cycle_ed,
     )
 
@@ -801,6 +818,7 @@ DEFAULT_PLOTS: tuple[PlotFunc, ...] = (
     plot_rob_head,
     plot_rob_occupancy,
     plot_completion_buffer,
+    plot_addr_gen,
     plot_writeback,
     plot_commit_blockers,
     plot_memory,

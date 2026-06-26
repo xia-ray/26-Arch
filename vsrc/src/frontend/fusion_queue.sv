@@ -210,21 +210,6 @@ module fusion_queue
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "fusion_queue",
-        $sformatf(
-          "count=%0d count_d=%0d head=%0d tail=%0d in_valid_cnt=%0d in_consume=%0d out_valid_cnt=%0d out_consume=%0d flush=%0b\n",
-          count_q,
-          count_d,
-          head_idx_q,
-          tail_idx_q,
-          id_fusion_reg_dst_i.valid_cnt,
-          id_fusion_reg_dst_i.consume_cnt,
-          frontend_backend_reg_src.valid_cnt,
-          frontend_backend_reg_src.consume_cnt,
-          frontend_backend_reg_src.flush
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -236,6 +221,21 @@ module fusion_queue
 `endif
           count_q,
           id_fusion_reg_dst_i.valid_cnt,
+          frontend_backend_reg_src.valid_cnt,
+          frontend_backend_reg_src.consume_cnt,
+          frontend_backend_reg_src.flush
+        )
+      );
+      core_log_pkg::file_log(
+        "fusion_queue",
+        $sformatf(
+          "count=%0d count_d=%0d head=%0d tail=%0d in_valid_cnt=%0d in_consume=%0d out_valid_cnt=%0d out_consume=%0d flush=%0b\n",
+          count_q,
+          count_d,
+          head_idx_q,
+          tail_idx_q,
+          id_fusion_reg_dst_i.valid_cnt,
+          id_fusion_reg_dst_i.consume_cnt,
           frontend_backend_reg_src.valid_cnt,
           frontend_backend_reg_src.consume_cnt,
           frontend_backend_reg_src.flush

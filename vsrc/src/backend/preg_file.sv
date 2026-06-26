@@ -101,6 +101,17 @@ module preg_file
 
   always_ff @(posedge clk) begin
     if (!rst) begin
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "alloc_cnt=%0d free_cnt=%0d write0=%0b rr_rs1_0=%0d addr_rs1=%0d\n",
+          alloc_i.valid_cnt,
+          free_i.valid_cnt,
+          write_i.valid[0],
+          read_i.rs1[0],
+          addr_read_i.rs1
+        )
+      );
       core_log_pkg::file_log(
         "preg_file",
         $sformatf(
@@ -113,17 +124,6 @@ module preg_file
           read_i.rs2[0],
           addr_read_i.rs1,
           addr_read_i.rs2
-        )
-      );
-      core_log_pkg::perf_log(
-        $sformatf("%m"),
-        $sformatf(
-          "alloc_cnt=%0d free_cnt=%0d write0=%0b rr_rs1_0=%0d addr_rs1=%0d\n",
-          alloc_i.valid_cnt,
-          free_i.valid_cnt,
-          write_i.valid[0],
-          read_i.rs1[0],
-          addr_read_i.rs1
         )
       );
     end

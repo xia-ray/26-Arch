@@ -48,7 +48,6 @@ module dispatch
 
   always_comb begin
     logic stop_dispatch;
-    core_common_pkg::issue_size_t consume_cnt;
     core_common_pkg::issue_size_t input_cnt;
     core_common_pkg::issue_size_t queue_space;
     core_common_pkg::issue_size_t dispatch_cnt;
@@ -63,7 +62,6 @@ module dispatch
     rat_dispatch_io.valid_cnt = '0;
     rat_dispatch_io.creg_path = '{default: '0};
     stop_dispatch = 1'b0;
-    consume_cnt = '0;
     input_cnt = '0;
     queue_space = '0;
     dispatch_cnt = '0;
@@ -75,10 +73,8 @@ module dispatch
     alloc_req = 1'b0;
 
     // normal dataflow
-    consume_cnt = get_consume_cnt(valid_cnt_q, issue_packet_o.consume_cnt);
     input_cnt = instr_packet_i.valid_cnt;
-    queue_space = core_common_pkg::issue_size_t'(ISSUE_WIDTH) -
-        (valid_cnt_q - consume_cnt);
+    queue_space = core_common_pkg::issue_size_t'(ISSUE_WIDTH) - valid_cnt_q;
 
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
       is_ls = instr_packet_i.instr_packet[i].generic_instr.instr_type == core_common_pkg::INSTR_LS;
@@ -275,9 +271,6 @@ module dispatch
   );
     return '{
       reg_path: preg_path,
-      rs1_ready: 1'b0,
-      rs2_ready: 1'b0,
-      ls_possible_hazard: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS,
       instr: instr_packet.generic_instr,
       pc: instr_packet.pc,
       rob_idx: rob_idx,
@@ -381,22 +374,6 @@ module dispatch
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "dispatch",
-        $sformatf(
-          "in_valid_cnt=%0d in_consume=%0d pipe_valid=%0d pipe_valid_d=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step_valid=%0b ctrl=%0b\n",
-          instr_packet_i.valid_cnt,
-          instr_packet_i.consume_cnt,
-          valid_cnt_q,
-          valid_cnt_d,
-          rat_dispatch_io.valid_cnt,
-          rat_dispatch_io.free_cnt,
-          rob_dispatch_io.free_cnt,
-          lsq_dispatch_io.free_cnt,
-          step_io.valid,
-          issue_packet_o.ctrl
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -416,6 +393,22 @@ module dispatch
           instr_packet_i.valid_cnt,
           instr_packet_i.consume_cnt,
           valid_cnt_q,
+          rat_dispatch_io.valid_cnt,
+          rat_dispatch_io.free_cnt,
+          rob_dispatch_io.free_cnt,
+          lsq_dispatch_io.free_cnt,
+          step_io.valid,
+          issue_packet_o.ctrl
+        )
+      );
+      core_log_pkg::file_log(
+        "dispatch",
+        $sformatf(
+          "in_valid_cnt=%0d in_consume=%0d pipe_valid=%0d pipe_valid_d=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step_valid=%0b ctrl=%0b\n",
+          instr_packet_i.valid_cnt,
+          instr_packet_i.consume_cnt,
+          valid_cnt_q,
+          valid_cnt_d,
           rat_dispatch_io.valid_cnt,
           rat_dispatch_io.free_cnt,
           rob_dispatch_io.free_cnt,

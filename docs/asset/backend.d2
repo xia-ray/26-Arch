@@ -2,72 +2,25 @@ grid-columns: 3
 grid-rows: 6
 grid-gap: 100
 
-*.label.near: top-center
-Dispatch: {
-  IssuePacket
-}
-IssueQueue {
-  grid-rows: 2
-  Storage: {
-    label.near: top-center
-    Entry: {
-      grid-rows: 1
-      grid-gap: 0
-      Ready
-      Order
-      Register Path
-      Instr
-      ROBIdx
-    }
-  }
-  WakeUp
-  Scheduler
-}
+Dispatch
+IssueQueue
 RegisterRead
 FunctionalUnits: {
   grid-rows: 1
-  *.grid-columns: 1
-  *.grid-gap: 0
-  *.PacketBuffer
-  *.label.near: bottom-center
   ALU
-  Multiplication
-  Division
-  Branch
-  LoadStore
-}
-CompletionBuffer: {
-  Entry: {
-    grid-rows: 1
-    grid-gap: 0
-    Physical rd
-    Value
-    ROBIdx
+  Mul
+  Div
+  BrU
+  LS: {
+    grid-columns: 1
+    AddrGen
+    LSU
   }
 }
+CompletionBuffer
 WriteBack
-ReorderBuffer: {
-  Entry: {
-    grid-rows: 1
-    grid-gap: 0
-    Complete
-    InstrWord
-    pc
-    Arch rd
-    Physical rd
-  }
-}
-RegisterMap
-LoadStoreQueue: {
-  Entry: {
-    grid-rows: 1
-    grid-gap: 0
-    LoadStoreInstr
-    Addr
-    Value
-    Sync
-  }
-}
+ReorderBuffer
+RegisterAliasTable
 PhysicalRegisterFile: {
   Register: {
     grid-rows: 1
@@ -76,25 +29,30 @@ PhysicalRegisterFile: {
     value
   }
 }
+LoadStoreQueue
 padding1.style.opacity: 0
 padding2.style.opacity: 0
 Commit
 
-Dispatch <-> RegisterMap: PRFAddr
+Dispatch <-> RegisterAliasTable: PRFAddr
 Dispatch <-> ReorderBuffer: ROBIdx
-Dispatch <-> LoadStoreQueue: LSQIdx
 Dispatch -> IssueQueue: IssuePacket
-ReorderBuffer -> IssueQueue.Scheduler: ROBHead
+# ReorderBuffer -> IssueQueue: ROBHead
 IssueQueue <-> PhysicalRegisterFile: RegisterReadyState
-IssueQueue.Scheduler -> RegisterRead: IssuePacket
+IssueQueue -> RegisterRead: IssuePacket
 RegisterRead <-> PhysicalRegisterFile: Read
-RegisterRead -> FunctionalUnits.*.PacketBuffer
-FunctionalUnits.LoadStore <-> LoadStoreQueue: Update & Forward
+RegisterRead -> FunctionalUnits.ALU
+RegisterRead -> FunctionalUnits.Mul
+RegisterRead -> FunctionalUnits.Div
+RegisterRead -> FunctionalUnits.Bru
+RegisterRead -> FunctionalUnits.LS.AddrGen
+FunctionalUnits.LS.AddrGen -> LoadStoreQueue: Update
+LoadStoreQueue -> FunctionalUnits.LS.LSU: Execute
 FunctionalUnits.* -> CompletionBuffer
 CompletionBuffer -> WriteBack
 WriteBack -> ReorderBuffer: Update
-WriteBack -> IssueQueue.WakeUp: Update
+WriteBack -> IssueQueue: Update
 WriteBack -> PhysicalRegisterFile: Write
-Commit -> RegisterMap: Free
+Commit -> RegisterAliasTable: Free
 
 ReorderBuffer <-> Commit: Watch

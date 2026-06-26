@@ -246,21 +246,6 @@ module icache
 
   always_ff @(posedge clk) begin
     if (!rst) begin
-      core_log_pkg::file_log(
-        "icache",
-        $sformatf(
-          "state=%0d state_d=%0d req_valid=%0b req_addr=%016h resp_valid=%0b resp_ack=%0b bus_valid=%0b bus_done=%0b miss_addr=%016h\n",
-          state_q,
-          state_d,
-          resp_io.valid,
-          resp_io.addr,
-          response_valid_q,
-          resp_io.ack,
-          bus_req_io.valid,
-          bus_req_io.done,
-          miss_addr_q
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -280,6 +265,21 @@ module icache
           response_valid_q,
           bus_req_io.valid,
           bus_req_io.done
+        )
+      );
+      core_log_pkg::file_log(
+        "icache",
+        $sformatf(
+          "state=%0d state_d=%0d req_valid=%0b req_addr=%016h resp_valid=%0b resp_ack=%0b bus_valid=%0b bus_done=%0b miss_addr=%016h\n",
+          state_q,
+          state_d,
+          resp_io.valid,
+          resp_io.addr,
+          response_valid_q,
+          resp_io.ack,
+          bus_req_io.valid,
+          bus_req_io.done,
+          miss_addr_q
         )
       );
     end

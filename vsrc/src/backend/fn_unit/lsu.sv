@@ -19,7 +19,7 @@ module lsu
   )
 (
     input logic clk, rst,
-    iq_lsu_reg.dst exec_packet_i,
+    lsq_lsu_reg.dst exec_packet_i,
     fu_completion_reg.src completion_packet_o,
     lsq_data_update.emit lsq_data_update_o,
     lsq_fwd.req lsq_fwd_o,
@@ -281,6 +281,21 @@ module lsu
 
   always_ff @(posedge clk) begin
     if (!rst) begin
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "busy=%0b in_valid=%0b in_consume=%0b load_pending=%0b out_valid=%0b fwd=%0b dcache=%0b accept=%0b done=%0b\n",
+          load_pending_q || completion_valid_q || data_valid_q,
+          exec_packet_i.valid[LsuIdx],
+          exec_packet_i.consume[LsuIdx],
+          load_pending_q,
+          completion_packet_o.valid[LsuIdx],
+          lsq_fwd_o.valid[LsuIdx],
+          dcache_rreq_io.valid[LsuIdx],
+          dcache_rreq_io.accept[LsuIdx],
+          dcache_rreq_io.done[LsuIdx]
+        )
+      );
       core_log_pkg::file_log(
         "lsu",
         $sformatf(
@@ -297,21 +312,6 @@ module lsu
           dcache_rreq_io.accept[LsuIdx],
           dcache_rreq_io.done[LsuIdx],
           dcache_rreq_io.addr[LsuIdx]
-        )
-      );
-      core_log_pkg::perf_log(
-        $sformatf("%m"),
-        $sformatf(
-          "busy=%0b in_valid=%0b in_consume=%0b load_pending=%0b out_valid=%0b fwd=%0b dcache=%0b accept=%0b done=%0b\n",
-          load_pending_q || completion_valid_q || data_valid_q,
-          exec_packet_i.valid[LsuIdx],
-          exec_packet_i.consume[LsuIdx],
-          load_pending_q,
-          completion_packet_o.valid[LsuIdx],
-          lsq_fwd_o.valid[LsuIdx],
-          dcache_rreq_io.valid[LsuIdx],
-          dcache_rreq_io.accept[LsuIdx],
-          dcache_rreq_io.done[LsuIdx]
         )
       );
     end

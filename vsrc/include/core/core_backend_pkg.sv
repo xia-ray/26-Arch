@@ -25,9 +25,27 @@ package core_backend_pkg;
   localparam int FU_MAX_CNT =
   core_conf_pkg::ALU_CNT > core_conf_pkg::MUL_CNT ?
     (core_conf_pkg::ALU_CNT > core_conf_pkg::DIV_CNT ?
-      core_conf_pkg::ALU_CNT : core_conf_pkg::DIV_CNT) :
+      (core_conf_pkg::ALU_CNT > core_conf_pkg::BRU_CNT ?
+        (core_conf_pkg::ALU_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::ALU_CNT : core_conf_pkg::LSU_CNT) :
+        (core_conf_pkg::BRU_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::BRU_CNT : core_conf_pkg::LSU_CNT)) :
+      (core_conf_pkg::DIV_CNT > core_conf_pkg::BRU_CNT ?
+        (core_conf_pkg::DIV_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::DIV_CNT : core_conf_pkg::LSU_CNT) :
+        (core_conf_pkg::BRU_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::BRU_CNT : core_conf_pkg::LSU_CNT))) :
     (core_conf_pkg::MUL_CNT > core_conf_pkg::DIV_CNT ?
-      core_conf_pkg::MUL_CNT : core_conf_pkg::DIV_CNT);
+      (core_conf_pkg::MUL_CNT > core_conf_pkg::BRU_CNT ?
+        (core_conf_pkg::MUL_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::MUL_CNT : core_conf_pkg::LSU_CNT) :
+        (core_conf_pkg::BRU_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::BRU_CNT : core_conf_pkg::LSU_CNT)) :
+      (core_conf_pkg::DIV_CNT > core_conf_pkg::BRU_CNT ?
+        (core_conf_pkg::DIV_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::DIV_CNT : core_conf_pkg::LSU_CNT) :
+        (core_conf_pkg::BRU_CNT > core_conf_pkg::LSU_CNT ?
+          core_conf_pkg::BRU_CNT : core_conf_pkg::LSU_CNT)));
   localparam int FU_LANE_WIDTH = FU_MAX_CNT <= 1 ? 1 : $clog2(FU_MAX_CNT);
   typedef logic [ALU_LANE_WIDTH - 1 : 0] alu_lane_t;
   typedef logic [MUL_LANE_WIDTH - 1 : 0] mul_lane_t;
@@ -56,7 +74,6 @@ package core_backend_pkg;
   /* Issue Packet */
   typedef struct packed {
     preg_path_t reg_path;
-    logic rs1_ready, rs2_ready, ls_possible_hazard;
     core_common_pkg::generic_instr_t instr;
     common::word_t pc;
     rob_idx_t rob_idx;
@@ -119,6 +136,14 @@ package core_backend_pkg;
   typedef struct packed {
     pdata_src_t src_data;
     preg_dst_t dst_reg;
+    core_common_pkg::ls_instr_t instr;
+    rob_idx_t rob_idx;
+    lsq_idx_t lsq_idx;
+    spec_mask_t instr_mask;
+  } addr_gen_exec_packet_t;
+  typedef struct packed {
+    pdata_src_t src_data;
+    preg_dst_t dst_reg;
     core_common_pkg::br_instr_t instr;
     rob_idx_t rob_idx;
     spec_mask_t instr_mask;
@@ -168,10 +193,20 @@ package core_backend_pkg;
 
   /* Issue Queue */
   typedef core_backend_pkg::rob_idx_t issue_queue_order_t;
+  localparam int ISSUE_QUEUE_IDX_WIDTH =
+      core_conf_pkg::ISSUE_QUEUE_SIZE <= 1 ? 1 : $clog2(core_conf_pkg::ISSUE_QUEUE_SIZE);
+  typedef logic [ISSUE_QUEUE_IDX_WIDTH - 1 : 0] issue_queue_idx_t;
   typedef struct packed {
     logic valid;
+    logic rs1_ready;
+    logic rs2_ready;
     core_backend_pkg::issue_packet_t packet;
   } issue_queue_entry_t;
+  typedef struct packed {
+    logic valid;
+    issue_queue_idx_t idx;
+    fu_lane_t lane;
+  } issue_queue_select_t;
   typedef struct packed {
     core_backend_pkg::issue_packet_t packet;
     fu_lane_t lane;
@@ -207,8 +242,13 @@ package core_backend_pkg;
     common::strobe_t strobe;
     logic addr_valid;
     logic data_valid;
+    logic issued;
+    logic possible_hazard;
     common::addr_t addr;
     common::word_t data;
+    preg_dst_t dst_reg;
+    core_common_pkg::ls_instr_t instr;
+    spec_mask_t instr_mask;
     rob_idx_t rob_idx;  // for chronological ordering
   } lsq_entry_t;
   typedef struct packed {
@@ -271,6 +311,7 @@ package core_backend_pkg;
   } spec_tag_t;
   typedef struct {
     rat_state_t rat_state;
+    rob_ptr_t rob_tail;
     lsq_ptr_t lsq_tail;
     spec_mask_t spec_state;
   } spec_snapshot_t;

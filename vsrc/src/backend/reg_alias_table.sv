@@ -193,6 +193,17 @@ module reg_alias_table
 
   always_ff @(posedge clk) begin
     if (!rst) begin
+      core_log_pkg::perf_log(
+        $sformatf("%m"),
+        $sformatf(
+          "dispatch_cnt=%0d alloc_cnt=%0d free_cnt=%0d free_available=%0d recover=%0b\n",
+          dispatch_i.valid_cnt,
+          prf_alloc_o.valid_cnt,
+          free_preg_dst_i.valid_cnt,
+          dispatch_i.free_cnt,
+          recover_i.valid
+        )
+      );
       core_log_pkg::file_log(
         "reg_alias_table",
         $sformatf(
@@ -203,17 +214,6 @@ module reg_alias_table
           free_preg_dst_i.valid_cnt,
           free_head_q,
           free_tail_q,
-          recover_i.valid
-        )
-      );
-      core_log_pkg::perf_log(
-        $sformatf("%m"),
-        $sformatf(
-          "dispatch_cnt=%0d alloc_cnt=%0d free_cnt=%0d free_available=%0d recover=%0b\n",
-          dispatch_i.valid_cnt,
-          prf_alloc_o.valid_cnt,
-          free_preg_dst_i.valid_cnt,
-          dispatch_i.free_cnt,
           recover_i.valid
         )
       );

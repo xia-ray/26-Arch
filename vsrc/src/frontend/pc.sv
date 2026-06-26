@@ -250,25 +250,6 @@ endfunction
 
 always_ff @(posedge clk) begin
   if (!rst) begin
-    core_log_pkg::file_log(
-      "pc",
-      $sformatf(
-        "st_pc=%016h st_pc_d=%016h req_st=%016h pred_next_st=%016h tail_idx=%0d tail_br=%0b tail_taken=%0b pc_base=%016h mask=%b valid=%0b consume=%0b flush=%0b flush_pc=%016h\n",
-        st_pc_q,
-        st_pc_d,
-        br_pred_req_io.st_pc,
-        br_pred_req_io.next_st,
-        br_pred_req_io.tail_idx,
-        br_pred_req_io.tail_pc_br,
-        br_pred_req_io.tail_pc_br_taken,
-        pc_base_d,
-        mask_d,
-        valid_d,
-        pc_if_reg_src_o.consume,
-        pc_if_reg_src_o.flush,
-        pc_if_reg_src_o.flush_info.pc
-      )
-    );
     core_log_pkg::perf_log(
       $sformatf("%m"),
       $sformatf(
@@ -288,6 +269,25 @@ always_ff @(posedge clk) begin
         pc_if_reg_src_o.flush,
         br_pred_req_io.tail_pc_br,
         br_pred_req_io.tail_pc_br_taken
+      )
+    );
+    core_log_pkg::file_log(
+      "pc",
+      $sformatf(
+        "st_pc=%016h st_pc_d=%016h req_st=%016h pred_next_st=%016h tail_idx=%0d tail_br=%0b tail_taken=%0b pc_base=%016h mask=%b valid=%0b consume=%0b flush=%0b flush_pc=%016h\n",
+        st_pc_q,
+        st_pc_d,
+        br_pred_req_io.st_pc,
+        br_pred_req_io.next_st,
+        br_pred_req_io.tail_idx,
+        br_pred_req_io.tail_pc_br,
+        br_pred_req_io.tail_pc_br_taken,
+        pc_base_d,
+        mask_d,
+        valid_d,
+        pc_if_reg_src_o.consume,
+        pc_if_reg_src_o.flush,
+        pc_if_reg_src_o.flush_info.pc
       )
     );
   end

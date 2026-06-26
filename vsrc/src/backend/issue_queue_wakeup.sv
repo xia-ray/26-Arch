@@ -11,10 +11,10 @@
 module issue_queue_wakeup
   import core_conf_pkg::ISSUE_QUEUE_SIZE;
 (
-    output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs1_o,
-    output logic[ISSUE_QUEUE_SIZE - 1 : 0] wakeup_rs2_o,
     input core_backend_pkg::issue_queue_entry_t entries_i[ISSUE_QUEUE_SIZE],
-    prf_write.receive preg_wreq_i
+    prf_write.receive preg_wreq_i,
+    output logic rs1_wakeup_o[ISSUE_QUEUE_SIZE],
+    output logic rs2_wakeup_o[ISSUE_QUEUE_SIZE]
 );
 
   always_comb begin
@@ -22,8 +22,8 @@ module issue_queue_wakeup
     core_backend_pkg::preg_addr_t wb_rd[core_conf_pkg::ISSUE_WIDTH];
 
     // default
-    wakeup_rs1_o = '0;
-    wakeup_rs2_o = '0;
+    rs1_wakeup_o = '{default: 1'b0};
+    rs2_wakeup_o = '{default: 1'b0};
     wb_valid = '{default: 1'b0};
     wb_rd = '{default: '0};
 
@@ -34,11 +34,13 @@ module issue_queue_wakeup
     end
 
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
-      wakeup_rs1_o[i] =
+      rs1_wakeup_o[i] =
           entries_i[i].valid &&
+          !entries_i[i].rs1_ready &&
           get_wakeup(entries_i[i].packet.reg_path.src.rs1, wb_valid, wb_rd);
-      wakeup_rs2_o[i] =
+      rs2_wakeup_o[i] =
           entries_i[i].valid &&
+          !entries_i[i].rs2_ready &&
           entries_i[i].packet.reg_path.src.use_rs2 &&
           get_wakeup(entries_i[i].packet.reg_path.src.rs2, wb_valid, wb_rd);
     end

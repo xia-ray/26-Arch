@@ -16,8 +16,8 @@
  * Data cache used by mem_adapter for LSU loads and committed stores.
  *
  * Timing contract:
- * - Hits may complete in one cycle; misses allocate a line and may write back a
- *   dirty victim before refilling.
+ * - Hits are accepted in the request cycle and respond one cycle later. Misses
+ *   allocate a line and may write back a dirty victim before refilling.
  * - The cache accepts only one CPU request while not busy. It owns the external
  *   bus request until the miss/writeback/refill sequence finishes.
  * - Stores are write-allocate and set the dirty bit on cache hits and fills.
@@ -112,11 +112,9 @@ module dcache
   assign victim_set_idx = refill_set_idx;
   assign cache_busy = state_q != DcacheIdle;
   assign dbus_rdata = dbus_o.data_r;
-  assign cpu_resp_data = state_q == DcacheResp ? pending_resp_data_q :
-      (!cache_busy && req_cacheable && hit) ? hit_data : dbus_rdata;
+  assign cpu_resp_data = state_q == DcacheResp ? pending_resp_data_q : dbus_rdata;
   assign cpu_accept = !cache_busy;
   assign cpu_done =
-      (!cache_busy && selected_valid && req_cacheable && hit) ||
       (state_q inside {DcacheRefill, DcacheBypass} && dbus_fire) ||
       state_q == DcacheResp;
   assign dbus_fire = dbus_o.valid && dbus_o.done;
@@ -299,13 +297,20 @@ module dcache
     end else begin
       unique case (state_q)
         DcacheIdle: begin
-          if (selected_valid && cpu_accept && req_cacheable && req_store && hit) begin
-            data_q[cpu_set_idx][hit_way] <= merge_store_data(
-                data_q[cpu_set_idx][hit_way],
-                cpu_req.data,
-                cpu_req.strobe
-            );
-            dirty_q[cpu_set_idx][hit_way] <= 1'b1;
+          if (selected_valid && cpu_accept && req_cacheable && hit) begin
+            state_q <= DcacheResp;
+            pending_read_q <= selected_read;
+            pending_write_q <= selected_write;
+            pending_port_q <= selected_port;
+            pending_resp_data_q <= hit_data;
+            if (req_store) begin
+              data_q[cpu_set_idx][hit_way] <= merge_store_data(
+                  data_q[cpu_set_idx][hit_way],
+                  cpu_req.data,
+                  cpu_req.strobe
+              );
+              dirty_q[cpu_set_idx][hit_way] <= 1'b1;
+            end
           end else if (selected_valid && cpu_accept && req_cacheable && !hit) begin
             refill_req_q <= cache_req;
             refill_cpu_req_q <= cpu_req;
@@ -377,9 +382,11 @@ module dcache
         end
 
         DcacheResp: begin
-          if (pending_read_q && read_i.ack[pending_port_q]) begin
+          if ((pending_read_q && read_i.ack[pending_port_q]) ||
+              (pending_write_q && write_i.ack[pending_port_q])) begin
             state_q <= DcacheIdle;
             pending_read_q <= 1'b0;
+            pending_write_q <= 1'b0;
             pending_resp_data_q <= '0;
           end
         end
@@ -424,26 +431,6 @@ module dcache
 
   always_ff @(posedge clk) begin : log_driver
     if (!rst) begin
-      core_log_pkg::file_log(
-        "dcache",
-        $sformatf(
-          "state=%0d selected_valid=%0b read=%0b write=%0b port=%0d accept=%0b done=%0b hit=%0b cacheable=%0b store=%0b cpu_addr=%016h dbus_valid=%0b dbus_done=%0b dbus_addr=%016h\n",
-          state_q,
-          selected_valid,
-          selected_read,
-          selected_write,
-          selected_port,
-          cpu_accept,
-          cpu_done,
-          hit,
-          req_cacheable,
-          req_store,
-          cpu_req.addr,
-          dbus_o.valid,
-          dbus_o.done,
-          dbus_o.addr
-        )
-      );
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
@@ -469,6 +456,26 @@ module dcache
           hit,
           dbus_o.valid,
           dbus_o.done
+        )
+      );
+      core_log_pkg::file_log(
+        "dcache",
+        $sformatf(
+          "state=%0d selected_valid=%0b read=%0b write=%0b port=%0d accept=%0b done=%0b hit=%0b cacheable=%0b store=%0b cpu_addr=%016h dbus_valid=%0b dbus_done=%0b dbus_addr=%016h\n",
+          state_q,
+          selected_valid,
+          selected_read,
+          selected_write,
+          selected_port,
+          cpu_accept,
+          cpu_done,
+          hit,
+          req_cacheable,
+          req_store,
+          cpu_req.addr,
+          dbus_o.valid,
+          dbus_o.done,
+          dbus_o.addr
         )
       );
     end
