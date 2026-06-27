@@ -482,6 +482,29 @@ def plot_frontend(
     )
 
 
+def plot_fusion(
+    data: dict[str, Series],
+    output_dir: Path,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> Path | None:
+    lines: list[Line] = []
+    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_addi"), "LUI + ADDI")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_addi"), "AUIPC + ADDI")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_addiw"), "LUI + ADDIW")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_addiw"), "AUIPC + ADDIW")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_load"), "LUI + load")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_load"), "AUIPC + load")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_addi_load"), "ADDI + load")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_jalr"), "LUI + JALR")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_jalr"), "AUIPC + JALR")
+    add_line(lines, deltas(data, "fusion_queue", "fuse_total"), "total fusions")
+    return save_line_plot(
+        output_dir, "fusion", "Successful Instruction Fusions", "fusions / interval", lines,
+        cycle_st, cycle_ed,
+    )
+
+
 def plot_branch(
     data: dict[str, Series],
     output_dir: Path,
@@ -562,6 +585,12 @@ def plot_issue_wait_causes(
     add_line(lines, deltas(data, "issue_queue", "wait_rs2"), "wait rs2")
     add_line(lines, deltas(data, "issue_queue", "wait_fu"), "wait FU")
     add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready entries")
+    add_line(lines, deltas(data, "issue_queue", "rs1_wb_wakeup"), "rs1 WB wake")
+    add_line(lines, deltas(data, "issue_queue", "rs2_wb_wakeup"), "rs2 WB wake")
+    add_line(lines, deltas(data, "issue_queue", "rs1_fwd_wakeup"), "rs1 fwd wake")
+    add_line(lines, deltas(data, "issue_queue", "rs2_fwd_wakeup"), "rs2 fwd wake")
+    add_line(lines, deltas(data, "issue_queue", "insert_rs1_fwd_ready"), "insert rs1 fwd ready")
+    add_line(lines, deltas(data, "issue_queue", "insert_rs2_fwd_ready"), "insert rs2 fwd ready")
     return save_line_plot(
         output_dir, "issue_wait_causes", "Issue Queue Wait Causes", "entry cycles / interval", lines,
         cycle_st, cycle_ed,
@@ -810,6 +839,7 @@ DEFAULT_PLOTS: tuple[PlotFunc, ...] = (
     plot_throughput,
     plot_commit_width,
     plot_frontend,
+    plot_fusion,
     plot_branch,
     plot_dispatch_stalls,
     plot_issue_queue,

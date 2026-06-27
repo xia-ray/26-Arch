@@ -25,7 +25,8 @@ module completion_buffer
     fu_completion_reg.dst div_completion_i,
     fu_completion_reg.dst bru_completion_i,
     fu_completion_reg.dst lsu_completion_i,
-    completion_wb_reg.src head_o
+    completion_wb_reg.src head_o,
+    completion_fwd.src completion_fwd_o
 );
 
   typedef logic [COMPLETION_BUFFER_LOG_SIZE - 1 : 0] buffer_idx_t;
@@ -39,6 +40,10 @@ module completion_buffer
   completion_packet_t entries_q[COMPLETION_BUFFER_SIZE];
   logic valid_d[COMPLETION_BUFFER_SIZE];
   logic valid_q[COMPLETION_BUFFER_SIZE];
+  logic fwd_valid_d[core_conf_pkg::PREG_SIZE];
+  logic fwd_valid_q[core_conf_pkg::PREG_SIZE];
+  common::word_t fwd_data_d[core_conf_pkg::PREG_SIZE];
+  common::word_t fwd_data_q[core_conf_pkg::PREG_SIZE];
   buffer_idx_t scan_base_d, scan_base_q;
   buffer_idx_t head_idx;
   logic head_valid;
@@ -77,12 +82,53 @@ module completion_buffer
   assign head_o.completion_packet = entries_q[head_idx];
 
   always_comb begin
+    for (int i = 0; i < core_conf_pkg::PREG_SIZE; i++) begin
+      completion_fwd_o.valid[i] = fwd_valid_q[i];
+      completion_fwd_o.wake_valid[i] = fwd_valid_q[i];
+      completion_fwd_o.data[i] = fwd_data_q[i];
+    end
+
+    for (int i = 0; i < ALU_CNT; i++) begin
+      if (packet_wakes(alu_completion_i.valid[i], alu_completion_i.consume[i],
+                       alu_completion_i.completion_packet[i], head_o.ctrl, head_o.ctrl_data)) begin
+        completion_fwd_o.wake_valid[alu_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+      end
+    end
+    for (int i = 0; i < MUL_CNT; i++) begin
+      if (packet_wakes(mul_completion_i.valid[i], mul_completion_i.consume[i],
+                       mul_completion_i.completion_packet[i], head_o.ctrl, head_o.ctrl_data)) begin
+        completion_fwd_o.wake_valid[mul_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+      end
+    end
+    for (int i = 0; i < DIV_CNT; i++) begin
+      if (packet_wakes(div_completion_i.valid[i], div_completion_i.consume[i],
+                       div_completion_i.completion_packet[i], head_o.ctrl, head_o.ctrl_data)) begin
+        completion_fwd_o.wake_valid[div_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+      end
+    end
+    for (int i = 0; i < BRU_CNT; i++) begin
+      if (packet_wakes(bru_completion_i.valid[i], bru_completion_i.consume[i],
+                       bru_completion_i.completion_packet[i], head_o.ctrl, head_o.ctrl_data)) begin
+        completion_fwd_o.wake_valid[bru_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+      end
+    end
+    for (int i = 0; i < LSU_CNT; i++) begin
+      if (packet_wakes(lsu_completion_i.valid[i], lsu_completion_i.consume[i],
+                       lsu_completion_i.completion_packet[i], head_o.ctrl, head_o.ctrl_data)) begin
+        completion_fwd_o.wake_valid[lsu_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+      end
+    end
+  end
+
+  always_comb begin
     logic slot_used[COMPLETION_BUFFER_SIZE];
     free_slot_t free_slot;
 
     // default
     entries_d = entries_q;
     valid_d = valid_q;
+    fwd_valid_d = fwd_valid_q;
+    fwd_data_d = fwd_data_q;
     scan_base_d = scan_base_q;
     slot_used = '{default: 1'b0};
     free_slot = '0;
@@ -118,6 +164,10 @@ module completion_buffer
       entries_d[head_idx] = '0;
       valid_d[head_idx] = 1'b0;
       scan_base_d = head_idx + buffer_idx_t'(1);
+      if (entries_q[head_idx].dst_reg.wen && entries_q[head_idx].dst_reg.rd != '0) begin
+        fwd_valid_d[entries_q[head_idx].dst_reg.rd] = 1'b0;
+        fwd_data_d[entries_q[head_idx].dst_reg.rd] = '0;
+      end
     end
 
     for (int i = 0; i < ALU_CNT; i++) begin
@@ -128,6 +178,12 @@ module completion_buffer
           entries_d[free_slot.idx] = alu_completion_i.completion_packet[i];
           valid_d[free_slot.idx] = 1'b1;
           slot_used[free_slot.idx] = 1'b1;
+          if (alu_completion_i.completion_packet[i].dst_reg.wen &&
+              alu_completion_i.completion_packet[i].dst_reg.rd != '0) begin
+            fwd_valid_d[alu_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+            fwd_data_d[alu_completion_i.completion_packet[i].dst_reg.rd] =
+                alu_completion_i.completion_packet[i].dst_data;
+          end
         end
       end
     end
@@ -139,6 +195,12 @@ module completion_buffer
           entries_d[free_slot.idx] = mul_completion_i.completion_packet[i];
           valid_d[free_slot.idx] = 1'b1;
           slot_used[free_slot.idx] = 1'b1;
+          if (mul_completion_i.completion_packet[i].dst_reg.wen &&
+              mul_completion_i.completion_packet[i].dst_reg.rd != '0) begin
+            fwd_valid_d[mul_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+            fwd_data_d[mul_completion_i.completion_packet[i].dst_reg.rd] =
+                mul_completion_i.completion_packet[i].dst_data;
+          end
         end
       end
     end
@@ -150,6 +212,12 @@ module completion_buffer
           entries_d[free_slot.idx] = div_completion_i.completion_packet[i];
           valid_d[free_slot.idx] = 1'b1;
           slot_used[free_slot.idx] = 1'b1;
+          if (div_completion_i.completion_packet[i].dst_reg.wen &&
+              div_completion_i.completion_packet[i].dst_reg.rd != '0) begin
+            fwd_valid_d[div_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+            fwd_data_d[div_completion_i.completion_packet[i].dst_reg.rd] =
+                div_completion_i.completion_packet[i].dst_data;
+          end
         end
       end
     end
@@ -161,6 +229,12 @@ module completion_buffer
           entries_d[free_slot.idx] = bru_completion_i.completion_packet[i];
           valid_d[free_slot.idx] = 1'b1;
           slot_used[free_slot.idx] = 1'b1;
+          if (bru_completion_i.completion_packet[i].dst_reg.wen &&
+              bru_completion_i.completion_packet[i].dst_reg.rd != '0) begin
+            fwd_valid_d[bru_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+            fwd_data_d[bru_completion_i.completion_packet[i].dst_reg.rd] =
+                bru_completion_i.completion_packet[i].dst_data;
+          end
         end
       end
     end
@@ -172,6 +246,12 @@ module completion_buffer
           entries_d[free_slot.idx] = lsu_completion_i.completion_packet[i];
           valid_d[free_slot.idx] = 1'b1;
           slot_used[free_slot.idx] = 1'b1;
+          if (lsu_completion_i.completion_packet[i].dst_reg.wen &&
+              lsu_completion_i.completion_packet[i].dst_reg.rd != '0) begin
+            fwd_valid_d[lsu_completion_i.completion_packet[i].dst_reg.rd] = 1'b1;
+            fwd_data_d[lsu_completion_i.completion_packet[i].dst_reg.rd] =
+                lsu_completion_i.completion_packet[i].dst_data;
+          end
         end
       end
     end
@@ -181,6 +261,10 @@ module completion_buffer
       for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
         if (valid_d[i]) begin
           if (is_flushed(head_o.ctrl, head_o.ctrl_data, entries_d[i].instr_mask)) begin
+            if (entries_d[i].dst_reg.wen && entries_d[i].dst_reg.rd != '0) begin
+              fwd_valid_d[entries_d[i].dst_reg.rd] = 1'b0;
+              fwd_data_d[entries_d[i].dst_reg.rd] = '0;
+            end
             valid_d[i] = 1'b0;
             entries_d[i] = '0;
           end else begin
@@ -195,10 +279,14 @@ module completion_buffer
     if (rst) begin
       entries_q <= '{default: '0};
       valid_q <= '{default: 1'b0};
+      fwd_valid_q <= '{default: 1'b0};
+      fwd_data_q <= '{default: '0};
       scan_base_q <= '0;
     end else begin
       entries_q <= entries_d;
       valid_q <= valid_d;
+      fwd_valid_q <= fwd_valid_d;
+      fwd_data_q <= fwd_data_d;
       scan_base_q <= scan_base_d;
     end
   end
@@ -265,6 +353,20 @@ module completion_buffer
     end
   end
 `endif
+
+  function automatic logic packet_wakes(
+    input logic valid,
+    input logic consume,
+    input completion_packet_t packet,
+    input logic ctrl,
+    input core_backend_pkg::ctrl_data_t ctrl_data
+  );
+    return valid &&
+           consume &&
+           packet.dst_reg.wen &&
+           packet.dst_reg.rd != '0 &&
+           !is_flushed(ctrl, ctrl_data, packet.instr_mask);
+  endfunction
 
   function automatic free_slot_t get_free_slot(input logic slot_used[COMPLETION_BUFFER_SIZE]);
     free_slot_t slot;

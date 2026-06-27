@@ -35,6 +35,7 @@ module spec_ctrl
   spec_mask_t spec_state_d, spec_state_q;
   spec_snapshot_t snapshots_d[SPEC_EXEC_DEPTH];
   spec_snapshot_t snapshots_q[SPEC_EXEC_DEPTH];
+  spec_snapshot_t snapshots_reset[SPEC_EXEC_DEPTH];
   logic ctrl_valid_d, ctrl_valid_q;
   core_backend_pkg::ctrl_data_t ctrl_data_d, ctrl_data_q;
 
@@ -48,6 +49,22 @@ module spec_ctrl
 `endif
 
   assign curr_tag_o = '{mask: spec_state_q};
+
+  always_comb begin
+    for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
+      snapshots_reset[i].lsq_tail = '0;
+      snapshots_reset[i].rob_tail = '0;
+      snapshots_reset[i].spec_state = '0;
+      snapshots_reset[i].rat_state.free_head = '0;
+      snapshots_reset[i].rat_state.free_tail = '0;
+      for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
+        snapshots_reset[i].rat_state.rat[rat_idx] = '0;
+      end
+      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_STORAGE_SIZE; free_idx++) begin
+        snapshots_reset[i].rat_state.free_list[free_idx] = '0;
+      end
+    end
+  end
 
   always_comb begin
     logic step_valid;
@@ -113,7 +130,7 @@ module spec_ctrl
     for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
       recover_rat_o.rat_state.rat[rat_idx] = '0;
     end
-    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_STORAGE_SIZE; free_idx++) begin
       recover_rat_o.rat_state.free_list[free_idx] = '0;
     end
     recover_lsq_o.valid = 1'b0;
@@ -131,7 +148,7 @@ module spec_ctrl
     for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
       recover_rat_o.rat_state.rat[rat_idx] = snapshots_q[snapshot_idx].rat_state.rat[rat_idx];
     end
-    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+    for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_STORAGE_SIZE; free_idx++) begin
       recover_rat_o.rat_state.free_list[free_idx] =
           snapshots_q[snapshot_idx].rat_state.free_list[free_idx];
     end
@@ -162,7 +179,7 @@ module spec_ctrl
       for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
         snapshots_d[i].rat_state.rat[rat_idx] = snapshots_q[i].rat_state.rat[rat_idx];
       end
-      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_STORAGE_SIZE; free_idx++) begin
         snapshots_d[i].rat_state.free_list[free_idx] =
             snapshots_q[i].rat_state.free_list[free_idx];
       end
@@ -187,7 +204,7 @@ module spec_ctrl
       for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
         snapshots_d[step_idx].rat_state.rat[rat_idx] = rat_state_i.rat[rat_idx];
       end
-      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
+      for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_STORAGE_SIZE; free_idx++) begin
         snapshots_d[step_idx].rat_state.free_list[free_idx] = rat_state_i.free_list[free_idx];
       end
     end
@@ -223,37 +240,12 @@ module spec_ctrl
       spec_state_q <= '0;
       ctrl_valid_q <= 1'b0;
       ctrl_data_q <= '0;
-      for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
-        snapshots_q[i].lsq_tail <= '0;
-        snapshots_q[i].rob_tail <= '0;
-        snapshots_q[i].spec_state <= '0;
-        snapshots_q[i].rat_state.free_head <= '0;
-        snapshots_q[i].rat_state.free_tail <= '0;
-        for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
-          snapshots_q[i].rat_state.rat[rat_idx] <= '0;
-        end
-        for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
-          snapshots_q[i].rat_state.free_list[free_idx] <= '0;
-        end
-      end
+      snapshots_q <= snapshots_reset;
     end else begin
       spec_state_q <= spec_state_d;
       ctrl_valid_q <= ctrl_valid_d;
       ctrl_data_q <= ctrl_data_d;
-      for (int i = 0; i < SPEC_EXEC_DEPTH; i++) begin
-        snapshots_q[i].lsq_tail <= snapshots_d[i].lsq_tail;
-        snapshots_q[i].rob_tail <= snapshots_d[i].rob_tail;
-        snapshots_q[i].spec_state <= snapshots_d[i].spec_state;
-        snapshots_q[i].rat_state.free_head <= snapshots_d[i].rat_state.free_head;
-        snapshots_q[i].rat_state.free_tail <= snapshots_d[i].rat_state.free_tail;
-        for (int rat_idx = 0; rat_idx < core_backend_pkg::CREG_SIZE; rat_idx++) begin
-          snapshots_q[i].rat_state.rat[rat_idx] <= snapshots_d[i].rat_state.rat[rat_idx];
-        end
-        for (int free_idx = 0; free_idx < core_backend_pkg::FREE_LIST_SIZE; free_idx++) begin
-          snapshots_q[i].rat_state.free_list[free_idx] <=
-              snapshots_d[i].rat_state.free_list[free_idx];
-        end
-      end
+      snapshots_q <= snapshots_d;
     end
   end
 

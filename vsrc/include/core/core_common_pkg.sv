@@ -14,6 +14,7 @@ package core_common_pkg;
   typedef logic[31:0] instr_word_t;
   typedef logic[core_conf_pkg::ISSUE_WIDTH - 1 : 0] issue_idx_t;
   typedef logic[core_conf_pkg::ISSUE_WIDTH : 0] issue_size_t;
+  typedef issue_size_t fuse_cnt_t;
 
   /* ALU Instruction */
   typedef enum logic [3:0] {
@@ -124,8 +125,11 @@ package core_common_pkg;
     generic_instr_t generic_instr;
     creg_path_t reg_path;
     instr_word_t instr_word;
+    instr_word_t fuse_head_instr_word;
     common::addr_t pc;
-  } instr_packet_t;
+    fuse_cnt_t fuse_cnt;
+  } fusion_packet_t;
+  typedef fusion_packet_t instr_packet_t;
 
   /* Branch Packet*/
   typedef struct packed {

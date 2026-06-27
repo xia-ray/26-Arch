@@ -948,6 +948,15 @@ interface pipeline_ctrl;
   modport receive(input valid, input ctrl);
 endinterface // pipeline_ctrl
 
+interface completion_fwd;
+  logic[core_conf_pkg::PREG_SIZE - 1 : 0] valid;
+  logic[core_conf_pkg::PREG_SIZE - 1 : 0] wake_valid;
+  common::word_t data[core_conf_pkg::PREG_SIZE];
+
+  modport src(output valid, output wake_valid, output data);
+  modport dst(input valid, input wake_valid, input data);
+endinterface // completion_fwd
+
 /* Other Interfaces */
 
 /**

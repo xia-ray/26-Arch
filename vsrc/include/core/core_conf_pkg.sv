@@ -19,6 +19,15 @@ package core_conf_pkg;
   /* Fusion Queue */
   parameter int FUSION_QUEUE_LOG_SIZE = 2;
   parameter int FUSION_QUEUE_SIZE = 1 << FUSION_QUEUE_LOG_SIZE;
+  parameter bit FUSION_LUI_ADDI_ENABLE = 1'b1;
+  parameter bit FUSION_AUIPC_ADDI_ENABLE = 1'b1;
+  parameter bit FUSION_LUI_ADDIW_ENABLE = 1'b1;
+  parameter bit FUSION_AUIPC_ADDIW_ENABLE = 1'b1;
+  parameter bit FUSION_LUI_LOAD_ENABLE = 1'b1;
+  parameter bit FUSION_AUIPC_LOAD_ENABLE = 1'b1;
+  parameter bit FUSION_ADDI_LOAD_ENABLE = 1'b1;
+  parameter bit FUSION_LUI_JALR_ENABLE = 1'b1;
+  parameter bit FUSION_AUIPC_JALR_ENABLE = 1'b1;
 
   /* Reorder buffer */
   parameter int ROB_LOG_SIZE = 6;
@@ -29,18 +38,18 @@ package core_conf_pkg;
   parameter int ISSUE_QUEUE_SIZE = 1 << ISSUE_QUEUE_LOG_SIZE;
 
   /* Physical register file */
-  parameter int PREG_LOG_SIZE = 6;
+  parameter int PREG_LOG_SIZE = 7;
   parameter int PREG_SIZE = 1 << PREG_LOG_SIZE;
 
   /* Functional units */
-  parameter int ALU_LOG_CNT = 2;
+  parameter int ALU_LOG_CNT = 1;
   parameter int ALU_CNT = 1 << ALU_LOG_CNT;
-  parameter int MUL_LOG_CNT = 2;
+  parameter int MUL_LOG_CNT = 1;
   parameter int MUL_CNT = 1 << MUL_LOG_CNT;
   // number of cycles a multiplication takes
   parameter int MUL_CYCLE_LOG_CNT = 4;
   parameter int MUL_CYCLE_CNT = 1 << MUL_CYCLE_LOG_CNT;
-  parameter int DIV_LOG_CNT = 2;
+  parameter int DIV_LOG_CNT = 1;
   parameter int DIV_CNT = 1 << DIV_LOG_CNT;
   parameter int BRU_LOG_CNT = 0;
   parameter int BRU_CNT = 1 << BRU_LOG_CNT;
@@ -79,7 +88,7 @@ package core_conf_pkg;
   );
 
   /* Speculative Execution */
-  parameter int SPEC_EXEC_LOG_DEPTH = 2;
+  parameter int SPEC_EXEC_LOG_DEPTH = 3;
   parameter int SPEC_EXEC_DEPTH = 1 << SPEC_EXEC_LOG_DEPTH;
 
 endpackage

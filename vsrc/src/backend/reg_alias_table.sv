@@ -32,9 +32,10 @@ module reg_alias_table
   localparam int FREE_LIST_SIZE = core_backend_pkg::FREE_LIST_SIZE;
   localparam int FREE_LIST_CNT_WIDTH = core_backend_pkg::FREE_LIST_CNT_WIDTH;
   localparam int FREE_LIST_IDX_WIDTH = core_backend_pkg::FREE_LIST_IDX_WIDTH;
+  localparam int FREE_LIST_STORAGE_SIZE = core_backend_pkg::FREE_LIST_STORAGE_SIZE;
 
   typedef preg_addr_t rat_map_t[CREG_SIZE - 1 : 0];
-  typedef preg_addr_t free_list_t[FREE_LIST_SIZE - 1 : 0];
+  typedef preg_addr_t free_list_t[FREE_LIST_STORAGE_SIZE - 1 : 0];
   typedef logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_list_ptr_t;
   typedef logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_list_count_t;
   typedef logic [FREE_LIST_IDX_WIDTH - 1 : 0] free_list_idx_t;

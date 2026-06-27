@@ -181,7 +181,9 @@ package core_backend_pkg;
     rob_idx_t idx;
     logic complete;
     core_common_pkg::instr_word_t instr_word;
+    core_common_pkg::instr_word_t fuse_head_instr_word;
     common::addr_t pc;
+    core_common_pkg::fuse_cnt_t fuse_cnt;
     core_common_pkg::creg_dst_t creg_dst;
     preg_dst_t preg_dst;
     preg_dst_t stale_preg_dst;
@@ -216,14 +218,15 @@ package core_backend_pkg;
   localparam int CREG_SIZE = 32;
   localparam int FREE_LIST_SIZE = core_conf_pkg::PREG_SIZE - CREG_SIZE;
   localparam int FREE_LIST_CNT_WIDTH = $clog2(FREE_LIST_SIZE + 1);
-  localparam int FREE_LIST_IDX_WIDTH = $clog2(FREE_LIST_SIZE);
+  localparam int FREE_LIST_IDX_WIDTH = FREE_LIST_CNT_WIDTH;
+  localparam int FREE_LIST_STORAGE_SIZE = 1 << FREE_LIST_IDX_WIDTH;
   typedef struct packed {
     core_backend_pkg::preg_path_t preg_path;
     core_backend_pkg::preg_dst_t  stale_preg_dst;
   } rat_dispatch_resp_t;
   typedef struct {
     preg_addr_t rat[CREG_SIZE - 1 : 0];
-    preg_addr_t free_list[FREE_LIST_SIZE - 1 : 0];
+    preg_addr_t free_list[FREE_LIST_STORAGE_SIZE - 1 : 0];
     logic [FREE_LIST_CNT_WIDTH - 1 : 0] free_head, free_tail;
   } rat_state_t;
 

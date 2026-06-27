@@ -28,6 +28,7 @@ module reg_read
     rr_div_reg.src div_exec_o,
     rr_bru_reg.src bru_exec_o,
     rr_addr_gen_reg.src addr_gen_exec_o,
+    completion_fwd.dst completion_fwd_i,
     prf_read.req preg_read_o
 );
 
@@ -92,8 +93,10 @@ module reg_read
       select_packet = issue_packet_i.issue_packet[i];
       packet = select_packet.packet;
       lane_idx = int'(select_packet.lane);
-      data1 = preg_read_o.data1[i];
-      data2 = packet.reg_path.src.use_rs2 ? preg_read_o.data2[i] : packet.reg_path.src.imm;
+      data1 = get_src_data(packet.reg_path.src.rs1, preg_read_o.data1[i]);
+      data2 = packet.reg_path.src.use_rs2 ?
+          get_src_data(packet.reg_path.src.rs2, preg_read_o.data2[i]) :
+          packet.reg_path.src.imm;
 
       if (prefix_consumed && core_common_pkg::issue_size_t'(i) < issue_packet_i.valid_cnt) begin
         unique case (packet.instr.instr_type)
@@ -245,6 +248,16 @@ module reg_read
     input common::word_t data2
   );
     return '{data1: data1, data2: data2, imm: packet.reg_path.src.imm, pc: packet.pc};
+  endfunction
+
+  function automatic common::word_t get_src_data(
+    input core_backend_pkg::preg_addr_t rs,
+    input common::word_t prf_data
+  );
+    if (rs != '0 && completion_fwd_i.valid[rs]) begin
+      return completion_fwd_i.data[rs];
+    end
+    return prf_data;
   endfunction
 
   function automatic core_backend_pkg::alu_exec_packet_t make_alu_packet(

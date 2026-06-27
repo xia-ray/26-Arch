@@ -45,13 +45,15 @@ module core
   ibus ibus_io();
   dbus dbus_io();
 `ifdef VERILATOR
-  logic trace_commit_valid[core_conf_pkg::ISSUE_WIDTH];
-  logic trace_commit_skip[core_conf_pkg::ISSUE_WIDTH];
-  common::addr_t trace_commit_pc[core_conf_pkg::ISSUE_WIDTH];
-  core_common_pkg::instr_word_t trace_commit_instr_word[core_conf_pkg::ISSUE_WIDTH];
-  logic trace_commit_wen[core_conf_pkg::ISSUE_WIDTH];
-  common::creg_addr_t trace_commit_wdest[core_conf_pkg::ISSUE_WIDTH];
-  common::word_t trace_commit_wdata[core_conf_pkg::ISSUE_WIDTH];
+  localparam int TRACE_COMMIT_WIDTH = core_conf_pkg::ISSUE_WIDTH * 2;
+
+  logic trace_commit_valid[TRACE_COMMIT_WIDTH];
+  logic trace_commit_skip[TRACE_COMMIT_WIDTH];
+  common::addr_t trace_commit_pc[TRACE_COMMIT_WIDTH];
+  core_common_pkg::instr_word_t trace_commit_instr_word[TRACE_COMMIT_WIDTH];
+  logic trace_commit_wen[TRACE_COMMIT_WIDTH];
+  common::creg_addr_t trace_commit_wdest[TRACE_COMMIT_WIDTH];
+  common::word_t trace_commit_wdata[TRACE_COMMIT_WIDTH];
   common::word_t trace_gpr[32];
   logic [63 : 0] trace_cycle_cnt;
   logic [63 : 0] trace_instr_cnt;
@@ -119,44 +121,79 @@ module core
       trace_trap_valid <= 1'b0;
       trace_trap_pc <= '0;
     end else begin
-      logic [core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0] trace_lsq_idx;
+      core_common_pkg::issue_size_t trace_lsq_idx;
+      int trace_idx;
+      int arch_commit_cnt;
 
       trace_cycle_cnt <= trace_cycle_cnt + 64'd1;
-      trace_instr_cnt <= trace_instr_cnt + 64'(backend_i.rob_cmt_io.cmt_cnt);
       trace_trap_valid <= 1'b0;
       trace_trap_pc <= '0;
       trace_lsq_idx = '0;
+      trace_idx = 0;
+      arch_commit_cnt = 0;
+
+      for (int i = 0; i < TRACE_COMMIT_WIDTH; i++) begin
+        trace_commit_valid[i] <= 1'b0;
+        trace_commit_skip[i] <= 1'b0;
+        trace_commit_pc[i] <= '0;
+        trace_commit_instr_word[i] <= '0;
+        trace_commit_wen[i] <= 1'b0;
+        trace_commit_wdest[i] <= '0;
+        trace_commit_wdata[i] <= '0;
+      end
 
       for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-        trace_commit_valid[i] <=
-            core_common_pkg::issue_size_t'(i) < backend_i.rob_cmt_io.cmt_cnt;
-        trace_commit_skip[i] <=
-            core_common_pkg::issue_size_t'(i) < backend_i.rob_cmt_io.cmt_cnt &&
-            backend_i.rob_cmt_io.entries[i].is_ls &&
-            core_common_pkg::issue_size_t'(trace_lsq_idx) < backend_i.lsq_cmt_io.cmt_cnt &&
-            !backend_i.lsq_cmt_io.entries[trace_lsq_idx].addr[31];
-        trace_commit_pc[i] <= backend_i.rob_cmt_io.entries[i].pc;
-        trace_commit_instr_word[i] <= backend_i.rob_cmt_io.entries[i].instr_word;
-        trace_commit_wen[i] <= backend_i.rob_cmt_io.entries[i].creg_dst.wen &&
-            backend_i.rob_cmt_io.entries[i].creg_dst.rd != '0;
-        trace_commit_wdest[i] <= backend_i.rob_cmt_io.entries[i].creg_dst.rd;
-        trace_commit_wdata[i] <= backend_i.rob_cmt_io.entries[i].dst_data;
+        if (core_common_pkg::issue_size_t'(i) < backend_i.rob_cmt_io.cmt_cnt) begin
+          logic fused_entry;
+          logic peripheral_skip;
+          core_backend_pkg::rob_entry_t entry;
 
-        if (core_common_pkg::issue_size_t'(i) < backend_i.rob_cmt_io.cmt_cnt &&
-            backend_i.rob_cmt_io.entries[i].instr_word == TEST_END_INSTR) begin
-          trace_trap_valid <= 1'b1;
-          trace_trap_pc <= backend_i.rob_cmt_io.entries[i].pc;
-        end
+          entry = backend_i.rob_cmt_io.entries[i];
+          fused_entry = entry.fuse_cnt != '0;
+          peripheral_skip =
+              entry.is_ls &&
+              trace_lsq_idx < backend_i.lsq_cmt_io.cmt_cnt &&
+              !backend_i.lsq_cmt_io.entries[int'(trace_lsq_idx)].addr[31];
 
-        if (core_common_pkg::issue_size_t'(i) < backend_i.rob_cmt_io.cmt_cnt &&
-            backend_i.rob_cmt_io.entries[i].is_ls) begin
-          trace_lsq_idx++;
+          for (int fuse_idx = 0; fuse_idx < 2; fuse_idx++) begin
+            if (fuse_idx <= int'(entry.fuse_cnt) && trace_idx < TRACE_COMMIT_WIDTH) begin
+              int pc_back_cnt;
+              logic final_fused_instr;
+
+              pc_back_cnt = int'(entry.fuse_cnt) - fuse_idx;
+              final_fused_instr = fuse_idx == int'(entry.fuse_cnt);
+
+              trace_commit_valid[trace_idx] <= 1'b1;
+              trace_commit_skip[trace_idx] <= fused_entry || peripheral_skip;
+              trace_commit_pc[trace_idx] <= entry.pc - common::addr_t'(pc_back_cnt * 4);
+              trace_commit_instr_word[trace_idx] <=
+                  fused_entry && !final_fused_instr ? entry.fuse_head_instr_word :
+                                                       entry.instr_word;
+              trace_commit_wen[trace_idx] <=
+                  final_fused_instr && entry.creg_dst.wen && entry.creg_dst.rd != '0;
+              trace_commit_wdest[trace_idx] <= entry.creg_dst.rd;
+              trace_commit_wdata[trace_idx] <= entry.dst_data;
+
+              if (final_fused_instr && entry.instr_word == TEST_END_INSTR) begin
+                trace_trap_valid <= 1'b1;
+                trace_trap_pc <= entry.pc;
+              end
+
+              trace_idx++;
+              arch_commit_cnt++;
+            end
+          end
+
+          if (entry.is_ls) begin
+            trace_lsq_idx++;
+          end
         end
       end
+      trace_instr_cnt <= trace_instr_cnt + 64'(arch_commit_cnt);
     end
   end
 
-  for (genvar i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin : gen_difftest_instr_commit
+  for (genvar i = 0; i < TRACE_COMMIT_WIDTH; i++) begin : gen_difftest_instr_commit
     DifftestInstrCommit DifftestInstrCommit (
         .clock   (clk_i),
         .coreid  (0),

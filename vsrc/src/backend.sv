@@ -74,6 +74,7 @@ module backend
   fu_completion_reg bru_completion_io();
   fu_completion_reg lsu_completion_io();
   completion_wb_reg completion_wb_io();
+  completion_fwd completion_fwd_io();
 
   rat_dispatch rat_dispatch_io();
   rob_dispatch rob_dispatch_io();
@@ -181,6 +182,7 @@ module backend
     .rr_packet_o(iq_rr_io),
     .preg_status_i(preg_status),
     .preg_wreq_i(prf_write_io),
+    .completion_fwd_i(completion_fwd_io),
     .alu_available_i(alu_available),
     .mul_available_i(mul_available),
     .div_available_i(div_available),
@@ -218,6 +220,7 @@ module backend
     .div_exec_o(rr_div_io),
     .bru_exec_o(rr_bru_io),
     .addr_gen_exec_o(rr_addr_gen_io),
+    .completion_fwd_i(completion_fwd_io),
     .preg_read_o(prf_read_io)
   );
 
@@ -402,7 +405,8 @@ module backend
     .div_completion_i(div_completion_io),
     .bru_completion_i(bru_completion_io),
     .lsu_completion_i(lsu_completion_io),
-    .head_o(completion_wb_io)
+    .head_o(completion_wb_io),
+    .completion_fwd_o(completion_fwd_io)
   );
 
   write_back write_back_i (
