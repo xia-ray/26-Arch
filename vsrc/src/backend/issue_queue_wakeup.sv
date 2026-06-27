@@ -13,7 +13,7 @@ module issue_queue_wakeup
 (
     input core_backend_pkg::issue_queue_entry_t entries_i[ISSUE_QUEUE_SIZE],
     prf_write.receive preg_wreq_i,
-    completion_fwd.dst completion_fwd_i,
+    input core_backend_pkg::bypass_status_t bypass_status_i,
     output logic rs1_wakeup_o[ISSUE_QUEUE_SIZE],
     output logic rs2_wakeup_o[ISSUE_QUEUE_SIZE]
 );
@@ -39,13 +39,13 @@ module issue_queue_wakeup
           entries_i[i].valid &&
           !entries_i[i].rs1_ready &&
           (get_wakeup(entries_i[i].packet.reg_path.src.rs1, wb_valid, wb_rd) ||
-           get_fwd_wakeup(entries_i[i].packet.reg_path.src.rs1));
+           get_bypass_wakeup(entries_i[i].packet.reg_path.src.rs1));
       rs2_wakeup_o[i] =
           entries_i[i].valid &&
           !entries_i[i].rs2_ready &&
           entries_i[i].packet.reg_path.src.use_rs2 &&
           (get_wakeup(entries_i[i].packet.reg_path.src.rs2, wb_valid, wb_rd) ||
-           get_fwd_wakeup(entries_i[i].packet.reg_path.src.rs2));
+           get_bypass_wakeup(entries_i[i].packet.reg_path.src.rs2));
     end
 
     // control overwrite
@@ -64,8 +64,8 @@ module issue_queue_wakeup
     return 1'b0;
   endfunction
 
-  function automatic logic get_fwd_wakeup(input core_backend_pkg::preg_addr_t rs);
-    return rs != '0 && completion_fwd_i.wake_valid[rs];
+  function automatic logic get_bypass_wakeup(input core_backend_pkg::preg_addr_t rs);
+    return rs != '0 && bypass_status_i.valid[rs];
   endfunction
 
 endmodule

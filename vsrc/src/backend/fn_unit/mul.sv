@@ -13,6 +13,7 @@
 module mul
   import core_backend_pkg::mul_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
+  import core_backend_pkg::bypass_emit_t;
   import core_conf_pkg::MUL_CYCLE_CNT;
   #(
     parameter int unsigned MulIdx = 0
@@ -20,7 +21,9 @@ module mul
 (
     input logic clk, rst,
     rr_mul_reg.dst exec_packet_i,
-    fu_completion_reg.src completion_packet_o
+    fu_completion_reg.src completion_packet_o,
+    output logic bypass_valid_o,
+    output bypass_emit_t bypass_o
 );
 
   typedef logic [6:0] step_cnt_t;
@@ -61,6 +64,8 @@ module mul
     step_cnt_d = step_cnt_q;
     busy_d = busy_q;
     valid_d = valid_q;
+    bypass_valid_o = 1'b0;
+    bypass_o = '0;
 
     ready = !busy_q && (!valid_q || completion_packet_o.consume[MulIdx]);
     accept = exec_packet_i.valid[MulIdx] && ready;
@@ -86,6 +91,8 @@ module mul
         valid_d = 1'b1;
         busy_d = 1'b0;
         step_cnt_d = '0;
+        bypass_valid_o = completion_packet_d.dst_reg.wen && completion_packet_d.dst_reg.rd != '0;
+        bypass_o = get_bypass_packet(completion_packet_d);
       end
     end
 
@@ -107,6 +114,16 @@ module mul
         end else begin
           completion_packet_d =
               packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[MulIdx]);
+        end
+      end
+      if (bypass_valid_o) begin
+        if (is_flushed(completion_packet_o.ctrl[MulIdx], completion_packet_o.ctrl_data[MulIdx],
+                       bypass_o.spec_mask)) begin
+          bypass_valid_o = 1'b0;
+          bypass_o = '0;
+        end else begin
+          bypass_o.spec_mask =
+              core_backend_pkg::ctrl_apply_mask(completion_packet_o.ctrl_data[MulIdx], bypass_o.spec_mask);
         end
       end
 
@@ -183,6 +200,10 @@ module mul
       rob_idx: packet.rob_idx,
       instr_mask: packet.instr_mask
     };
+  endfunction
+
+  function automatic bypass_emit_t get_bypass_packet(input completion_packet_t packet);
+    return '{data: packet.dst_data, rd: packet.dst_reg.rd, spec_mask: packet.instr_mask};
   endfunction
 
   function automatic product_t get_next_product(

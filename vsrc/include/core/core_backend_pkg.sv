@@ -190,7 +190,6 @@ package core_backend_pkg;
     core_backend_pkg::pdata_dst_t dst_data;
     spec_mask_t instr_mask;
     logic is_ls;
-    logic is_br;
   } rob_entry_t;
 
   /* Issue Queue */
@@ -291,6 +290,17 @@ package core_backend_pkg;
     common::word_t   data;
   } mem_adapter_wreq_t;
   typedef logic mem_adapter_wresp_t;
+
+  /* Bypass */
+  typedef struct packed {
+    common::word_t data;
+    preg_addr_t rd;
+    spec_mask_t spec_mask;
+  } bypass_emit_t;
+  typedef struct {
+    logic[core_conf_pkg::PREG_SIZE - 1 : 0] valid;
+    common::word_t data[core_conf_pkg::PREG_SIZE - 1 : 0];
+  } bypass_status_t;
 
   /* Core Register File */
   typedef struct packed {

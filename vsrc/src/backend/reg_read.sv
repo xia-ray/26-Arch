@@ -28,7 +28,7 @@ module reg_read
     rr_div_reg.src div_exec_o,
     rr_bru_reg.src bru_exec_o,
     rr_addr_gen_reg.src addr_gen_exec_o,
-    completion_fwd.dst completion_fwd_i,
+    input core_backend_pkg::bypass_status_t bypass_status_i,
     prf_read.req preg_read_o
 );
 
@@ -254,8 +254,8 @@ module reg_read
     input core_backend_pkg::preg_addr_t rs,
     input common::word_t prf_data
   );
-    if (rs != '0 && completion_fwd_i.valid[rs]) begin
-      return completion_fwd_i.data[rs];
+    if (rs != '0 && bypass_status_i.valid[rs]) begin
+      return bypass_status_i.data[rs];
     end
     return prf_data;
   endfunction

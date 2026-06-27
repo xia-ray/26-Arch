@@ -587,10 +587,10 @@ def plot_issue_wait_causes(
     add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready entries")
     add_line(lines, deltas(data, "issue_queue", "rs1_wb_wakeup"), "rs1 WB wake")
     add_line(lines, deltas(data, "issue_queue", "rs2_wb_wakeup"), "rs2 WB wake")
-    add_line(lines, deltas(data, "issue_queue", "rs1_fwd_wakeup"), "rs1 fwd wake")
-    add_line(lines, deltas(data, "issue_queue", "rs2_fwd_wakeup"), "rs2 fwd wake")
-    add_line(lines, deltas(data, "issue_queue", "insert_rs1_fwd_ready"), "insert rs1 fwd ready")
-    add_line(lines, deltas(data, "issue_queue", "insert_rs2_fwd_ready"), "insert rs2 fwd ready")
+    add_line(lines, deltas(data, "issue_queue", "rs1_bypass_wakeup"), "rs1 bypass wake")
+    add_line(lines, deltas(data, "issue_queue", "rs2_bypass_wakeup"), "rs2 bypass wake")
+    add_line(lines, deltas(data, "issue_queue", "insert_rs1_bypass_ready"), "insert rs1 bypass ready")
+    add_line(lines, deltas(data, "issue_queue", "insert_rs2_bypass_ready"), "insert rs2 bypass ready")
     return save_line_plot(
         output_dir, "issue_wait_causes", "Issue Queue Wait Causes", "entry cycles / interval", lines,
         cycle_st, cycle_ed,
@@ -641,6 +641,10 @@ def plot_rob_head(
 ) -> Path | None:
     lines: list[Line] = []
     add_line(lines, deltas(data, "reorder_buffer", "head_inc_other"), "head incomplete other")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_alu"), "head incomplete ALU")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_mul"), "head incomplete MUL")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_div"), "head incomplete DIV")
+    add_line(lines, deltas(data, "reorder_buffer", "head_inc_unknown"), "head incomplete unknown")
     add_line(lines, deltas(data, "reorder_buffer", "head_inc_ls"), "head incomplete LS")
     add_line(lines, deltas(data, "reorder_buffer", "head_inc_br"), "head incomplete BR")
     add_line(

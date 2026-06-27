@@ -39,6 +39,10 @@ module reorder_buffer
   longint unsigned perf_head_incomplete_ls_cnt;
   longint unsigned perf_head_incomplete_br_cnt;
   longint unsigned perf_head_incomplete_other_cnt;
+  longint unsigned perf_head_incomplete_alu_cnt;
+  longint unsigned perf_head_incomplete_mul_cnt;
+  longint unsigned perf_head_incomplete_div_cnt;
+  longint unsigned perf_head_incomplete_unknown_cnt;
   longint unsigned perf_head_age_sum;
   longint unsigned perf_head_age_max;
   longint unsigned perf_head_blocked_young_complete_sum;
@@ -144,6 +148,7 @@ module reorder_buffer
     core_backend_pkg::rob_size_t count;
     core_backend_pkg::rob_idx_t head_idx;
     core_backend_pkg::rob_idx_t entry_idx;
+    int unsigned head_instr_type;
 
     dispatch_cnt = 0;
     complete_entry_cnt = 0;
@@ -151,6 +156,7 @@ module reorder_buffer
     head_age = '0;
     count = get_count(head_ptr_q, tail_ptr_q);
     head_idx = head_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
+    head_instr_type = get_instr_type(entries_q[head_idx].instr_word);
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
       dispatch_cnt += int'(dispatch_resp_io.valid[i]);
     end
@@ -179,6 +185,10 @@ module reorder_buffer
       perf_head_incomplete_ls_cnt <= '0;
       perf_head_incomplete_br_cnt <= '0;
       perf_head_incomplete_other_cnt <= '0;
+      perf_head_incomplete_alu_cnt <= '0;
+      perf_head_incomplete_mul_cnt <= '0;
+      perf_head_incomplete_div_cnt <= '0;
+      perf_head_incomplete_unknown_cnt <= '0;
       perf_head_age_sum <= '0;
       perf_head_age_max <= '0;
       perf_head_blocked_young_complete_sum <= '0;
@@ -206,9 +216,14 @@ module reorder_buffer
       if (count != '0 && !entries_q[head_idx].complete) begin
         perf_head_incomplete_cnt <= perf_head_incomplete_cnt + 1;
         perf_head_incomplete_ls_cnt <= perf_head_incomplete_ls_cnt + longint'(entries_q[head_idx].is_ls);
-        perf_head_incomplete_br_cnt <= perf_head_incomplete_br_cnt + longint'(entries_q[head_idx].is_br);
+        perf_head_incomplete_br_cnt <= perf_head_incomplete_br_cnt + longint'(head_instr_type == 5);
         perf_head_incomplete_other_cnt <= perf_head_incomplete_other_cnt +
-            longint'(!entries_q[head_idx].is_ls && !entries_q[head_idx].is_br);
+            longint'(!entries_q[head_idx].is_ls && head_instr_type != 5);
+        perf_head_incomplete_alu_cnt <= perf_head_incomplete_alu_cnt + longint'(head_instr_type == 1);
+        perf_head_incomplete_mul_cnt <= perf_head_incomplete_mul_cnt + longint'(head_instr_type == 2);
+        perf_head_incomplete_div_cnt <= perf_head_incomplete_div_cnt + longint'(head_instr_type == 3);
+        perf_head_incomplete_unknown_cnt <=
+            perf_head_incomplete_unknown_cnt + longint'(head_instr_type == 0);
         perf_head_age_sum <= perf_head_age_sum + head_age;
         if (head_age > perf_head_age_max) begin
           perf_head_age_max <= head_age;
@@ -242,8 +257,7 @@ module reorder_buffer
       stale_preg_dst: stale_preg_dst,
       dst_data: '0,
       instr_mask: instr_mask,
-      is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS,
-      is_br: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_BR
+      is_ls: instr_packet.generic_instr.instr_type == core_common_pkg::INSTR_LS
     };
   endfunction
 
@@ -262,12 +276,58 @@ module reorder_buffer
     return core_backend_pkg::rob_size_t'(tail - head);
   endfunction
 
+`ifndef SYNTHESIS
+  function automatic int unsigned get_instr_type(input core_common_pkg::instr_word_t instr_word);
+    logic[6:0] opcode;
+    logic[2:0] funct3;
+    logic[6:0] funct7;
+
+    opcode = instr_word[6:0];
+    funct3 = instr_word[14:12];
+    funct7 = instr_word[31:25];
+
+    unique case (opcode)
+      7'b0010011, 7'b0011011, 7'b0110111, 7'b0010111: begin
+        return 1;
+      end
+      7'b0110011, 7'b0111011: begin
+        if (funct7 == 7'b0000001) begin
+          if (funct3[2]) begin
+            return 3;
+          end
+          return 2;
+        end
+        return 1;
+      end
+      7'b0000011, 7'b0100011: begin
+        return 4;
+      end
+      7'b1100011, 7'b1100111, 7'b1101111: begin
+        return 5;
+      end
+      default: begin
+        return 0;
+      end
+    endcase
+  endfunction
+`endif
+
   always_ff @(posedge clk) begin
+`ifndef SYNTHESIS
+    core_backend_pkg::rob_size_t count;
+    core_backend_pkg::rob_idx_t head_idx;
+    int unsigned head_instr_type;
+
+    count = get_count(head_ptr_q, tail_ptr_q);
+    head_idx = head_ptr_q[core_conf_pkg::ROB_LOG_SIZE - 1 : 0];
+    head_instr_type = get_instr_type(entries_q[head_idx].instr_word);
+`endif
+
     if (!rst) begin
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "dispatches=%0d completes=%0d commits=%0d full_cycles=%0d head_incomplete=%0d head_inc_ls=%0d head_inc_br=%0d head_inc_other=%0d head_age_sum=%0d head_age_max=%0d head_blocked_young_complete_sum=%0d head_blocked_young_complete_max=%0d complete_entry_cycles=%0d occupancy=%0d curr_occupancy=%0d dispatch=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
+          "dispatches=%0d completes=%0d commits=%0d full_cycles=%0d head_incomplete=%0d head_inc_ls=%0d head_inc_br=%0d head_inc_other=%0d head_inc_alu=%0d head_inc_mul=%0d head_inc_div=%0d head_inc_unknown=%0d head_age_sum=%0d head_age_max=%0d head_blocked_young_complete_sum=%0d head_blocked_young_complete_max=%0d complete_entry_cycles=%0d occupancy=%0d curr_occupancy=%0d head_valid=%0b head_complete=%0b head_type=%0d head_instr=%08h dispatch=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
 `ifndef SYNTHESIS
           perf_dispatch_cnt,
           perf_complete_cnt,
@@ -277,6 +337,10 @@ module reorder_buffer
           perf_head_incomplete_ls_cnt,
           perf_head_incomplete_br_cnt,
           perf_head_incomplete_other_cnt,
+          perf_head_incomplete_alu_cnt,
+          perf_head_incomplete_mul_cnt,
+          perf_head_incomplete_div_cnt,
+          perf_head_incomplete_unknown_cnt,
           perf_head_age_sum,
           perf_head_age_max,
           perf_head_blocked_young_complete_sum,
@@ -284,9 +348,17 @@ module reorder_buffer
           perf_complete_entry_cycles,
           perf_occupancy_cycles,
 `else
-          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 `endif
           get_count(head_ptr_q, tail_ptr_q),
+`ifndef SYNTHESIS
+          count != '0,
+          count != '0 && entries_q[head_idx].complete,
+          head_instr_type,
+          entries_q[head_idx].instr_word,
+`else
+          0, 0, 0, 0,
+`endif
           dispatch_resp_io.valid,
           complete_i.valid_cnt,
           cmt_resp_io.valid_cnt,
@@ -297,11 +369,19 @@ module reorder_buffer
       core_log_pkg::file_log(
         "reorder_buffer",
         $sformatf(
-          "count=%0d next_count=%0d head=%0d tail=%0d dispatch_valid=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
+          "count=%0d next_count=%0d head=%0d tail=%0d head_valid=%0b head_complete=%0b head_type=%0d head_instr=%08h dispatch_valid=%0b complete_cnt=%0d cmt_valid=%0d cmt_cnt=%0d ctrl=%0b\n",
           get_count(head_ptr_q, tail_ptr_q),
           get_count(head_ptr_d, tail_ptr_d),
           head_ptr_q,
           tail_ptr_q,
+`ifndef SYNTHESIS
+          count != '0,
+          count != '0 && entries_q[head_idx].complete,
+          head_instr_type,
+          entries_q[head_idx].instr_word,
+`else
+          0, 0, 0, 0,
+`endif
           dispatch_resp_io.valid,
           complete_i.valid_cnt,
           cmt_resp_io.valid_cnt,

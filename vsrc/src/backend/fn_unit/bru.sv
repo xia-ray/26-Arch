@@ -14,6 +14,7 @@ module bru
   import core_backend_pkg::bru_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
   import core_backend_pkg::br_packet_t;
+  import core_backend_pkg::bypass_emit_t;
   #(
     parameter int unsigned BruIdx = 0
   )
@@ -21,7 +22,9 @@ module bru
     input logic clk, rst,
     rr_bru_reg.dst exec_packet_i,
     fu_completion_reg.src completion_packet_o,
-    br_exec.req br_packet_o
+    br_exec.req br_packet_o,
+    output logic bypass_valid_o,
+    output bypass_emit_t bypass_o
 );
 
   completion_packet_t completion_packet_d, completion_packet_q;
@@ -47,6 +50,8 @@ module bru
     completion_valid_d = completion_valid_q;
     br_packet_d = br_packet_q;
     br_valid_d = br_valid_q;
+    bypass_valid_o = 1'b0;
+    bypass_o = '0;
 
     completion_ready = !completion_valid_q || completion_packet_o.consume[BruIdx];
     ready = completion_ready && !br_valid_q;
@@ -62,6 +67,8 @@ module bru
     if (br_valid_q && br_packet_o.done[BruIdx]) begin
       br_valid_d = 1'b0;
       completion_valid_d = 1'b1;
+      bypass_valid_o = completion_packet_d.dst_reg.wen && completion_packet_d.dst_reg.rd != '0;
+      bypass_o = get_bypass_packet(completion_packet_d);
     end
 
     if (exec_packet_i.valid[BruIdx] && exec_packet_i.consume[BruIdx]) begin
@@ -79,6 +86,16 @@ module bru
       end else begin
         completion_packet_d =
             packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[BruIdx]);
+      end
+    end
+    if (completion_packet_o.ctrl[BruIdx] && bypass_valid_o) begin
+      if (is_flushed(completion_packet_o.ctrl[BruIdx], completion_packet_o.ctrl_data[BruIdx],
+                     bypass_o.spec_mask)) begin
+        bypass_valid_o = 1'b0;
+        bypass_o = '0;
+      end else begin
+        bypass_o.spec_mask =
+            core_backend_pkg::ctrl_apply_mask(completion_packet_o.ctrl_data[BruIdx], bypass_o.spec_mask);
       end
     end
 
@@ -141,6 +158,10 @@ module bru
       rob_idx: packet.rob_idx,
       instr_mask: packet.instr_mask
     };
+  endfunction
+
+  function automatic bypass_emit_t get_bypass_packet(input completion_packet_t packet);
+    return '{data: packet.dst_data, rd: packet.dst_reg.rd, spec_mask: packet.instr_mask};
   endfunction
 
   function automatic br_packet_t get_br_packet(input bru_exec_packet_t packet);

@@ -14,6 +14,7 @@
 module lsu
   import core_backend_pkg::lsu_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
+  import core_backend_pkg::bypass_emit_t;
   #(
     parameter int unsigned LsuIdx = 0
   )
@@ -23,7 +24,9 @@ module lsu
     fu_completion_reg.src completion_packet_o,
     lsq_data_update.emit lsq_data_update_o,
     lsq_fwd.req lsq_fwd_o,
-    dcache_rbus.req dcache_rreq_io
+    dcache_rbus.req dcache_rreq_io,
+    output logic bypass_valid_o,
+    output bypass_emit_t bypass_o
 );
 
   completion_packet_t completion_packet_d, completion_packet_q;
@@ -107,6 +110,8 @@ module lsu
 
     exec_packet_i.consume[LsuIdx] = 1'b0;
     dcache_rreq_io.ack[LsuIdx] = 1'b0;
+    bypass_valid_o = 1'b0;
+    bypass_o = '0;
 
     // normal dataflow
     if (completion_packet_o.consume[LsuIdx]) begin
@@ -120,6 +125,8 @@ module lsu
           format_load_data(pending_load_packet_q, dcache_rreq_io.data[LsuIdx])
         );
         completion_valid_d = 1'b1;
+        bypass_valid_o = completion_packet_d.dst_reg.wen && completion_packet_d.dst_reg.rd != '0;
+        bypass_o = get_bypass_packet(completion_packet_d);
       end
       load_pending_d = 1'b0;
       pending_load_packet_d = '0;
@@ -143,6 +150,8 @@ module lsu
             format_load_data(packet, lsq_fwd_o.data[LsuIdx])
           );
           completion_valid_d = 1'b1;
+          bypass_valid_o = completion_packet_d.dst_reg.wen && completion_packet_d.dst_reg.rd != '0;
+          bypass_o = get_bypass_packet(completion_packet_d);
         end else begin
           if (dcache_rreq_io.accept[LsuIdx]) begin
             exec_packet_i.consume[LsuIdx] = 1'b1;
@@ -152,6 +161,8 @@ module lsu
                 format_load_data(packet, dcache_rreq_io.data[LsuIdx])
               );
               completion_valid_d = 1'b1;
+              bypass_valid_o = completion_packet_d.dst_reg.wen && completion_packet_d.dst_reg.rd != '0;
+              bypass_o = get_bypass_packet(completion_packet_d);
               dcache_rreq_io.ack[LsuIdx] = 1'b1;
             end else begin
               pending_load_packet_d = packet;
@@ -172,6 +183,16 @@ module lsu
       end else begin
         completion_packet_d =
             packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[LsuIdx]);
+      end
+    end
+    if (completion_packet_o.ctrl[LsuIdx] && bypass_valid_o) begin
+      if (is_flushed(completion_packet_o.ctrl[LsuIdx], completion_packet_o.ctrl_data[LsuIdx],
+                     bypass_o.spec_mask)) begin
+        bypass_valid_o = 1'b0;
+        bypass_o = '0;
+      end else begin
+        bypass_o.spec_mask =
+            core_backend_pkg::ctrl_apply_mask(completion_packet_o.ctrl_data[LsuIdx], bypass_o.spec_mask);
       end
     end
 
@@ -248,6 +269,10 @@ module lsu
       rob_idx: packet.rob_idx,
       instr_mask: packet.instr_mask
     };
+  endfunction
+
+  function automatic bypass_emit_t get_bypass_packet(input completion_packet_t packet);
+    return '{data: packet.dst_data, rd: packet.dst_reg.rd, spec_mask: packet.instr_mask};
   endfunction
 
   function automatic common::word_t format_load_data(

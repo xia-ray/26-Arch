@@ -21,6 +21,7 @@
 `include "src/backend/exec_buffer.sv"
 `include "src/backend/load_store_queue.sv"
 `include "src/backend/spec_ctrl.sv"
+`include "src/backend/bypass.sv"
 `include "src/backend/fn_unit/addr_gen.sv"
 `include "src/backend/fn_unit/alu.sv"
 `include "src/backend/fn_unit/mul.sv"
@@ -48,6 +49,7 @@ module backend
   import core_backend_pkg::div_exec_packet_t;
   import core_backend_pkg::bru_exec_packet_t;
   import core_backend_pkg::addr_gen_exec_packet_t;
+  import core_backend_pkg::bypass_emit_t;
 (
     input logic clk, rst,
     dbus.req dbus_o,
@@ -74,7 +76,6 @@ module backend
   fu_completion_reg bru_completion_io();
   fu_completion_reg lsu_completion_io();
   completion_wb_reg completion_wb_io();
-  completion_fwd completion_fwd_io();
 
   rat_dispatch rat_dispatch_io();
   rob_dispatch rob_dispatch_io();
@@ -107,11 +108,22 @@ module backend
   core_backend_pkg::rob_ptr_t rob_tail_ptr;
   core_backend_pkg::lsq_ptr_t lsq_tail_ptr;
   core_backend_pkg::preg_status_t preg_status;
+  core_backend_pkg::bypass_status_t bypass_status;
   logic alu_available[ALU_CNT - 1 : 0];
   logic mul_available[MUL_CNT - 1 : 0];
   logic div_available[DIV_CNT - 1 : 0];
   logic bru_available[BRU_CNT - 1 : 0];
   logic addr_gen_available[LSU_CNT - 1 : 0];
+  logic alu_bypass_valid[ALU_CNT - 1 : 0];
+  logic mul_bypass_valid[MUL_CNT - 1 : 0];
+  logic div_bypass_valid[DIV_CNT - 1 : 0];
+  logic bru_bypass_valid[BRU_CNT - 1 : 0];
+  logic lsu_bypass_valid[LSU_CNT - 1 : 0];
+  bypass_emit_t alu_bypass[ALU_CNT - 1 : 0];
+  bypass_emit_t mul_bypass[MUL_CNT - 1 : 0];
+  bypass_emit_t div_bypass[DIV_CNT - 1 : 0];
+  bypass_emit_t bru_bypass[BRU_CNT - 1 : 0];
+  bypass_emit_t lsu_bypass[LSU_CNT - 1 : 0];
 
 `ifndef SYNTHESIS
   longint unsigned perf_cycle_cnt;
@@ -182,7 +194,7 @@ module backend
     .rr_packet_o(iq_rr_io),
     .preg_status_i(preg_status),
     .preg_wreq_i(prf_write_io),
-    .completion_fwd_i(completion_fwd_io),
+    .bypass_status_i(bypass_status),
     .alu_available_i(alu_available),
     .mul_available_i(mul_available),
     .div_available_i(div_available),
@@ -220,7 +232,7 @@ module backend
     .div_exec_o(rr_div_io),
     .bru_exec_o(rr_bru_io),
     .addr_gen_exec_o(rr_addr_gen_io),
-    .completion_fwd_i(completion_fwd_io),
+    .bypass_status_i(bypass_status),
     .preg_read_o(prf_read_io)
   );
 
@@ -291,7 +303,9 @@ module backend
       .clk(clk),
       .rst(rst),
       .exec_packet_i(rr_alu_buffered_io),
-      .completion_packet_o(alu_completion_io)
+      .completion_packet_o(alu_completion_io),
+      .bypass_valid_o(alu_bypass_valid[i]),
+      .bypass_o(alu_bypass[i])
     );
   end
 
@@ -320,7 +334,9 @@ module backend
       .clk(clk),
       .rst(rst),
       .exec_packet_i(rr_mul_buffered_io),
-      .completion_packet_o(mul_completion_io)
+      .completion_packet_o(mul_completion_io),
+      .bypass_valid_o(mul_bypass_valid[i]),
+      .bypass_o(mul_bypass[i])
     );
   end
 
@@ -349,7 +365,9 @@ module backend
       .clk(clk),
       .rst(rst),
       .exec_packet_i(rr_div_buffered_io),
-      .completion_packet_o(div_completion_io)
+      .completion_packet_o(div_completion_io),
+      .bypass_valid_o(div_bypass_valid[i]),
+      .bypass_o(div_bypass[i])
     );
   end
 
@@ -379,7 +397,9 @@ module backend
       .rst(rst),
       .exec_packet_i(rr_bru_buffered_io),
       .completion_packet_o(bru_completion_io),
-      .br_packet_o(br_exec_io)
+      .br_packet_o(br_exec_io),
+      .bypass_valid_o(bru_bypass_valid[i]),
+      .bypass_o(bru_bypass[i])
     );
   end
 
@@ -393,7 +413,9 @@ module backend
       .completion_packet_o(lsu_completion_io),
       .lsq_data_update_o(lsq_data_update_io),
       .lsq_fwd_o(lsq_fwd_io),
-      .dcache_rreq_io(dcache_read_io)
+      .dcache_rreq_io(dcache_read_io),
+      .bypass_valid_o(lsu_bypass_valid[i]),
+      .bypass_o(lsu_bypass[i])
     );
   end
 
@@ -405,8 +427,25 @@ module backend
     .div_completion_i(div_completion_io),
     .bru_completion_i(bru_completion_io),
     .lsu_completion_i(lsu_completion_io),
-    .head_o(completion_wb_io),
-    .completion_fwd_o(completion_fwd_io)
+    .head_o(completion_wb_io)
+  );
+
+  bypass bypass_i (
+    .clk(clk),
+    .rst(rst),
+    .alu_bypass_valid_i(alu_bypass_valid),
+    .alu_bypass_i(alu_bypass),
+    .mul_bypass_valid_i(mul_bypass_valid),
+    .mul_bypass_i(mul_bypass),
+    .div_bypass_valid_i(div_bypass_valid),
+    .div_bypass_i(div_bypass),
+    .bru_bypass_valid_i(bru_bypass_valid),
+    .bru_bypass_i(bru_bypass),
+    .lsu_bypass_valid_i(lsu_bypass_valid),
+    .lsu_bypass_i(lsu_bypass),
+    .preg_wreq_i(prf_write_io),
+    .pipeline_ctrl_i(pipeline_ctrl_io),
+    .status_o(bypass_status)
   );
 
   write_back write_back_i (

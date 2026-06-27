@@ -30,7 +30,7 @@ package core_conf_pkg;
   parameter bit FUSION_AUIPC_JALR_ENABLE = 1'b1;
 
   /* Reorder buffer */
-  parameter int ROB_LOG_SIZE = 6;
+  parameter int ROB_LOG_SIZE = 5;
   parameter int ROB_SIZE = 1 << ROB_LOG_SIZE;
 
   /* Issue queue */
@@ -38,7 +38,7 @@ package core_conf_pkg;
   parameter int ISSUE_QUEUE_SIZE = 1 << ISSUE_QUEUE_LOG_SIZE;
 
   /* Physical register file */
-  parameter int PREG_LOG_SIZE = 7;
+  parameter int PREG_LOG_SIZE = 6;
   parameter int PREG_SIZE = 1 << PREG_LOG_SIZE;
 
   /* Functional units */
@@ -47,7 +47,7 @@ package core_conf_pkg;
   parameter int MUL_LOG_CNT = 1;
   parameter int MUL_CNT = 1 << MUL_LOG_CNT;
   // number of cycles a multiplication takes
-  parameter int MUL_CYCLE_LOG_CNT = 4;
+  parameter int MUL_CYCLE_LOG_CNT = 16;
   parameter int MUL_CYCLE_CNT = 1 << MUL_CYCLE_LOG_CNT;
   parameter int DIV_LOG_CNT = 1;
   parameter int DIV_CNT = 1 << DIV_LOG_CNT;

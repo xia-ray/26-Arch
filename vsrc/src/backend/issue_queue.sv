@@ -34,7 +34,7 @@ module issue_queue
     input core_backend_pkg::preg_status_t preg_status_i,
     // for wakeup
     prf_write.receive preg_wreq_i,
-    completion_fwd.dst completion_fwd_i,
+    input core_backend_pkg::bypass_status_t bypass_status_i,
     // for select
     input logic alu_available_i[ALU_CNT - 1 : 0],
     input logic mul_available_i[MUL_CNT - 1 : 0],
@@ -69,16 +69,16 @@ module issue_queue
   longint unsigned perf_wait_fu_cycles;
   longint unsigned perf_rs1_wb_wakeup_cnt;
   longint unsigned perf_rs2_wb_wakeup_cnt;
-  longint unsigned perf_rs1_fwd_wakeup_cnt;
-  longint unsigned perf_rs2_fwd_wakeup_cnt;
-  longint unsigned perf_insert_rs1_fwd_ready_cnt;
-  longint unsigned perf_insert_rs2_fwd_ready_cnt;
+  longint unsigned perf_rs1_bypass_wakeup_cnt;
+  longint unsigned perf_rs2_bypass_wakeup_cnt;
+  longint unsigned perf_insert_rs1_bypass_ready_cnt;
+  longint unsigned perf_insert_rs2_bypass_ready_cnt;
 `endif
 
   issue_queue_wakeup issue_queue_wakeup_i (
     .entries_i(entries_q),
     .preg_wreq_i(preg_wreq_i),
-    .completion_fwd_i(completion_fwd_i),
+    .bypass_status_i(bypass_status_i),
     .rs1_wakeup_o(rs1_wakeup),
     .rs2_wakeup_o(rs2_wakeup)
   );
@@ -238,11 +238,11 @@ module issue_queue
       valid: 1'b1,
       rs1_ready: status[packet.reg_path.src.rs1] ||
           get_wakeup(packet.reg_path.src.rs1, wb_valid, wb_rd) ||
-          get_fwd_wakeup(packet.reg_path.src.rs1),
+          get_bypass_wakeup(packet.reg_path.src.rs1),
       rs2_ready: !packet.reg_path.src.use_rs2 ||
           status[packet.reg_path.src.rs2] ||
           get_wakeup(packet.reg_path.src.rs2, wb_valid, wb_rd) ||
-          get_fwd_wakeup(packet.reg_path.src.rs2),
+          get_bypass_wakeup(packet.reg_path.src.rs2),
       packet: packet
     };
   endfunction
@@ -260,8 +260,8 @@ module issue_queue
     return 1'b0;
   endfunction
 
-  function automatic logic get_fwd_wakeup(input core_backend_pkg::preg_addr_t rs);
-    return rs != '0 && completion_fwd_i.wake_valid[rs];
+  function automatic logic get_bypass_wakeup(input core_backend_pkg::preg_addr_t rs);
+    return rs != '0 && bypass_status_i.valid[rs];
   endfunction
 
   function automatic issue_select_packet_t get_remaining_packet(
@@ -309,10 +309,10 @@ module issue_queue
     int unsigned wait_fu_cnt;
     int unsigned rs1_wb_wakeup_cnt;
     int unsigned rs2_wb_wakeup_cnt;
-    int unsigned rs1_fwd_wakeup_cnt;
-    int unsigned rs2_fwd_wakeup_cnt;
-    int unsigned insert_rs1_fwd_ready_cnt;
-    int unsigned insert_rs2_fwd_ready_cnt;
+    int unsigned rs1_bypass_wakeup_cnt;
+    int unsigned rs2_bypass_wakeup_cnt;
+    int unsigned insert_rs1_bypass_ready_cnt;
+    int unsigned insert_rs2_bypass_ready_cnt;
     logic any_fu_ready;
 
     occupancy = 0;
@@ -322,10 +322,10 @@ module issue_queue
     wait_fu_cnt = 0;
     rs1_wb_wakeup_cnt = 0;
     rs2_wb_wakeup_cnt = 0;
-    rs1_fwd_wakeup_cnt = 0;
-    rs2_fwd_wakeup_cnt = 0;
-    insert_rs1_fwd_ready_cnt = 0;
-    insert_rs2_fwd_ready_cnt = 0;
+    rs1_bypass_wakeup_cnt = 0;
+    rs2_bypass_wakeup_cnt = 0;
+    insert_rs1_bypass_ready_cnt = 0;
+    insert_rs2_bypass_ready_cnt = 0;
     for (int i = 0; i < ISSUE_QUEUE_SIZE; i++) begin
       occupancy += int'(entries_q[i].valid);
       if (entries_q[i].valid) begin
@@ -342,8 +342,8 @@ module issue_queue
           rs1_wb_wakeup_cnt++;
         end
         if (!entries_q[i].rs1_ready &&
-            get_fwd_wakeup(entries_q[i].packet.reg_path.src.rs1)) begin
-          rs1_fwd_wakeup_cnt++;
+            get_bypass_wakeup(entries_q[i].packet.reg_path.src.rs1)) begin
+          rs1_bypass_wakeup_cnt++;
         end
         if (!entries_q[i].rs2_ready &&
             entries_q[i].packet.reg_path.src.use_rs2 &&
@@ -352,19 +352,19 @@ module issue_queue
         end
         if (!entries_q[i].rs2_ready &&
             entries_q[i].packet.reg_path.src.use_rs2 &&
-            get_fwd_wakeup(entries_q[i].packet.reg_path.src.rs2)) begin
-          rs2_fwd_wakeup_cnt++;
+            get_bypass_wakeup(entries_q[i].packet.reg_path.src.rs2)) begin
+          rs2_bypass_wakeup_cnt++;
         end
       end
     end
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
       if (core_common_pkg::issue_size_t'(i) < dispatch_i.consume_cnt) begin
-        if (get_fwd_wakeup(dispatch_i.issue_packet[i].reg_path.src.rs1)) begin
-          insert_rs1_fwd_ready_cnt++;
+        if (get_bypass_wakeup(dispatch_i.issue_packet[i].reg_path.src.rs1)) begin
+          insert_rs1_bypass_ready_cnt++;
         end
         if (dispatch_i.issue_packet[i].reg_path.src.use_rs2 &&
-            get_fwd_wakeup(dispatch_i.issue_packet[i].reg_path.src.rs2)) begin
-          insert_rs2_fwd_ready_cnt++;
+            get_bypass_wakeup(dispatch_i.issue_packet[i].reg_path.src.rs2)) begin
+          insert_rs2_bypass_ready_cnt++;
         end
       end
     end
@@ -382,10 +382,10 @@ module issue_queue
       perf_wait_fu_cycles <= '0;
       perf_rs1_wb_wakeup_cnt <= '0;
       perf_rs2_wb_wakeup_cnt <= '0;
-      perf_rs1_fwd_wakeup_cnt <= '0;
-      perf_rs2_fwd_wakeup_cnt <= '0;
-      perf_insert_rs1_fwd_ready_cnt <= '0;
-      perf_insert_rs2_fwd_ready_cnt <= '0;
+      perf_rs1_bypass_wakeup_cnt <= '0;
+      perf_rs2_bypass_wakeup_cnt <= '0;
+      perf_insert_rs1_bypass_ready_cnt <= '0;
+      perf_insert_rs2_bypass_ready_cnt <= '0;
     end else begin
       perf_insert_cnt <= perf_insert_cnt + longint'(dispatch_i.consume_cnt);
       perf_rr_issue_cnt <= perf_rr_issue_cnt + longint'(rr_packet_o.valid_cnt);
@@ -400,12 +400,14 @@ module issue_queue
       perf_wait_fu_cycles <= perf_wait_fu_cycles + longint'(wait_fu_cnt);
       perf_rs1_wb_wakeup_cnt <= perf_rs1_wb_wakeup_cnt + longint'(rs1_wb_wakeup_cnt);
       perf_rs2_wb_wakeup_cnt <= perf_rs2_wb_wakeup_cnt + longint'(rs2_wb_wakeup_cnt);
-      perf_rs1_fwd_wakeup_cnt <= perf_rs1_fwd_wakeup_cnt + longint'(rs1_fwd_wakeup_cnt);
-      perf_rs2_fwd_wakeup_cnt <= perf_rs2_fwd_wakeup_cnt + longint'(rs2_fwd_wakeup_cnt);
-      perf_insert_rs1_fwd_ready_cnt <=
-          perf_insert_rs1_fwd_ready_cnt + longint'(insert_rs1_fwd_ready_cnt);
-      perf_insert_rs2_fwd_ready_cnt <=
-          perf_insert_rs2_fwd_ready_cnt + longint'(insert_rs2_fwd_ready_cnt);
+      perf_rs1_bypass_wakeup_cnt <=
+          perf_rs1_bypass_wakeup_cnt + longint'(rs1_bypass_wakeup_cnt);
+      perf_rs2_bypass_wakeup_cnt <=
+          perf_rs2_bypass_wakeup_cnt + longint'(rs2_bypass_wakeup_cnt);
+      perf_insert_rs1_bypass_ready_cnt <=
+          perf_insert_rs1_bypass_ready_cnt + longint'(insert_rs1_bypass_ready_cnt);
+      perf_insert_rs2_bypass_ready_cnt <=
+          perf_insert_rs2_bypass_ready_cnt + longint'(insert_rs2_bypass_ready_cnt);
     end
   end
 
@@ -443,7 +445,7 @@ module issue_queue
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "inserted=%0d rr_issued=%0d full_cycles=%0d no_issue_nonempty=%0d ctrl_cnt=%0d valid_entry_cycles=%0d ready_entry_cycles=%0d wait_rs1=%0d wait_rs2=%0d wait_fu=%0d rs1_wb_wakeup=%0d rs2_wb_wakeup=%0d rs1_fwd_wakeup=%0d rs2_fwd_wakeup=%0d insert_rs1_fwd_ready=%0d insert_rs2_fwd_ready=%0d occupancy=%0d curr_occupancy=%0d free_cnt=%0d dispatch_cnt=%0d dispatch_consume=%0d select_cnt=%0d rr_cnt=%0d rr_consume=%0d wb0=%0b fwd0=%0b wake0=%0b ctrl=%0b\n",
+          "inserted=%0d rr_issued=%0d full_cycles=%0d no_issue_nonempty=%0d ctrl_cnt=%0d valid_entry_cycles=%0d ready_entry_cycles=%0d wait_rs1=%0d wait_rs2=%0d wait_fu=%0d rs1_wb_wakeup=%0d rs2_wb_wakeup=%0d rs1_bypass_wakeup=%0d rs2_bypass_wakeup=%0d insert_rs1_bypass_ready=%0d insert_rs2_bypass_ready=%0d occupancy=%0d curr_occupancy=%0d free_cnt=%0d dispatch_cnt=%0d dispatch_consume=%0d select_cnt=%0d rr_cnt=%0d rr_consume=%0d wb0=%0b bypass0=%0b ctrl=%0b\n",
 `ifndef SYNTHESIS
           perf_insert_cnt,
           perf_rr_issue_cnt,
@@ -457,10 +459,10 @@ module issue_queue
           perf_wait_fu_cycles,
           perf_rs1_wb_wakeup_cnt,
           perf_rs2_wb_wakeup_cnt,
-          perf_rs1_fwd_wakeup_cnt,
-          perf_rs2_fwd_wakeup_cnt,
-          perf_insert_rs1_fwd_ready_cnt,
-          perf_insert_rs2_fwd_ready_cnt,
+          perf_rs1_bypass_wakeup_cnt,
+          perf_rs2_bypass_wakeup_cnt,
+          perf_insert_rs1_bypass_ready_cnt,
+          perf_insert_rs2_bypass_ready_cnt,
           perf_valid_entry_cycles,
 `else
           0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -473,8 +475,7 @@ module issue_queue
           rr_packet_o.valid_cnt,
           rr_packet_o.consume_cnt,
           preg_wreq_i.valid[0],
-          completion_fwd_i.valid[0],
-          completion_fwd_i.wake_valid[0],
+          bypass_status_i.valid[0],
           dispatch_i.ctrl
         )
       );

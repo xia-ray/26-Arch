@@ -13,13 +13,16 @@
 module alu
   import core_backend_pkg::alu_exec_packet_t;
   import core_backend_pkg::completion_packet_t;
+  import core_backend_pkg::bypass_emit_t;
   #(
     parameter int unsigned AluIdx = 0
   )
 (
     input logic clk, rst,
     rr_alu_reg.dst exec_packet_i,
-    fu_completion_reg.src completion_packet_o
+    fu_completion_reg.src completion_packet_o,
+    output logic bypass_valid_o,
+    output bypass_emit_t bypass_o
 );
 
   completion_packet_t completion_packet_d, completion_packet_q;
@@ -37,6 +40,8 @@ module alu
     // default
     completion_packet_d = completion_packet_q;
     valid_d = valid_q;
+    bypass_valid_o = 1'b0;
+    bypass_o = '0;
 
     ready = !valid_q || completion_packet_o.consume[AluIdx];
     next_packet = get_completion_packet(exec_packet_i.exec_packet[AluIdx]);
@@ -51,6 +56,8 @@ module alu
     if (exec_packet_i.valid[AluIdx] && exec_packet_i.consume[AluIdx]) begin
       completion_packet_d = next_packet;
       valid_d = 1'b1;
+      bypass_valid_o = next_packet.dst_reg.wen && next_packet.dst_reg.rd != '0;
+      bypass_o = get_bypass_packet(next_packet);
     end
 
     // control overwrite
@@ -61,6 +68,17 @@ module alu
       end else begin
         completion_packet_d =
             packet_after_ctrl(completion_packet_d, completion_packet_o.ctrl_data[AluIdx]);
+      end
+    end
+    if (completion_packet_o.ctrl[AluIdx] && bypass_valid_o) begin
+      if (is_flushed(
+          completion_packet_o.ctrl[AluIdx], completion_packet_o.ctrl_data[AluIdx], bypass_o.spec_mask
+      )) begin
+        bypass_valid_o = 1'b0;
+        bypass_o = '0;
+      end else begin
+        bypass_o.spec_mask =
+            core_backend_pkg::ctrl_apply_mask(completion_packet_o.ctrl_data[AluIdx], bypass_o.spec_mask);
       end
     end
   end
@@ -103,6 +121,10 @@ module alu
       rob_idx: packet.rob_idx,
       instr_mask: packet.instr_mask
     };
+  endfunction
+
+  function automatic bypass_emit_t get_bypass_packet(input completion_packet_t packet);
+    return '{data: packet.dst_data, rd: packet.dst_reg.rd, spec_mask: packet.instr_mask};
   endfunction
 
   function automatic common::word_t get_result(input alu_exec_packet_t packet);
