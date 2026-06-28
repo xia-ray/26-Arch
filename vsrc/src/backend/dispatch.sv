@@ -17,11 +17,16 @@ module dispatch
   import core_backend_pkg::issue_packet_t;
 (
     input logic clk, rst,
+    // pipeline register
     frontend_backend_reg.dst instr_packet_i,
-    dispatch_iq_reg.src issue_packet_o,
+    dispatch_rr_reg.src issue_packet_o,
+    // rob
     rob_dispatch.req rob_dispatch_io,
+    // rat
     rat_dispatch.req rat_dispatch_io,
+    // lsq
     lsq_dispatch.req lsq_dispatch_io,
+    // spec ctrl
     input core_backend_pkg::spec_tag_t curr_spec_tag_o,
     spec_step.req step_io
 );
@@ -404,7 +409,7 @@ module dispatch
       core_log_pkg::file_log(
         "dispatch",
         $sformatf(
-          "in_valid_cnt=%0d in_consume=%0d pipe_valid=%0d pipe_valid_d=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step_valid=%0b ctrl=%0b\n",
+          "in_valid_cnt=%0d in_consume=%0d pipe_valid=%0d pipe_valid_d=%0d rat_req=%0d rat_free=%0d rob_free=%0d lsq_free=%0d step_valid=%0b pc0=%016h instr0=%08h ctrl=%0b\n",
           instr_packet_i.valid_cnt,
           instr_packet_i.consume_cnt,
           valid_cnt_q,
@@ -414,6 +419,8 @@ module dispatch
           rob_dispatch_io.free_cnt,
           lsq_dispatch_io.free_cnt,
           step_io.valid,
+          instr_packet_i.instr_packet[0].pc,
+          instr_packet_i.instr_packet[0].instr_word,
           issue_packet_o.ctrl
         )
       );

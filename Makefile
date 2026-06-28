@@ -97,6 +97,9 @@ test-coremark: sim-fast
 test-coremark-extra: sim-fast
 	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/coremark-extra-test.bin $(VOPT) || true
 
+test-probe: sim-fast
+	TEST=sys ./build/emu --diff $(NEMU_HOME)/riscv64-nemu-interpreter-so -i ./ready-to-run/custom/pipeline-probe-test.bin $(VOPT) || true
+
 clean:
 	rm -rf build
 

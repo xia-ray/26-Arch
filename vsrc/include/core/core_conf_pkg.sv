@@ -47,7 +47,7 @@ package core_conf_pkg;
   parameter int MUL_LOG_CNT = 1;
   parameter int MUL_CNT = 1 << MUL_LOG_CNT;
   // number of cycles a multiplication takes
-  parameter int MUL_CYCLE_LOG_CNT = 16;
+  parameter int MUL_CYCLE_LOG_CNT = 4;
   parameter int MUL_CYCLE_CNT = 1 << MUL_CYCLE_LOG_CNT;
   parameter int DIV_LOG_CNT = 1;
   parameter int DIV_CNT = 1 << DIV_LOG_CNT;

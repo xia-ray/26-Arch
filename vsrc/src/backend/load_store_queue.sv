@@ -173,6 +173,31 @@ module load_store_queue
       entries_d[lsu_idx].issued = 1'b1;
     end
 
+    has_older_store = 1'b0;
+    has_older_load = 1'b0;
+    for (int off = 0; off < LSQ_SIZE; off++) begin
+      core_backend_pkg::lsq_idx_t entry_idx;
+
+      if (core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_q, tail_ptr_q)) begin
+        entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_q + core_backend_pkg::lsq_ptr_t'(off));
+        if (entries_q[entry_idx].valid) begin
+          unique case (entries_q[entry_idx].ls_type)
+            core_common_pkg::LS_STORE: begin
+              entries_d[entry_idx].possible_hazard = has_older_store;
+              has_older_store = 1'b1;
+            end
+            core_common_pkg::LS_LOAD: begin
+              entries_d[entry_idx].possible_hazard = has_older_store || has_older_load;
+              has_older_load = 1'b1;
+            end
+            default: begin
+              entries_d[entry_idx].possible_hazard = 1'b0;
+            end
+          endcase
+        end
+      end
+    end
+
     for (int i = 0; i < LSU_CNT; i++) begin
       if (data_update_i.valid[i]) begin
         entries_d[data_update_i.entry_idx[i]].data = data_update_i.data[i];
@@ -193,32 +218,6 @@ module load_store_queue
           get_count(head_ptr_d, tail_ptr_d) != '0) begin
         entries_d[head_ptr_d[core_conf_pkg::LSQ_LOG_SIZE - 1 : 0]] = '0;
         head_ptr_d++;
-      end
-    end
-
-    for (int i = 0; i < LSQ_SIZE; i++) begin
-      entries_d[i].possible_hazard = 1'b0;
-    end
-    for (int off = 0; off < LSQ_SIZE; off++) begin
-      core_backend_pkg::lsq_idx_t entry_idx;
-
-      if (core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_d, tail_ptr_d)) begin
-        entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_d + core_backend_pkg::lsq_ptr_t'(off));
-        if (entries_d[entry_idx].valid) begin
-          unique case (entries_d[entry_idx].ls_type)
-            core_common_pkg::LS_STORE: begin
-              entries_d[entry_idx].possible_hazard = has_older_store;
-              has_older_store = 1'b1;
-            end
-            core_common_pkg::LS_LOAD: begin
-              entries_d[entry_idx].possible_hazard = has_older_store || has_older_load;
-              has_older_load = 1'b1;
-            end
-            default: begin
-              entries_d[entry_idx].possible_hazard = 1'b0;
-            end
-          endcase
-        end
       end
     end
 
@@ -251,33 +250,6 @@ module load_store_queue
       for (int i = 0; i < LSQ_SIZE; i++) begin
         if (!is_live_idx(core_backend_pkg::lsq_idx_t'(i), head_ptr_q, recover_i.lsq_tail)) begin
           entries_d[i] = '0;
-        end
-      end
-      has_older_store = 1'b0;
-      has_older_load = 1'b0;
-      for (int i = 0; i < LSQ_SIZE; i++) begin
-        entries_d[i].possible_hazard = 1'b0;
-      end
-      for (int off = 0; off < LSQ_SIZE; off++) begin
-        core_backend_pkg::lsq_idx_t entry_idx;
-
-        if (core_backend_pkg::lsq_size_t'(off) < get_count(head_ptr_d, tail_ptr_d)) begin
-          entry_idx = core_backend_pkg::lsq_idx_t'(head_ptr_d + core_backend_pkg::lsq_ptr_t'(off));
-          if (entries_d[entry_idx].valid) begin
-            unique case (entries_d[entry_idx].ls_type)
-              core_common_pkg::LS_STORE: begin
-                entries_d[entry_idx].possible_hazard = has_older_store;
-                has_older_store = 1'b1;
-              end
-              core_common_pkg::LS_LOAD: begin
-                entries_d[entry_idx].possible_hazard = has_older_store || has_older_load;
-                has_older_load = 1'b1;
-              end
-              default: begin
-                entries_d[entry_idx].possible_hazard = 1'b0;
-              end
-            endcase
-          end
         end
       end
     end

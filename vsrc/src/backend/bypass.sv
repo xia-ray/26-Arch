@@ -29,7 +29,7 @@ module bypass
     input bypass_emit_t bru_bypass_i[BRU_CNT - 1 : 0],
     input logic lsu_bypass_valid_i[LSU_CNT - 1 : 0],
     input bypass_emit_t lsu_bypass_i[LSU_CNT - 1 : 0],
-    prf_write.receive preg_wreq_i,
+    bypass_free.receive free_i,
     pipeline_ctrl.receive pipeline_ctrl_i,
     output core_backend_pkg::bypass_status_t status_o
 );
@@ -65,9 +65,9 @@ module bypass
 
     // normal dataflow
     for (int i = 0; i < core_conf_pkg::ISSUE_WIDTH; i++) begin
-      if (preg_wreq_i.valid[i] && preg_wreq_i.rd[i] != '0) begin
-        valid_d[preg_wreq_i.rd[i]] = 1'b0;
-        entry_d[preg_wreq_i.rd[i]] = '0;
+      if (free_i.valid[i] && free_i.rd[i] != '0) begin
+        valid_d[free_i.rd[i]] = 1'b0;
+        entry_d[free_i.rd[i]] = '0;
       end
     end
 
@@ -207,11 +207,11 @@ module bypass
       core_log_pkg::file_log(
         "bypass",
         $sformatf(
-          "occupancy=%0d insert_alu0=%0b insert_lsu0=%0b wb0=%0b ctrl=%0b\n",
+          "occupancy=%0d insert_alu0=%0b insert_lsu0=%0b free0=%0b ctrl=%0b\n",
           occupancy,
           alu_bypass_valid_i[0],
           lsu_bypass_valid_i[0],
-          preg_wreq_i.valid[0],
+          free_i.valid[0],
           pipeline_ctrl_i.valid
         )
       );

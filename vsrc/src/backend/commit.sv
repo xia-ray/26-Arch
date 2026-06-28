@@ -344,9 +344,12 @@ module commit
       core_log_pkg::file_log(
         "commit",
         $sformatf(
-          "rob_valid=%0d rob_cmt=%0d lsq_valid=%0d lsq_cmt=%0d creg0=%0b rd0=%0d data0=%016h rat_free=%0d store0=%0b store_done0=%0b store_pending=%0b\n",
+          "rob_valid=%0d rob_cmt=%0d rob0=%0d pc0=%016h instr0=%08h lsq_valid=%0d lsq_cmt=%0d creg0=%0b rd0=%0d data0=%016h rat_free=%0d store0=%0b store_done0=%0b store_pending=%0b\n",
           rob_cmt_req_io.valid_cnt,
           rob_cmt_req_io.cmt_cnt,
+          rob_cmt_req_io.entries[0].idx,
+          rob_cmt_req_io.entries[0].pc,
+          rob_cmt_req_io.entries[0].instr_word,
           lsq_cmt_req_io.valid_cnt,
           lsq_cmt_req_io.cmt_cnt,
           creg_wreq_o.valid[0],

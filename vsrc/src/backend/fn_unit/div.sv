@@ -19,7 +19,7 @@ module div
   )
 (
     input logic clk, rst,
-    rr_div_reg.dst exec_packet_i,
+    iq_div_reg.dst exec_packet_i,
     fu_completion_reg.src completion_packet_o,
     output logic bypass_valid_o,
     output bypass_emit_t bypass_o
@@ -353,10 +353,14 @@ module div
       core_log_pkg::file_log(
         "div",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b busy=%0b step=%0d valid=%0b valid_d=%0b complete_consume=%0b rob=%0d rd=%0d data=%016h ctrl=%0b\n",
+          "idx=%0d in_valid=%0b in_consume=%0b pc=%016h rob=%0d busy=%0b step=%0d valid=%0b valid_d=%0b complete_consume=%0b complete_rob=%0d rd=%0d data=%016h ctrl=%0b\n",
           DivIdx,
           exec_packet_i.valid[DivIdx],
           exec_packet_i.consume[DivIdx],
+          exec_packet_i.valid[DivIdx] && exec_packet_i.consume[DivIdx] ?
+              exec_packet_i.exec_packet[DivIdx].src_data.pc : packet_q.src_data.pc,
+          exec_packet_i.valid[DivIdx] && exec_packet_i.consume[DivIdx] ?
+              exec_packet_i.exec_packet[DivIdx].rob_idx : packet_q.rob_idx,
           busy_q,
           step_cnt_q,
           valid_q,

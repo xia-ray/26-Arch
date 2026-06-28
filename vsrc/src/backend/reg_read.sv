@@ -13,361 +13,279 @@
 
 module reg_read
   import core_conf_pkg::ISSUE_WIDTH;
-  import core_conf_pkg::ALU_CNT;
-  import core_conf_pkg::MUL_CNT;
-  import core_conf_pkg::DIV_CNT;
-  import core_conf_pkg::BRU_CNT;
-  import core_conf_pkg::LSU_CNT;
   import core_backend_pkg::issue_packet_t;
-  import core_backend_pkg::issue_select_packet_t;
+  import core_backend_pkg::rr_iq_packet_t;
 (
     input logic clk, rst,
-    iq_rr_reg.dst issue_packet_i,
-    rr_alu_reg.src alu_exec_o,
-    rr_mul_reg.src mul_exec_o,
-    rr_div_reg.src div_exec_o,
-    rr_bru_reg.src bru_exec_o,
-    rr_addr_gen_reg.src addr_gen_exec_o,
-    input core_backend_pkg::bypass_status_t bypass_status_i,
-    prf_read.req preg_read_o
+    // pipeline register
+    dispatch_rr_reg.dst issue_packet_i,
+    rr_iq_reg.src rr_iq_o,
+    // prf read
+    prf_read.req preg_read_o,
+    // bypass
+    input core_backend_pkg::bypass_status_t bypass_status_i
 );
+
+  rr_iq_packet_t packet_d[ISSUE_WIDTH];
+  core_common_pkg::issue_size_t valid_cnt_d;
 
 `ifndef SYNTHESIS
   longint unsigned perf_input_cnt;
   longint unsigned perf_consume_cnt;
-  longint unsigned perf_alu_out_cnt;
-  longint unsigned perf_mul_out_cnt;
-  longint unsigned perf_div_out_cnt;
-  longint unsigned perf_bru_out_cnt;
-  longint unsigned perf_addr_gen_out_cnt;
+  longint unsigned perf_output_cnt;
   longint unsigned perf_ctrl_cnt;
 `endif
 
   always_comb begin
-    issue_select_packet_t select_packet;
-    issue_packet_t packet;
-    common::word_t data1;
-    common::word_t data2;
-    int lane_idx;
-    logic issued[ISSUE_WIDTH];
-    logic prefix_consumed;
+    core_common_pkg::issue_size_t consume_cnt;
+    core_common_pkg::issue_size_t accept_cnt;
+    logic rr_iq_empty_or_consumed;
+    rr_iq_packet_t remaining_packet[ISSUE_WIDTH];
+    rr_iq_packet_t ctrl_packet[ISSUE_WIDTH];
+    core_common_pkg::issue_size_t ctrl_cnt;
+    logic [core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0] ctrl_idx;
 
     // default
+    packet_d = rr_iq_o.packet;
+    valid_cnt_d = rr_iq_o.valid_cnt;
+    consume_cnt = rr_iq_o.consume_cnt;
+    accept_cnt = '0;
+    rr_iq_empty_or_consumed = 1'b0;
+    remaining_packet = '{default: '0};
+    ctrl_packet = '{default: '0};
+    ctrl_cnt = '0;
+    ctrl_idx = '0;
+
     issue_packet_i.consume_cnt = '0;
-    issue_packet_i.ctrl = 1'b0;
-    issue_packet_i.ctrl_data = '0;
+    issue_packet_i.ctrl = rr_iq_o.ctrl;
+    issue_packet_i.ctrl_data = rr_iq_o.ctrl_data;
+
+    if (consume_cnt > rr_iq_o.valid_cnt) begin
+      consume_cnt = rr_iq_o.valid_cnt;
+    end
+    rr_iq_empty_or_consumed = rr_iq_o.valid_cnt == '0 || consume_cnt == rr_iq_o.valid_cnt;
+
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      preg_read_o.rs1[i] = '0;
-      preg_read_o.rs2[i] = '0;
+      remaining_packet[i] = get_remaining_packet(rr_iq_o.packet, consume_cnt, i);
     end
-    for (int i = 0; i < ALU_CNT; i++) begin
-      alu_exec_o.valid[i] = 1'b0;
-      alu_exec_o.exec_packet[i] = '0;
+
+    for (int i = 0; i < ISSUE_WIDTH; i++) begin
+      if (rr_iq_empty_or_consumed) begin
+        preg_read_o.rs1[i] = issue_packet_i.issue_packet[i].reg_path.src.rs1;
+        preg_read_o.rs2[i] = issue_packet_i.issue_packet[i].reg_path.src.use_rs2 ?
+            issue_packet_i.issue_packet[i].reg_path.src.rs2 :
+            '0;
+      end else begin
+        preg_read_o.rs1[i] = remaining_packet[i].packet.reg_path.src.rs1;
+        preg_read_o.rs2[i] = remaining_packet[i].packet.reg_path.src.use_rs2 ?
+            remaining_packet[i].packet.reg_path.src.rs2 :
+            '0;
+      end
     end
-    for (int i = 0; i < MUL_CNT; i++) begin
-      mul_exec_o.valid[i] = 1'b0;
-      mul_exec_o.exec_packet[i] = '0;
-    end
-    for (int i = 0; i < DIV_CNT; i++) begin
-      div_exec_o.valid[i] = 1'b0;
-      div_exec_o.exec_packet[i] = '0;
-    end
-    for (int i = 0; i < BRU_CNT; i++) begin
-      bru_exec_o.valid[i] = 1'b0;
-      bru_exec_o.exec_packet[i] = '0;
-    end
-    for (int i = 0; i < LSU_CNT; i++) begin
-      addr_gen_exec_o.valid[i] = 1'b0;
-      addr_gen_exec_o.exec_packet[i] = '0;
-    end
-    issued = '{default: 1'b0};
-    prefix_consumed = 1'b1;
 
     // normal dataflow
+    valid_cnt_d = rr_iq_o.valid_cnt - consume_cnt;
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      preg_read_o.rs1[i] = issue_packet_i.issue_packet[i].packet.reg_path.src.rs1;
-      preg_read_o.rs2[i] = issue_packet_i.issue_packet[i].packet.reg_path.src.rs2;
+      packet_d[i] = remaining_packet[i];
+      if (core_common_pkg::issue_size_t'(i) < valid_cnt_d) begin
+        packet_d[i] = refresh_packet(
+          remaining_packet[i],
+          preg_read_o.data1[i],
+          preg_read_o.data2[i],
+          preg_read_o.ready1[i],
+          preg_read_o.ready2[i]
+        );
+      end
     end
 
-    for (int i = 0; i < ISSUE_WIDTH; i++) begin
-      select_packet = issue_packet_i.issue_packet[i];
-      packet = select_packet.packet;
-      lane_idx = int'(select_packet.lane);
-      data1 = get_src_data(packet.reg_path.src.rs1, preg_read_o.data1[i]);
-      data2 = packet.reg_path.src.use_rs2 ?
-          get_src_data(packet.reg_path.src.rs2, preg_read_o.data2[i]) :
-          packet.reg_path.src.imm;
-
-      if (prefix_consumed && core_common_pkg::issue_size_t'(i) < issue_packet_i.valid_cnt) begin
-        unique case (packet.instr.instr_type)
-          core_common_pkg::INSTR_ALU: begin
-            alu_exec_o.valid[lane_idx] = 1'b1;
-            alu_exec_o.exec_packet[lane_idx] = make_alu_packet(packet, data1, data2);
-            issued[i] = alu_exec_o.consume[lane_idx];
-          end
-          core_common_pkg::INSTR_MUL: begin
-            mul_exec_o.valid[lane_idx] = 1'b1;
-            mul_exec_o.exec_packet[lane_idx] = make_mul_packet(packet, data1, data2);
-            issued[i] = mul_exec_o.consume[lane_idx];
-          end
-          core_common_pkg::INSTR_DIV: begin
-            div_exec_o.valid[lane_idx] = 1'b1;
-            div_exec_o.exec_packet[lane_idx] = make_div_packet(packet, data1, data2);
-            issued[i] = div_exec_o.consume[lane_idx];
-          end
-          core_common_pkg::INSTR_BR: begin
-            bru_exec_o.valid[lane_idx] = 1'b1;
-            bru_exec_o.exec_packet[lane_idx] = make_bru_packet(packet, data1, data2);
-            issued[i] = bru_exec_o.consume[lane_idx];
-          end
-          core_common_pkg::INSTR_LS: begin
-            addr_gen_exec_o.valid[lane_idx] = 1'b1;
-            addr_gen_exec_o.exec_packet[lane_idx] = make_addr_gen_packet(packet, data1, data2);
-            issued[i] = addr_gen_exec_o.consume[lane_idx];
-          end
-          default: begin
-          end
-        endcase
-
-        if (issued[i]) begin
-          issue_packet_i.consume_cnt++;
-        end else begin
-          prefix_consumed = 1'b0;
+    if (rr_iq_empty_or_consumed) begin
+      accept_cnt = issue_packet_i.valid_cnt;
+      issue_packet_i.consume_cnt = accept_cnt;
+      valid_cnt_d = accept_cnt;
+      packet_d = '{default: '0};
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        if (core_common_pkg::issue_size_t'(i) < accept_cnt) begin
+          packet_d[i] = make_rr_iq_packet(
+            issue_packet_i.issue_packet[i],
+            preg_read_o.data1[i],
+            preg_read_o.data2[i],
+            preg_read_o.ready1[i],
+            preg_read_o.ready2[i]
+          );
         end
       end
     end
 
     // control overwrite
-    for (int i = 0; i < ALU_CNT; i++) begin
-      if (alu_exec_o.ctrl[i]) begin
-        issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = alu_exec_o.ctrl_data[i];
-      end
-    end
-    for (int i = 0; i < MUL_CNT; i++) begin
-      if (mul_exec_o.ctrl[i]) begin
-        issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = mul_exec_o.ctrl_data[i];
-      end
-    end
-    for (int i = 0; i < DIV_CNT; i++) begin
-      if (div_exec_o.ctrl[i]) begin
-        issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = div_exec_o.ctrl_data[i];
-      end
-    end
-    for (int i = 0; i < BRU_CNT; i++) begin
-      if (bru_exec_o.ctrl[i]) begin
-        issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = bru_exec_o.ctrl_data[i];
-      end
-    end
-    for (int i = 0; i < LSU_CNT; i++) begin
-      if (addr_gen_exec_o.ctrl[i]) begin
-        issue_packet_i.ctrl = 1'b1;
-        issue_packet_i.ctrl_data = addr_gen_exec_o.ctrl_data[i];
-      end
-    end
     if (issue_packet_i.ctrl) begin
-      for (int i = 0; i < ALU_CNT; i++) begin
-        if (alu_exec_o.valid[i]) begin
+      for (int i = 0; i < ISSUE_WIDTH; i++) begin
+        if (core_common_pkg::issue_size_t'(i) < valid_cnt_d) begin
           if (core_backend_pkg::ctrl_flush_packet(
-              issue_packet_i.ctrl_data, alu_exec_o.exec_packet[i].instr_mask)) begin
-            alu_exec_o.valid[i] = 1'b0;
-            alu_exec_o.exec_packet[i] = '0;
+              issue_packet_i.ctrl_data, packet_d[i].packet.instr_mask)) begin
+            packet_d[i] = '0;
           end else begin
-            alu_exec_o.exec_packet[i].instr_mask =
+            ctrl_idx = ctrl_cnt[core_conf_pkg::ISSUE_LOG_WIDTH - 1 : 0];
+            ctrl_packet[ctrl_idx] = packet_d[i];
+            ctrl_packet[ctrl_idx].packet.instr_mask =
                 core_backend_pkg::ctrl_apply_mask(
-                  issue_packet_i.ctrl_data, alu_exec_o.exec_packet[i].instr_mask
+                  issue_packet_i.ctrl_data, packet_d[i].packet.instr_mask
                 );
+            ctrl_cnt++;
           end
         end
       end
-      for (int i = 0; i < MUL_CNT; i++) begin
-        if (mul_exec_o.valid[i]) begin
-          if (core_backend_pkg::ctrl_flush_packet(
-              issue_packet_i.ctrl_data, mul_exec_o.exec_packet[i].instr_mask)) begin
-            mul_exec_o.valid[i] = 1'b0;
-            mul_exec_o.exec_packet[i] = '0;
-          end else begin
-            mul_exec_o.exec_packet[i].instr_mask =
-                core_backend_pkg::ctrl_apply_mask(
-                  issue_packet_i.ctrl_data, mul_exec_o.exec_packet[i].instr_mask
-                );
-          end
-        end
-      end
-      for (int i = 0; i < DIV_CNT; i++) begin
-        if (div_exec_o.valid[i]) begin
-          if (core_backend_pkg::ctrl_flush_packet(
-              issue_packet_i.ctrl_data, div_exec_o.exec_packet[i].instr_mask)) begin
-            div_exec_o.valid[i] = 1'b0;
-            div_exec_o.exec_packet[i] = '0;
-          end else begin
-            div_exec_o.exec_packet[i].instr_mask =
-                core_backend_pkg::ctrl_apply_mask(
-                  issue_packet_i.ctrl_data, div_exec_o.exec_packet[i].instr_mask
-                );
-          end
-        end
-      end
-      for (int i = 0; i < BRU_CNT; i++) begin
-        if (bru_exec_o.valid[i]) begin
-          if (core_backend_pkg::ctrl_flush_packet(
-              issue_packet_i.ctrl_data, bru_exec_o.exec_packet[i].instr_mask)) begin
-            bru_exec_o.valid[i] = 1'b0;
-            bru_exec_o.exec_packet[i] = '0;
-          end else begin
-            bru_exec_o.exec_packet[i].instr_mask =
-                core_backend_pkg::ctrl_apply_mask(
-                  issue_packet_i.ctrl_data, bru_exec_o.exec_packet[i].instr_mask
-                );
-          end
-        end
-      end
-      for (int i = 0; i < LSU_CNT; i++) begin
-        if (addr_gen_exec_o.valid[i]) begin
-          if (core_backend_pkg::ctrl_flush_packet(
-              issue_packet_i.ctrl_data, addr_gen_exec_o.exec_packet[i].instr_mask)) begin
-            addr_gen_exec_o.valid[i] = 1'b0;
-            addr_gen_exec_o.exec_packet[i] = '0;
-          end else begin
-            addr_gen_exec_o.exec_packet[i].instr_mask =
-                core_backend_pkg::ctrl_apply_mask(
-                  issue_packet_i.ctrl_data, addr_gen_exec_o.exec_packet[i].instr_mask
-                );
-          end
-        end
-      end
+      packet_d = ctrl_packet;
+      valid_cnt_d = ctrl_cnt;
     end
   end
 
-  function automatic core_backend_pkg::pdata_src_t make_src_data(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
-  );
-    return '{data1: data1, data2: data2, imm: packet.reg_path.src.imm, pc: packet.pc};
-  endfunction
-
-  function automatic common::word_t get_src_data(
-    input core_backend_pkg::preg_addr_t rs,
-    input common::word_t prf_data
-  );
-    if (rs != '0 && bypass_status_i.valid[rs]) begin
-      return bypass_status_i.data[rs];
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      rr_iq_o.packet <= '{default: '0};
+      rr_iq_o.valid_cnt <= '0;
+    end else begin
+      rr_iq_o.packet <= packet_d;
+      rr_iq_o.valid_cnt <= valid_cnt_d;
     end
-    return prf_data;
+  end
+
+  function automatic rr_iq_packet_t make_rr_iq_packet(
+    input issue_packet_t packet,
+    input common::word_t prf_data1,
+    input common::word_t prf_data2,
+    input logic prf_ready1,
+    input logic prf_ready2
+  );
+    rr_iq_packet_t rr_iq_packet;
+    common::word_t rs1_data;
+    common::word_t rs2_data;
+    logic rs1_data_valid;
+    logic rs2_data_valid;
+
+    rs1_data_valid = get_forward_data(packet.reg_path.src.rs1, rs1_data);
+    if (!rs1_data_valid && prf_ready1) begin
+      rs1_data_valid = 1'b1;
+      rs1_data = prf_data1;
+    end
+
+    rs2_data_valid = 1'b0;
+    rs2_data = '0;
+    if (!packet.reg_path.src.use_rs2) begin
+      rs2_data_valid = 1'b1;
+      rs2_data = packet.reg_path.src.imm;
+    end else begin
+      rs2_data_valid = get_forward_data(packet.reg_path.src.rs2, rs2_data);
+      if (!rs2_data_valid && prf_ready2) begin
+        rs2_data_valid = 1'b1;
+        rs2_data = prf_data2;
+      end
+    end
+
+    rr_iq_packet = '{
+      valid: 1'b1,
+      rs1_ready: prf_ready1 || rs1_data_valid,
+      rs2_ready: !packet.reg_path.src.use_rs2 ||
+          prf_ready2 ||
+          rs2_data_valid,
+      rs1_data_valid: rs1_data_valid,
+      rs2_data_valid: rs2_data_valid,
+      rs1_data: rs1_data,
+      rs2_data: rs2_data,
+      packet: packet
+    };
+    return rr_iq_packet;
   endfunction
 
-  function automatic core_backend_pkg::alu_exec_packet_t make_alu_packet(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
+  function automatic rr_iq_packet_t refresh_packet(
+    input rr_iq_packet_t packet_i,
+    input common::word_t prf_data1,
+    input common::word_t prf_data2,
+    input logic prf_ready1,
+    input logic prf_ready2
   );
-    return '{
-      src_data: make_src_data(packet, data1, data2),
-      dst_reg: packet.reg_path.dst,
-      instr: packet.instr.instr.alu_instr,
-      rob_idx: packet.rob_idx,
-      instr_mask: packet.instr_mask
-    };
+    rr_iq_packet_t packet;
+    common::word_t data;
+    logic data_valid;
+
+    packet = packet_i;
+    data = '0;
+    data_valid = 1'b0;
+
+    if (packet.valid && !packet.rs1_data_valid) begin
+      data_valid = get_forward_data(packet.packet.reg_path.src.rs1, data);
+      if (data_valid) begin
+        packet.rs1_ready = 1'b1;
+        packet.rs1_data_valid = 1'b1;
+        packet.rs1_data = data;
+      end else if (prf_ready1) begin
+        packet.rs1_ready = 1'b1;
+        packet.rs1_data_valid = 1'b1;
+        packet.rs1_data = prf_data1;
+      end
+    end
+
+    if (packet.valid && !packet.rs2_data_valid) begin
+      if (!packet.packet.reg_path.src.use_rs2) begin
+        packet.rs2_ready = 1'b1;
+        packet.rs2_data_valid = 1'b1;
+        packet.rs2_data = packet.packet.reg_path.src.imm;
+      end else begin
+        data_valid = get_forward_data(packet.packet.reg_path.src.rs2, data);
+        if (data_valid) begin
+          packet.rs2_ready = 1'b1;
+          packet.rs2_data_valid = 1'b1;
+          packet.rs2_data = data;
+        end else if (prf_ready2) begin
+          packet.rs2_ready = 1'b1;
+          packet.rs2_data_valid = 1'b1;
+          packet.rs2_data = prf_data2;
+        end
+      end
+    end
+
+    return packet;
   endfunction
 
-  function automatic core_backend_pkg::mul_exec_packet_t make_mul_packet(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
+  function automatic logic get_forward_data(
+    input core_backend_pkg::preg_addr_t rs,
+    output common::word_t data
   );
-    return '{
-      src_data: make_src_data(packet, data1, data2),
-      dst_reg: packet.reg_path.dst,
-      instr: packet.instr.instr.mul_instr,
-      rob_idx: packet.rob_idx,
-      instr_mask: packet.instr_mask
-    };
+    data = '0;
+    if (rs == '0) begin
+      return 1'b1;
+    end
+    if (bypass_status_i.valid[rs]) begin
+      data = bypass_status_i.data[rs];
+      return 1'b1;
+    end
+    return 1'b0;
   endfunction
 
-  function automatic core_backend_pkg::div_exec_packet_t make_div_packet(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
+  function automatic rr_iq_packet_t get_remaining_packet(
+    input rr_iq_packet_t packet[ISSUE_WIDTH],
+    input core_common_pkg::issue_size_t consume_cnt,
+    input int idx
   );
-    return '{
-      src_data: make_src_data(packet, data1, data2),
-      dst_reg: packet.reg_path.dst,
-      instr: packet.instr.instr.div_instr,
-      rob_idx: packet.rob_idx,
-      instr_mask: packet.instr_mask
-    };
-  endfunction
+    int src_idx;
 
-  function automatic core_backend_pkg::bru_exec_packet_t make_bru_packet(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
-  );
-    return '{
-      src_data: make_src_data(packet, data1, data2),
-      dst_reg: packet.reg_path.dst,
-      instr: packet.instr.instr.br_instr,
-      rob_idx: packet.rob_idx,
-      instr_mask: packet.instr_mask,
-      spec_mask: packet.spec_mask
-    };
-  endfunction
-
-  function automatic core_backend_pkg::addr_gen_exec_packet_t make_addr_gen_packet(
-    input issue_packet_t packet,
-    input common::word_t data1,
-    input common::word_t data2
-  );
-    return '{
-      src_data: make_src_data(packet, data1, data2),
-      dst_reg: packet.reg_path.dst,
-      instr: packet.instr.instr.ls_instr,
-      rob_idx: packet.rob_idx,
-      lsq_idx: packet.lsq_idx,
-      instr_mask: packet.instr_mask
-    };
+    src_idx = idx + int'(consume_cnt);
+    if (src_idx < ISSUE_WIDTH) begin
+      return packet[src_idx];
+    end
+    return '0;
   endfunction
 
 `ifndef SYNTHESIS
   always_ff @(posedge clk) begin
-    int unsigned alu_out_cnt;
-    int unsigned mul_out_cnt;
-    int unsigned div_out_cnt;
-    int unsigned bru_out_cnt;
-    int unsigned addr_gen_out_cnt;
-
-    alu_out_cnt = 0;
-    mul_out_cnt = 0;
-    div_out_cnt = 0;
-    bru_out_cnt = 0;
-    addr_gen_out_cnt = 0;
-    for (int i = 0; i < ALU_CNT; i++) alu_out_cnt += int'(alu_exec_o.valid[i]);
-    for (int i = 0; i < MUL_CNT; i++) mul_out_cnt += int'(mul_exec_o.valid[i]);
-    for (int i = 0; i < DIV_CNT; i++) div_out_cnt += int'(div_exec_o.valid[i]);
-    for (int i = 0; i < BRU_CNT; i++) bru_out_cnt += int'(bru_exec_o.valid[i]);
-    for (int i = 0; i < LSU_CNT; i++) addr_gen_out_cnt += int'(addr_gen_exec_o.valid[i]);
-
     if (rst) begin
       perf_input_cnt <= '0;
       perf_consume_cnt <= '0;
-      perf_alu_out_cnt <= '0;
-      perf_mul_out_cnt <= '0;
-      perf_div_out_cnt <= '0;
-      perf_bru_out_cnt <= '0;
-      perf_addr_gen_out_cnt <= '0;
+      perf_output_cnt <= '0;
       perf_ctrl_cnt <= '0;
     end else begin
       perf_input_cnt <= perf_input_cnt + longint'(issue_packet_i.valid_cnt);
       perf_consume_cnt <= perf_consume_cnt + longint'(issue_packet_i.consume_cnt);
-      perf_alu_out_cnt <= perf_alu_out_cnt + longint'(alu_out_cnt);
-      perf_mul_out_cnt <= perf_mul_out_cnt + longint'(mul_out_cnt);
-      perf_div_out_cnt <= perf_div_out_cnt + longint'(div_out_cnt);
-      perf_bru_out_cnt <= perf_bru_out_cnt + longint'(bru_out_cnt);
-      perf_addr_gen_out_cnt <= perf_addr_gen_out_cnt + longint'(addr_gen_out_cnt);
+      perf_output_cnt <= perf_output_cnt + longint'(rr_iq_o.valid_cnt);
       perf_ctrl_cnt <= perf_ctrl_cnt + longint'(issue_packet_i.ctrl);
     end
   end
@@ -378,50 +296,37 @@ module reg_read
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "inputs=%0d consumed=%0d alu_out=%0d mul_out=%0d div_out=%0d bru_out=%0d addr_gen_out=%0d ctrl_cnt=%0d in_cnt=%0d consume=%0d alu0=%0b mul0=%0b div0=%0b bru0=%0b addr_gen0=%0b ctrl=%0b\n",
+          "inputs=%0d consumed=%0d outputs=%0d ctrl_cnt=%0d in_cnt=%0d consume=%0d out_cnt=%0d out_consume=%0d ctrl=%0b\n",
 `ifndef SYNTHESIS
           perf_input_cnt,
           perf_consume_cnt,
-          perf_alu_out_cnt,
-          perf_mul_out_cnt,
-          perf_div_out_cnt,
-          perf_bru_out_cnt,
-          perf_addr_gen_out_cnt,
+          perf_output_cnt,
           perf_ctrl_cnt,
 `else
-          0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0,
 `endif
           issue_packet_i.valid_cnt,
           issue_packet_i.consume_cnt,
-          alu_exec_o.valid[0],
-          mul_exec_o.valid[0],
-          div_exec_o.valid[0],
-          bru_exec_o.valid[0],
-          addr_gen_exec_o.valid[0],
+          rr_iq_o.valid_cnt,
+          rr_iq_o.consume_cnt,
           issue_packet_i.ctrl
         )
       );
       core_log_pkg::file_log(
         "reg_read",
         $sformatf(
-          "in_cnt=%0d consume=%0d pc0=%016h rob0=%0d type0=%0d mask0=%b spec0=%b alu_valid0=%0b mul_valid0=%0b div_valid0=%0b bru_valid0=%0b addr_gen_valid0=%0b ctrl=%0b rs1_0=%0d rs2_0=%0d data1_0=%016h data2_0=%016h\n",
+          "in_cnt=%0d consume=%0d out_cnt=%0d out_consume=%0d pc0=%016h rob0=%0d rs1_ready0=%0b rs2_ready0=%0b rs1_data_valid0=%0b rs2_data_valid0=%0b ctrl=%0b\n",
           issue_packet_i.valid_cnt,
           issue_packet_i.consume_cnt,
-          issue_packet_i.issue_packet[0].packet.pc,
-          issue_packet_i.issue_packet[0].packet.rob_idx,
-          issue_packet_i.issue_packet[0].packet.instr.instr_type,
-          issue_packet_i.issue_packet[0].packet.instr_mask,
-          issue_packet_i.issue_packet[0].packet.spec_mask,
-          alu_exec_o.valid[0],
-          mul_exec_o.valid[0],
-          div_exec_o.valid[0],
-          bru_exec_o.valid[0],
-          addr_gen_exec_o.valid[0],
-          issue_packet_i.ctrl,
-          preg_read_o.rs1[0],
-          preg_read_o.rs2[0],
-          preg_read_o.data1[0],
-          preg_read_o.data2[0]
+          rr_iq_o.valid_cnt,
+          rr_iq_o.consume_cnt,
+          rr_iq_o.packet[0].packet.pc,
+          rr_iq_o.packet[0].packet.rob_idx,
+          rr_iq_o.packet[0].rs1_ready,
+          rr_iq_o.packet[0].rs2_ready,
+          rr_iq_o.packet[0].rs1_data_valid,
+          rr_iq_o.packet[0].rs2_data_valid,
+          issue_packet_i.ctrl
         )
       );
     end

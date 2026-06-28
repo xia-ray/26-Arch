@@ -8,7 +8,7 @@
 `include "include/core/core_backend_pkg.sv"
 `endif
 
-// Pipeline modules: dispatch; issue queue; register read; functional units;
+// Pipeline modules: dispatch; register read; issue queue; functional units;
 // completion buffer; write back
 
 /*
@@ -24,13 +24,13 @@
 /* Pipeline-to-Pipeline Interfaces */
 
 /**
- * dispatch-issue_queue pipeline register.
+ * dispatch-register_read pipeline register.
  *
  * Within one batch, lower indices correspond to older instructions and must
  * preserve program order.
  * ctrl & ctrl_data should be relayed through the backend pipeline.
  */
-interface dispatch_iq_reg;
+interface dispatch_rr_reg;
   core_common_pkg::issue_size_t valid_cnt;
   core_backend_pkg::issue_packet_t issue_packet[core_conf_pkg::ISSUE_WIDTH];
   core_common_pkg::issue_size_t consume_cnt;
@@ -57,30 +57,29 @@ interface dispatch_iq_reg;
   always_comb begin
     if (!$isunknown({consume_cnt, valid_cnt, ctrl})) begin
       assert (consume_cnt <= valid_cnt || ctrl)
-        else $error("dispatch_iq_reg consumed more packets than valid_cnt");
+        else $error("dispatch_rr_reg consumed more packets than valid_cnt");
     end
   end
 `endif
-endinterface // dispatch_iq_reg
+endinterface // dispatch_rr_reg
 
 /**
- * issue_queue-register_read pipeline register.
+ * register_read-issue_queue pipeline register.
  *
- * Load/store instructions do not use this path. Within one batch, lower
- * indices correspond to older selected instructions and must preserve program
- * order.
+ * Within one batch, lower indices correspond to older instructions and must
+ * preserve program order.
  * ctrl & ctrl_data should be relayed through the backend pipeline.
  */
-interface iq_rr_reg;
+interface rr_iq_reg;
   core_common_pkg::issue_size_t valid_cnt;
-  core_backend_pkg::issue_select_packet_t issue_packet[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::rr_iq_packet_t packet[core_conf_pkg::ISSUE_WIDTH];
   core_common_pkg::issue_size_t consume_cnt;
   logic ctrl;
   core_backend_pkg::ctrl_data_t ctrl_data;
 
   modport src(
     output valid_cnt,
-    output issue_packet,
+    output packet,
     input consume_cnt,
     input ctrl,
     input ctrl_data
@@ -88,7 +87,7 @@ interface iq_rr_reg;
 
   modport dst(
     input valid_cnt,
-    input issue_packet,
+    input packet,
     output consume_cnt,
     output ctrl,
     output ctrl_data
@@ -98,11 +97,11 @@ interface iq_rr_reg;
   always_comb begin
     if (!$isunknown({consume_cnt, valid_cnt, ctrl})) begin
       assert (consume_cnt <= valid_cnt || ctrl)
-        else $error("iq_rr_reg consumed more packets than valid_cnt");
+        else $error("rr_iq_reg consumed more packets than valid_cnt");
     end
   end
 `endif
-endinterface // iq_rr_reg
+endinterface // rr_iq_reg
 
 /**
  * issue_queue-lsu pipeline register.
@@ -149,12 +148,12 @@ interface iq_lsu_reg;
 endinterface // iq_lsu_reg
 
 /**
- * register_read-addr_gen pipeline register.
+ * issue_queue-addr_gen pipeline register.
  *
  * valid and consume are independent address-generator lanes, not ordered
  * instruction batch masks.
  */
-interface rr_addr_gen_reg;
+interface iq_addr_gen_reg;
   logic valid[core_conf_pkg::LSU_CNT];
   logic consume[core_conf_pkg::LSU_CNT];
   logic ctrl[core_conf_pkg::LSU_CNT];
@@ -182,12 +181,12 @@ interface rr_addr_gen_reg;
     for (int i = 0; i < core_conf_pkg::LSU_CNT; i++) begin
       if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
         assert (!consume[i] || valid[i] || ctrl[i])
-          else $error("rr_addr_gen_reg consumed an invalid lane");
+          else $error("iq_addr_gen_reg consumed an invalid lane");
       end
     end
   end
 `endif
-endinterface // rr_addr_gen_reg
+endinterface // iq_addr_gen_reg
 
 /**
  * load_store_queue-lsu pipeline register.
@@ -231,12 +230,12 @@ interface lsq_lsu_reg;
 endinterface // lsq_lsu_reg
 
 /**
- * register_read-alu pipeline register.
+ * issue_queue-alu pipeline register.
  *
  * valid and consume are independent ALU-lane masks, not ordered instruction
  * batch masks.
  */
-interface rr_alu_reg;
+interface iq_alu_reg;
   logic valid[core_conf_pkg::ALU_CNT];
   logic consume[core_conf_pkg::ALU_CNT];
   logic ctrl[core_conf_pkg::ALU_CNT];
@@ -264,20 +263,20 @@ interface rr_alu_reg;
     for (int i = 0; i < core_conf_pkg::ALU_CNT; i++) begin
       if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
         assert (!consume[i] || valid[i] || ctrl[i])
-          else $error("rr_alu_reg consumed an invalid lane");
+          else $error("iq_alu_reg consumed an invalid lane");
       end
     end
   end
 `endif
-endinterface // rr_alu_reg
+endinterface // iq_alu_reg
 
 /**
- * register_read-mul pipeline register.
+ * issue_queue-mul pipeline register.
  *
  * valid and consume are independent MUL-lane masks, not ordered instruction
  * batch masks.
  */
-interface rr_mul_reg;
+interface iq_mul_reg;
   logic valid[core_conf_pkg::MUL_CNT];
   logic consume[core_conf_pkg::MUL_CNT];
   logic ctrl[core_conf_pkg::MUL_CNT];
@@ -305,20 +304,20 @@ interface rr_mul_reg;
     for (int i = 0; i < core_conf_pkg::MUL_CNT; i++) begin
       if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
         assert (!consume[i] || valid[i] || ctrl[i])
-          else $error("rr_mul_reg consumed an invalid lane");
+          else $error("iq_mul_reg consumed an invalid lane");
       end
     end
   end
 `endif
-endinterface // rr_mul_reg
+endinterface // iq_mul_reg
 
 /**
- * register_read-div pipeline register.
+ * issue_queue-div pipeline register.
  *
  * valid and consume are independent DIV-lane masks, not ordered instruction
  * batch masks.
  */
-interface rr_div_reg;
+interface iq_div_reg;
   logic valid[core_conf_pkg::DIV_CNT];
   logic consume[core_conf_pkg::DIV_CNT];
   logic ctrl[core_conf_pkg::DIV_CNT];
@@ -346,20 +345,20 @@ interface rr_div_reg;
     for (int i = 0; i < core_conf_pkg::DIV_CNT; i++) begin
       if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
         assert (!consume[i] || valid[i] || ctrl[i])
-          else $error("rr_div_reg consumed an invalid lane");
+          else $error("iq_div_reg consumed an invalid lane");
       end
     end
   end
 `endif
-endinterface // rr_div_reg
+endinterface // iq_div_reg
 
 /**
- * register_read-bru pipeline register.
+ * issue_queue-bru pipeline register.
  *
  * valid and consume are independent BRU-lane masks, not ordered instruction
  * batch masks.
  */
-interface rr_bru_reg;
+interface iq_bru_reg;
   logic valid[core_conf_pkg::BRU_CNT];
   logic consume[core_conf_pkg::BRU_CNT];
   logic ctrl[core_conf_pkg::BRU_CNT];
@@ -387,12 +386,12 @@ interface rr_bru_reg;
     for (int i = 0; i < core_conf_pkg::BRU_CNT; i++) begin
       if (!$isunknown({consume[i], valid[i], ctrl[i]})) begin
         assert (!consume[i] || valid[i] || ctrl[i])
-          else $error("rr_bru_reg consumed an invalid lane");
+          else $error("iq_bru_reg consumed an invalid lane");
       end
     end
   end
 `endif
-endinterface // rr_bru_reg
+endinterface // iq_bru_reg
 
 /**
  * functional_unit-completion_buffer pipeline register.
@@ -625,19 +624,25 @@ interface prf_read;
   core_backend_pkg::preg_addr_t rs2[core_conf_pkg::ISSUE_WIDTH];
   common::word_t data1[core_conf_pkg::ISSUE_WIDTH];
   common::word_t data2[core_conf_pkg::ISSUE_WIDTH];
+  logic ready1[core_conf_pkg::ISSUE_WIDTH];
+  logic ready2[core_conf_pkg::ISSUE_WIDTH];
 
   modport req(
     output rs1,
     output rs2,
     input data1,
-    input data2
+    input data2,
+    input ready1,
+    input ready2
   );
 
   modport resp(
     input rs1,
     input rs2,
     output data1,
-    output data2
+    output data2,
+    output ready1,
+    output ready2
   );
 endinterface // prf_read
 
@@ -727,6 +732,24 @@ interface prf_write;
     input data
   );
 endinterface // preg_write
+
+/**
+ * One-way valid-mask channel for retiring bypass entries after writeback.
+ */
+interface bypass_free;
+  logic valid[core_conf_pkg::ISSUE_WIDTH];
+  core_backend_pkg::preg_addr_t rd[core_conf_pkg::ISSUE_WIDTH];
+
+  modport emit(
+    output valid,
+    output rd
+  );
+
+  modport receive(
+    input valid,
+    input rd
+  );
+endinterface // bypass_free
 
 /**
  * One-way valid-mask channel for architectural-register writeback requests.

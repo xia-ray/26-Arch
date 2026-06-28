@@ -324,10 +324,12 @@ module lsu
       core_log_pkg::file_log(
         "lsu",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b load_pending=%0b load_pending_d=%0b complete_valid=%0b data_valid=%0b fwd_valid=%0b dcache_valid=%0b accept=%0b done=%0b addr=%016h\n",
+          "idx=%0d in_valid=%0b in_consume=%0b rob=%0d pending_rob=%0d load_pending=%0b load_pending_d=%0b complete_valid=%0b data_valid=%0b fwd_valid=%0b dcache_valid=%0b accept=%0b done=%0b addr=%016h\n",
           LsuIdx,
           exec_packet_i.valid[LsuIdx],
           exec_packet_i.consume[LsuIdx],
+          exec_packet_i.exec_packet[LsuIdx].rob_idx,
+          pending_load_packet_q.rob_idx,
           load_pending_q,
           load_pending_d,
           completion_valid_d,

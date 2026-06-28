@@ -25,7 +25,8 @@ module completion_buffer
     fu_completion_reg.dst div_completion_i,
     fu_completion_reg.dst bru_completion_i,
     fu_completion_reg.dst lsu_completion_i,
-    completion_wb_reg.src head_o
+    completion_wb_reg.src head_o,
+    pipeline_ctrl.receive pipeline_ctrl_i
 );
 
   typedef logic [COMPLETION_BUFFER_LOG_SIZE - 1 : 0] buffer_idx_t;
@@ -63,10 +64,12 @@ module completion_buffer
 
     // normal dataflow
     for (int off = 0; off < COMPLETION_BUFFER_SIZE; off++) begin
-      int i = int'(scan_base_q) + int'(off);
+      buffer_idx_t i;
+
+      i = scan_base_q + buffer_idx_t'(off);
       if (!head_valid && valid_q[i]) begin
         head_valid = 1'b1;
-        head_idx = buffer_idx_t'(i);
+        head_idx = i;
       end
     end
 
@@ -89,28 +92,28 @@ module completion_buffer
 
     for (int i = 0; i < ALU_CNT; i++) begin
       alu_completion_i.consume[i] = 1'b0;
-      alu_completion_i.ctrl[i] = head_o.ctrl;
-      alu_completion_i.ctrl_data[i] = head_o.ctrl_data;
+      alu_completion_i.ctrl[i] = pipeline_ctrl_i.valid;
+      alu_completion_i.ctrl_data[i] = pipeline_ctrl_i.ctrl;
     end
     for (int i = 0; i < MUL_CNT; i++) begin
       mul_completion_i.consume[i] = 1'b0;
-      mul_completion_i.ctrl[i] = head_o.ctrl;
-      mul_completion_i.ctrl_data[i] = head_o.ctrl_data;
+      mul_completion_i.ctrl[i] = pipeline_ctrl_i.valid;
+      mul_completion_i.ctrl_data[i] = pipeline_ctrl_i.ctrl;
     end
     for (int i = 0; i < DIV_CNT; i++) begin
       div_completion_i.consume[i] = 1'b0;
-      div_completion_i.ctrl[i] = head_o.ctrl;
-      div_completion_i.ctrl_data[i] = head_o.ctrl_data;
+      div_completion_i.ctrl[i] = pipeline_ctrl_i.valid;
+      div_completion_i.ctrl_data[i] = pipeline_ctrl_i.ctrl;
     end
     for (int i = 0; i < BRU_CNT; i++) begin
       bru_completion_i.consume[i] = 1'b0;
-      bru_completion_i.ctrl[i] = head_o.ctrl;
-      bru_completion_i.ctrl_data[i] = head_o.ctrl_data;
+      bru_completion_i.ctrl[i] = pipeline_ctrl_i.valid;
+      bru_completion_i.ctrl_data[i] = pipeline_ctrl_i.ctrl;
     end
     for (int i = 0; i < LSU_CNT; i++) begin
       lsu_completion_i.consume[i] = 1'b0;
-      lsu_completion_i.ctrl[i] = head_o.ctrl;
-      lsu_completion_i.ctrl_data[i] = head_o.ctrl_data;
+      lsu_completion_i.ctrl[i] = pipeline_ctrl_i.valid;
+      lsu_completion_i.ctrl_data[i] = pipeline_ctrl_i.ctrl;
     end
 
     // normal dataflow
@@ -177,14 +180,14 @@ module completion_buffer
     end
 
     // control overwrite
-    if (head_o.ctrl) begin
+    if (pipeline_ctrl_i.valid) begin
       for (int i = 0; i < COMPLETION_BUFFER_SIZE; i++) begin
         if (valid_d[i]) begin
-          if (is_flushed(head_o.ctrl, head_o.ctrl_data, entries_d[i].instr_mask)) begin
+          if (is_flushed(pipeline_ctrl_i.valid, pipeline_ctrl_i.ctrl, entries_d[i].instr_mask)) begin
             valid_d[i] = 1'b0;
             entries_d[i] = '0;
           end else begin
-            entries_d[i] = packet_after_ctrl(entries_d[i], head_o.ctrl_data);
+            entries_d[i] = packet_after_ctrl(entries_d[i], pipeline_ctrl_i.ctrl);
           end
         end
       end
@@ -337,7 +340,7 @@ module completion_buffer
           div_completion_i.valid[0],
           bru_completion_i.valid[0],
           lsu_completion_i.valid[0],
-          head_o.ctrl
+          pipeline_ctrl_i.valid
         )
       );
       core_log_pkg::file_log(
@@ -353,7 +356,7 @@ module completion_buffer
           div_completion_i.valid[0],
           bru_completion_i.valid[0],
           lsu_completion_i.valid[0],
-          head_o.ctrl
+          pipeline_ctrl_i.valid
         )
       );
     end

@@ -159,8 +159,6 @@ package core_backend_pkg;
   } completion_packet_t;
 
   /* Physical Register File */
-  /* Status */
-  typedef logic[core_conf_pkg::PREG_SIZE - 1 : 0] preg_status_t;
   /* Read Request */
   typedef struct packed {preg_addr_t rs1, rs2;} preg_rreq_t;
   typedef struct packed {common::word_t data1, data2;} preg_rresp_t;
@@ -192,26 +190,29 @@ package core_backend_pkg;
     logic is_ls;
   } rob_entry_t;
 
+  /* Register Read */
+  typedef struct packed {
+    logic valid;
+    logic rs1_ready;
+    logic rs2_ready;
+    logic rs1_data_valid;
+    logic rs2_data_valid;
+    common::word_t rs1_data;
+    common::word_t rs2_data;
+    core_backend_pkg::issue_packet_t packet;
+  } rr_iq_packet_t;
+
   /* Issue Queue */
   typedef core_backend_pkg::rob_idx_t issue_queue_order_t;
   localparam int ISSUE_QUEUE_IDX_WIDTH =
       core_conf_pkg::ISSUE_QUEUE_SIZE <= 1 ? 1 : $clog2(core_conf_pkg::ISSUE_QUEUE_SIZE);
   typedef logic [ISSUE_QUEUE_IDX_WIDTH - 1 : 0] issue_queue_idx_t;
-  typedef struct packed {
-    logic valid;
-    logic rs1_ready;
-    logic rs2_ready;
-    core_backend_pkg::issue_packet_t packet;
-  } issue_queue_entry_t;
+  typedef rr_iq_packet_t issue_queue_entry_t;
   typedef struct packed {
     logic valid;
     issue_queue_idx_t idx;
     fu_lane_t lane;
   } issue_queue_select_t;
-  typedef struct packed {
-    core_backend_pkg::issue_packet_t packet;
-    fu_lane_t lane;
-  } issue_select_packet_t;
 
   /* Register Alias Table */
   localparam int CREG_SIZE = 32;

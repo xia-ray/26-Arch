@@ -20,7 +20,7 @@ module bru
   )
 (
     input logic clk, rst,
-    rr_bru_reg.dst exec_packet_i,
+    iq_bru_reg.dst exec_packet_i,
     fu_completion_reg.src completion_packet_o,
     br_exec.req br_packet_o,
     output logic bypass_valid_o,

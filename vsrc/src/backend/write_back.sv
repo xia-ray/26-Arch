@@ -15,7 +15,8 @@ module write_back (
     pipeline_ctrl.receive pipeline_ctrl_i,
     completion_wb_reg.dst completion_packet_i,
     rob_complete.emit rob_complete_o,
-    prf_write.emit preg_wreq_o
+    prf_write.emit preg_wreq_o,
+    bypass_free.emit bypass_free_o
 );
 
 `ifndef SYNTHESIS
@@ -38,6 +39,8 @@ module write_back (
       preg_wreq_o.valid[i] = 1'b0;
       preg_wreq_o.rd[i] = '0;
       preg_wreq_o.data[i] = '0;
+      bypass_free_o.valid[i] = 1'b0;
+      bypass_free_o.rd[i] = '0;
     end
 
     // normal dataflow
@@ -51,6 +54,8 @@ module write_back (
         completion_packet_i.completion_packet.dst_reg.wen;
     preg_wreq_o.rd[0] = completion_packet_i.completion_packet.dst_reg.rd;
     preg_wreq_o.data[0] = completion_packet_i.completion_packet.dst_data;
+    bypass_free_o.valid[0] = preg_wreq_o.valid[0];
+    bypass_free_o.rd[0] = preg_wreq_o.rd[0];
 
     // control overwrite
     if (completion_packet_i.ctrl &&
@@ -60,6 +65,7 @@ module write_back (
       )) begin
       rob_complete_o.valid_cnt = '0;
       preg_wreq_o.valid[0] = 1'b0;
+      bypass_free_o.valid[0] = 1'b0;
     end
   end
 
@@ -108,10 +114,11 @@ module write_back (
       core_log_pkg::file_log(
         "write_back",
         $sformatf(
-          "completion_valid=%0b consume=%0b rob_complete_cnt=%0d preg_write0=%0b rd0=%0d data0=%016h pipe_ctrl=%0b\n",
+          "completion_valid=%0b consume=%0b rob_complete_cnt=%0d rob=%0d preg_write0=%0b rd0=%0d data0=%016h pipe_ctrl=%0b\n",
           completion_packet_i.valid,
           completion_packet_i.consume,
           rob_complete_o.valid_cnt,
+          completion_packet_i.completion_packet.rob_idx,
           preg_wreq_o.valid[0],
           preg_wreq_o.rd[0],
           preg_wreq_o.data[0],

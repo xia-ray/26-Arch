@@ -18,7 +18,7 @@ module addr_gen
   )
 (
     input logic clk, rst,
-    rr_addr_gen_reg.dst exec_packet_i,
+    iq_addr_gen_reg.dst exec_packet_i,
     pipeline_ctrl.receive pipeline_ctrl_i,
     lsq_addr_update.emit lsq_addr_update_o
 );
@@ -165,12 +165,15 @@ module addr_gen
       core_log_pkg::file_log(
         "addr_gen",
         $sformatf(
-          "idx=%0d in_valid=%0b in_consume=%0b update_q=%0b update=%0b entry=%0d addr=%016h data_valid=%0b ctrl=%0b\n",
+          "idx=%0d in_valid=%0b in_consume=%0b pc=%016h rob=%0d update_q=%0b update=%0b update_rob=%0d entry=%0d addr=%016h data_valid=%0b ctrl=%0b\n",
           AddrGenIdx,
           exec_packet_i.valid[AddrGenIdx],
           exec_packet_i.consume[AddrGenIdx],
+          exec_packet_i.exec_packet[AddrGenIdx].src_data.pc,
+          exec_packet_i.exec_packet[AddrGenIdx].rob_idx,
           update_q.valid,
           lsq_addr_update_o.valid,
+          lsq_addr_update_o.rob_idx,
           lsq_addr_update_o.entry_idx,
           lsq_addr_update_o.addr,
           lsq_addr_update_o.data_valid,

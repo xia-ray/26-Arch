@@ -19,7 +19,7 @@ module alu
   )
 (
     input logic clk, rst,
-    rr_alu_reg.dst exec_packet_i,
+    iq_alu_reg.dst exec_packet_i,
     fu_completion_reg.src completion_packet_o,
     output logic bypass_valid_o,
     output bypass_emit_t bypass_o

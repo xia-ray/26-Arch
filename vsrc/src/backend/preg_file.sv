@@ -26,8 +26,6 @@ module preg_file
     prf_read.resp read_i,
     prf_addr_read.resp addr_read_i,
     prf_write.receive write_i,
-    // for issue queue insert
-    output core_backend_pkg::preg_status_t status_o,
     // alloc & free
     prf_alloc.receive alloc_i,
     prf_free.receive free_i
@@ -41,12 +39,12 @@ module preg_file
   preg_t regs_d[PREG_SIZE];
   preg_t regs_q[PREG_SIZE];
 
-  assign status_o = get_status(regs_q);
-
   always_comb begin : read_driver
     for (int i = 0; i < ISSUE_WIDTH; i++) begin
       read_i.data1[i] = regs_q[read_i.rs1[i]].data;
       read_i.data2[i] = regs_q[read_i.rs2[i]].data;
+      read_i.ready1[i] = regs_q[read_i.rs1[i]].valid;
+      read_i.ready2[i] = regs_q[read_i.rs2[i]].valid;
     end
     addr_read_i.data1 = regs_q[addr_read_i.rs1].data;
     addr_read_i.data2 = regs_q[addr_read_i.rs2].data;
@@ -89,15 +87,6 @@ module preg_file
       regs_q <= regs_d;
     end
   end
-
-  function automatic core_backend_pkg::preg_status_t get_status(input preg_t regs[PREG_SIZE]);
-    core_backend_pkg::preg_status_t status;
-
-    for (int i = 0; i < PREG_SIZE; i++) begin
-      status[i] = regs[i].valid;
-    end
-    return status;
-  endfunction
 
   always_ff @(posedge clk) begin
     if (!rst) begin

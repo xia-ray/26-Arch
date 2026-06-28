@@ -153,7 +153,11 @@ module issue_queue_select
   end
 
   function automatic logic is_ready(input core_backend_pkg::issue_queue_entry_t entry);
-    return entry.valid && entry.rs1_ready && entry.rs2_ready;
+    return entry.valid &&
+        entry.rs1_ready &&
+        entry.rs2_ready &&
+        entry.rs1_data_valid &&
+        entry.rs2_data_valid;
   endfunction
 
   function automatic core_backend_pkg::issue_queue_select_t make_select(
