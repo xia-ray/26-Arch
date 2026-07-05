@@ -28,6 +28,10 @@ module alu
   completion_packet_t completion_packet_d, completion_packet_q;
   logic valid_d, valid_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_busy_cycles;
+`endif
+
   assign completion_packet_o.valid[AluIdx] = valid_q;
   assign completion_packet_o.completion_packet[AluIdx] = completion_packet_q;
   assign exec_packet_i.ctrl[AluIdx] = completion_packet_o.ctrl[AluIdx];
@@ -92,6 +96,16 @@ module alu
       valid_q <= valid_d;
     end
   end
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_busy_cycles <= '0;
+    end else begin
+      perf_busy_cycles <= perf_busy_cycles + longint'(valid_q);
+    end
+  end
+`endif
 
   function automatic logic is_flushed(
     input logic ctrl,
@@ -172,7 +186,12 @@ module alu
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          "busy_cycles=%0d busy=%0b in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_busy_cycles,
+`else
+          0,
+`endif
           valid_q,
           exec_packet_i.valid[AluIdx],
           exec_packet_i.consume[AluIdx],

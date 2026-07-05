@@ -70,6 +70,7 @@ package core_common_pkg;
   } pred_info_t;
   typedef struct packed {
     logic jmp, use_pc;
+    logic is_call, is_ret;
     br_type_e br_type;
     pred_info_t pred_info;
   } br_instr_t;
@@ -135,6 +136,7 @@ package core_common_pkg;
   typedef struct packed {
     logic pred_correct;
     logic take_branch;
+    logic is_call, is_ret;
     common::addr_t origin, target;
   } br_packet_t;
 

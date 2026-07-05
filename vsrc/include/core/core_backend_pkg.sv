@@ -314,6 +314,7 @@ package core_backend_pkg;
   typedef struct packed {
     logic pred_correct;
     logic take_branch;
+    logic is_call, is_ret;
     common::addr_t origin, target;
     spec_mask_t spec_mask;
     spec_mask_t instr_mask; // speculative masking of the current instruction

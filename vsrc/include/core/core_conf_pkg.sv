@@ -13,8 +13,10 @@ package core_conf_pkg;
   parameter int ISSUE_WIDTH = 1 << ISSUE_LOG_WIDTH;
 
   /* Branch Prediction */
-  parameter int BR_PRED_BTB_LOG_SIZE = 4;
+  parameter int BR_PRED_BTB_LOG_SIZE = 5;
   parameter int BR_PRED_BTB_SIZE = 1 << BR_PRED_BTB_LOG_SIZE;
+  parameter int BR_PRED_RAS_LOG_SIZE = 3;
+  parameter int BR_PRED_RAS_SIZE = 1 << BR_PRED_RAS_LOG_SIZE;
 
   /* Fusion Queue */
   parameter int FUSION_QUEUE_LOG_SIZE = 2;

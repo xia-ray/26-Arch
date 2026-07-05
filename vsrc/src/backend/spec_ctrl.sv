@@ -228,6 +228,8 @@ module spec_ctrl
         br_packet: '{
           pred_correct: br_packet.pred_correct,
           take_branch: br_packet.take_branch,
+          is_call: br_packet.is_call,
+          is_ret: br_packet.is_ret,
           origin: br_packet.origin,
           target: br_packet.target
         }

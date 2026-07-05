@@ -32,6 +32,10 @@ module bru
   logic completion_valid_d, completion_valid_q;
   logic br_valid_d, br_valid_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_busy_cycles;
+`endif
+
   assign exec_packet_i.ctrl[BruIdx] = completion_packet_o.ctrl[BruIdx];
   assign exec_packet_i.ctrl_data[BruIdx] = completion_packet_o.ctrl_data[BruIdx];
   assign completion_packet_o.valid[BruIdx] = completion_valid_q;
@@ -130,6 +134,16 @@ module bru
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_busy_cycles <= '0;
+    end else begin
+      perf_busy_cycles <= perf_busy_cycles + longint'(br_valid_q || completion_valid_q);
+    end
+  end
+`endif
+
   function automatic logic is_flushed(
     input logic ctrl,
     input core_backend_pkg::ctrl_data_t ctrl_data,
@@ -173,6 +187,8 @@ module bru
     return '{
       pred_correct: get_pred_correct(packet.instr.pred_info, take_branch, target),
       take_branch: take_branch,
+      is_call: packet.instr.is_call,
+      is_ret: packet.instr.is_ret,
       origin: packet.src_data.pc,
       target: target,
       spec_mask: packet.spec_mask,
@@ -221,7 +237,12 @@ module bru
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b in_valid=%0b in_consume=%0b br_valid=%0b br_done=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          "busy_cycles=%0d busy=%0b in_valid=%0b in_consume=%0b br_valid=%0b br_done=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_busy_cycles,
+`else
+          0,
+`endif
           br_valid_q || completion_valid_q,
           exec_packet_i.valid[BruIdx],
           exec_packet_i.consume[BruIdx],

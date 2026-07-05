@@ -3,419 +3,307 @@
 #show: casual
 
 #set document(
-  title: "Computer Architecture (H)\nLab+ Report",
-  author: "Veyl",
+  title: "Computer Architecture Lab+ Report",
+  author: "夏澄奕 24302010011",
   date: datetime.today()
 )
 
 #title()
 
-= Lab Statement
+= 项目目标
 
-Design a out-of-order `RISC-V` CPU compliant with the `RV64I` specification with `M` extensions.
-We leave out the the mmu, exception, and interrupts for the sake of simplicity.
+本项目实现了一个乱序执行的 `RV64IM` 处理器。设计重点放在现代超标量后端的核心机制上：寄存器重命名、推测执行、乱序发射、顺序提交、访存顺序维护以及分支恢复。为了控制工程复杂度，本设计暂时不包含 MMU、异常、中断、特权态以及 CSR 行为。
 
-= Architecture Design
-
-The cpu uses a register renaming & instruction reordering OoO architecture.
-We choose to use a uniform instruction queue and issue queue since it is closer to modern CPU designs.
+处理器主体使用 SystemVerilog 编写，主要通过仿真和 difftest 进行验证。项目中还加入了 CPU 日志和性能日志，用于在通过正确性测试之后继续分析性能瓶颈。
 
 #figure(
-  image("asset/architecture.svg"),
-  caption: [Overall Architecture]
+  image("asset/architecture.svg", width: 92%),
+  caption: [总体结构]
 )
 
-The design is split into a frontend and a backend with different responsibilities:
+= 实现概览
+
+处理器整体分为前端、后端和访存适配三个部分。
 
 #table(
   columns: 3,
-  [], [Frontend], [Backend],
-  [Core Feature], [
-    Instruction Fetch \
-    Instruction Decode \
-  ], [
-    Register Renaming \
-    Instruction Issue \
-    Execution \
-    Write Back \
-    Commit \
-  ],
-  [Optimization], [
-    Branch Prediction \
-    Instruction Fusion \
-  ], [
-    Forwarding \
-    Memory Cache \
-    Multiplication & Division Optimizations
-  ]
+  table.header([Subsystem], [Main Modules], [Responsibility]),
+  [Frontend],
+  [`pc`, `branch_pred`, `icache`, `instr_fetch`, `instr_decode`, `fusion_queue`],
+  [Predict and fetch instruction batches, decode them, optionally fuse simple instruction pairs, and pass compact ordered packets to the backend.],
+  [Backend],
+  [`dispatch`, `reg_alias_table`, `reorder_buffer`, `reg_read`, `issue_queue`, functional units, `completion_buffer`, `write_back`, `commit`, `load_store_queue`, `spec_ctrl`],
+  [Rename, schedule, execute, recover, and commit instructions in program order.],
+  [Memory],
+  [`icache`, `dcache`, `mem_adapter`],
+  [Serve instruction and data cache requests and arbitrate shared memory-bus access.]
 )
 
-== Out of Order Architecture
+前端各级与 dispatch 之间使用有序的指令批次。大多数功能单元路径则使用独立的 lane-valid 握手机制。当批次中的 lane 是紧凑且有序的，接口使用 `valid_cnt`/`consume_cnt`；当接口表达的是独立 lane 请求，并不隐含指令顺序时，才使用 valid mask。
 
-The design uses register renaming, instruction reorder buffer, and a common issue and completion queue.
-
-#figure(
-  image("asset/backend.svg")
-)<fig:backend>
-
-Every instruction will go through these events chronologically:
-#figure(
-  table(
-    columns: 2,
-    table.header([Event], [Cycles]),
-    [Instruction Fetch], [Bus Latency Dependent],
-    [Instruction Decode], [1],
-    [Register Rename &\ Reorder Buffer Registration], [1],
-    [Issue Queue], [Pipeline State Dependent],
-    [Physical Register Read], [1],
-    [Functional Unit], [Instruction Dependent],
-    [Completion Buffer], [Pipeline State Dependent],
-    [Write Back & Update Reorder Buffer], [1],
-    [Commit], [1]
-  ),
-  caption: [Instruction Lifetime]
-)<table:instr-lifetime>
+== 前端
 
 #figure(
-  image("asset/instruction_trace.png"),
-  caption: [Instruction Trace]
+  image("asset/frontend.svg", width: 88%),
+  caption: [前端流水线与分支预测路径]
 )
 
-Here is a table showing how it compares to the classic Tomasulo architecture:
+前端从 `pc` 模块开始。分支预测器接收下一批次的起始 PC，并返回：
+
+- 预测连续批次中最后一条指令的下标；
+- 该尾部 PC 是否命中已知分支；
+- 该分支是否预测为跳转；
+- 下一批次的起始 PC。
+
+这个接口约定很重要：如果一个批次中已经发现后续位置存在分支，分支预测器不应该让取指单元继续取该分支之后的指令。`pc` 模块会将输出的 `pc_base` 对齐到 issue width，并提供有效 lane 的 mask。这样后续前端模块可以保持 lane 顺序，同时仍然支持重定向或非对齐起始 PC。
+
+取指模块读取 I-cache line 并形成 fetch packet。译码模块将指令分类为内部指令格式，并将预测信息写入分支指令中，使后端在分支真正执行时可以检查原始预测是否正确。
+
+融合队列是一个真实的缓冲区，指令在离开该缓冲区时才尝试融合。当前实现的融合模式是简单的两指令融合，包括：
+
+- `lui/auipc + addi/addiw`
+- `lui/auipc + load`
+- `addi + load`
+- `lui/auipc + jalr`
+
+融合后的 packet 会携带 `fuse_cnt`，使 commit 和 difftest 可以知道一个内部操作代表了额外多少条架构指令。
+
+== 分支预测
+
+当前分支预测器包含：
+
+- 直接映射 BTB；
+- 每个 BTB entry 一个两位饱和计数器；
+- 用于返回地址预测的 RAS。
+
+BTB 会记录 entry 是否为 call 或 return。已解析且实际跳转的 call 会将 `origin + 4` 压入 RAS；已解析且实际跳转的 return 会弹出 RAS。当 BTB 命中并预测跳转，同时该 entry 被标记为 return 时，预测目标来自 RAS 栈顶，而不是 BTB 中保存的目标地址。
+
+RAS 能提升间接 return 的预测效果，但它本身并不能解决主要 IPC 瓶颈。在当前 CoreMark 风格的日志中，RAS 进行了数万次预测，而解析出的分支总数约为七十万。BTB replacement 数量仍然较明显，因此下一步更有价值的分支预测优化可能是 2-way BTB 或更好的 PC hash。
+
+#figure(
+  image("asset/perf/branch_prediction.png", width: 95%),
+  caption: [分支预测行为]
+)
+
+== 后端
+
+#figure(
+  image("asset/backend.svg", width: 95%),
+  caption: [后端数据通路]
+)
+
+Dispatch 从融合队列接收紧凑的指令批次。它为指令分配 ROB entry，从 RAT 获取目的物理寄存器，为访存指令分配 LSQ entry，并为分支之后的指令分配推测 tag。
+
+后端使用的主要结构如下：
 
 #table(
   columns: 3,
-  table.header([Design Choices], [Tomasulo], [My Project]),
-  [Register Rename], [#sym.checkmark], [#sym.checkmark],
-  [Instruction Buffer], [Reserve Station\ (per Functional Unit)], [Common Issue Queue],
-  [Write Back Buffer], [Common Data Bus], [Completion Buffer + Limited Data Bus],
-  [In Order Commit], [Instruction Reorder Buffer], [Instruction Reorder Buffer]
+  table.header([Structure], [State Stored], [Purpose]),
+  [RAT],
+  [Architectural-to-physical register mapping and free list],
+  [Renames destination registers and recovers mappings after branch flushes.],
+  [ROB],
+  [Program-order instruction metadata, completion state, commit information, destination data],
+  [Keeps precise in-order commit while allowing execution to finish out of order.],
+  [Issue Queue],
+  [Ready bits, source data, issue packet, speculative mask],
+  [Holds renamed instructions until operands and a target functional-unit lane are available.],
+  [LSQ],
+  [Load/store order, address/data readiness, forwarding state, commit state],
+  [Maintains memory ordering and performs store commit separately from store address generation.],
+  [Completion Buffer],
+  [Valid-bit pool of functional-unit completion packets],
+  [Decouples functional units from writeback and avoids a single monolithic common data bus.]
 )
 
-=== Reorder Buffer (ROB) <ROB>
-#let ROB = link(<ROB>)[reorder buffer]
+当前 issue path 有意在 issue queue 到功能单元之间保留寄存器。之前尝试过将选择逻辑完全组合化，虽然减少了一个寄存器边界，但显著恶化了时序。因此设计保留显式的 IQ-to-FU 请求寄存器。这也是本项目中反复出现的权衡：减少流水级数可能会让组合关键路径变长，反而降低实际可达到频率。
 
-The reorder buffer stores instruction entries registered from the frontend. The ROB maintains a FIFO order to ensure commit order and therefore execution correctness.
+== 寄存器重命名与提交
 
-=== Register Alias Table (RAT) <RAT>
-#let RAT = link(<RAT>)[register alias table]
+RAT 会为每个目的架构寄存器分配新的物理寄存器。旧的物理寄存器地址会保存在 ROB entry 中，直到该指令提交后才释放。这样可以较容易地维护精确架构状态和分支恢复。
 
-The RAT converts architecture register addresses to physical registers. It keeps a free list of available physical register address add assigns the incoming instruction a vacant address as well as a stale address that points to the same architecture register. The stale address is freed when the assigned instruction commits since at that point no instructions in the hardware state reference the same physical register.
+Commit 单元支持每周期提交多条指令。它读取 ROB head group，如果遇到未完成或仍处于推测状态的 entry 就会停止；如果遇到 store，还会等待该 store 安全发送到 D-cache。Commit 会写入架构寄存器状态，并通过多 lane free 接口释放旧物理寄存器。
 
-=== Load Store Queue (LSQ) <LSQ>
-#let LSQ = link(<LSQ>)[load store queue]
+== 推测与恢复
 
-The LSQ acts similar to the #link(<ROB>)[ROB] in that it stores information about load/store instructions in _chronological_ order.
+推测控制器使用 mask 追踪活跃的分支推测状态。Dispatch 发现分支时会推进推测状态；分支执行单元随后发出 branch packet，其中包含：
 
-Load/store instructions are assigned a LSQ entry along side the ROB registration.
-When a _load_ instruction reaches the actual load-store unit (LSU), it executes the load instruction and emits a normal completion packet.
-When a _store_ instruction reaches the LSU, the memory address gets calculated but not the actual store. The store operation is executed upon commit because:
-+ Store instructions don't write to registers so that makes commit simpler.
-+ It enables precise exceptions, even though this design doesn't implement exceptions.
+- 预测是否正确；
+- 实际是否跳转；
+- 实际目标地址；
+- 该分支产生的推测 mask。
 
-== Speculative Control <SpecCtrl>
-#let SpecCtrl = link(<SpecCtrl>)[speculative control unit]
+如果预测正确，控制器会确认该分支，并从年轻指令上清除对应的推测 mask。如果预测错误，控制器会 flush 受影响的推测状态，并恢复 RAT、ROB tail 和 LSQ tail 的快照。随后前端被重定向到真实目标地址。
 
-The #SpecCtrl is responsible for tracking the speculative state of the backend.
-It takes 2 types of inputs to control the speculative state:
-+ Step: The speculative depth get _incremented_.
-+ Receive Branch Packet: It receives a branch packet from the branch unit and decides to _either_:
-  - Flush the speculative instructions in the backend and recover the #RAT, #ROB, & #LSQ.
-  - Confirm the speculative instructions in the backend by wiping the speculative tag.
-  Both actions allows the #SpecCtrl to retrieve the speculative tag for reuse.
+== Load/Store 执行
 
-== Branching
+Load/store 执行被拆成两部分：
 
-Branch instructions are unique in that it requires the backend to send a redirection address to the frontend.
+- `addr_gen` 在 register read 之后接收被选择的 LS 指令，并在需要时更新 LSQ entry 中的有效地址和 store data。
+- `lsu` 从 LSQ 接收已经准备好的访存操作，并执行 store-to-load forwarding 或 D-cache 访问。
 
-The current project handles branching with the following design:
-+ The branch instruction flows from the frontend to the backend in a standard fashion.
-+ When a branch instruction reaches the backend. It steps the speculative state of the backend for the instructions afterwards.
-+ The instruction reaches the branch unit and the redirection address get calculated. Then a branch packet is sent to the #SpecCtrl with prediction correctness & the speculative state it caused.
-+ The #SpecCtrl decide whether to _flush_ the speculative instructions in the backend or _confirm_ them based on if the prediction was correct.
+Store 的实际内存写入发生在 commit 阶段，而不是地址生成阶段。这样可以保证内存副作用按程序顺序发生，并避免错误路径 store 修改内存。
 
-= Optimizations
+当旧 store 的字节覆盖和地址匹配条件满足时，LSQ 可以将 store data 转发给更年轻的 load。当前的 hazard 策略较保守：store 按顺序执行；load 只有在 LSQ 拥有足够信息确认不存在旧访存 hazard 时才允许乱序执行。
 
-== LSQ Forwarding
+#figure(
+  image("asset/perf/load_store_queue.png", width: 95%),
+  caption: [Load/store queue 占用与活动]
+)
 
-The #link(<LSQ>)[LSQ] can forward already loaded data or data about to be written to active LSUs if the LSU load memory bytes match previous entries.
+== 功能单元
 
-= Code Guideline
+后端包含 ALU、乘法器、除法器、分支单元、地址生成单元和 LSU。乘法器和除法器是迭代单元，其中乘法器每周期处理的位数可配置。功能单元将 completion packet 写入 completion buffer。Writeback 从 completion buffer 消费完成 packet，更新 ROB 完成状态，写物理寄存器文件，并发出用于唤醒等待指令的 bypass 信息。
 
-This part only covers styles specific to the current project. General good coding rule of thumbs like file lengths and the single responsibility principle will not be explicitly mentioned.
+#figure(
+  image("asset/perf/backend_busy.png", width: 95%),
+  caption: [功能单元忙碌情况]
+)
 
-It is also worth mentioning that the following guidelines only apply to code that is fully covered by the current project. For interacting with external modules, it is the module at the interaction point to maintain that protocol.
+= 性能观测
 
-/ Background:
+项目中的日志包会输出两类数据：
 
-Unlike in a fixed pipelined CPU where stages are clearly separated by #link(<pipeline-register>)[pipeline registers], modules in the OoO architecture often have complex internal state logic. Therefore a worker & data split for modules is not elegantly applicable to this project and new coding style rules are _enforced_.
+- 用于逐指令调试的 CPU log；
+- 用于统计计数器、占用率、stall、分支行为和模块活跃度的 perf log。
 
-#secondary[
-  By pipeline registers in pipeline designs we specifically mean the registers that store execution state for a single instruction.
-]<pipeline-register>
+绘图脚本会将累计计数器转换为区间速率和平均占用值。这一点很重要，因为单点瞬时占用可能误导判断：一个模块在采样瞬间看起来为空，但可能在整个采样区间内大部分时间都很忙。
 
-== Hierarchy
+下面的图使用 CoreMark 中一个代表性阶段，截取周期 `1,816,000` 到 `3,632,000`。完整日志包含五个重复阶段，裁剪后图像更易读，同时仍能反映稳态行为。瓶颈表中的主要数字来自完整运行日志。
 
-Some module connections need to describe more than data movement. In particular, speculative pipeline paths need a semantic hierarchy so that control events can be relayed in a predictable direction.
+#figure(
+  image("asset/perf/throughput.png", width: 95%),
+  caption: [吞吐率与提交行为]
+)
 
-For these paths, the sender of a `pipeline_com` interface is considered _upstream_ and the receiver is considered _downstream_. The collection of `pipeline_com` connections in a subsystem should form a clean directional graph from upstream modules to downstream modules with no loops. This graph defines the flush relay order: a downstream module may request that upstream speculative state be discarded, and each module relays that request further upstream through its incoming `pipeline_com` ports.
+#figure(
+  image("asset/perf/frontend_supply.png", width: 95%),
+  caption: [前端供给]
+)
 
-Normal `uni_com` connections do not establish this hierarchy. They only describe a valid-consume dataflow.
+#figure(
+  image("asset/perf/rob_occupancy.png", width: 95%),
+  caption: [ROB 占用率]
+)
 
-== Unidirectional <unidirectional-dataflow>
+== 当前观察到的瓶颈
 
-#secondary[
-  By unidirectional dataflow we mean that the meaningful data only goes from 1 module to the next, not that there are only output signals for the sender module and input signals for the receiver module.
-]
+最新的 CoreMark 风格运行大致表现如下：
 
-/ Solution:
+#table(
+  columns: 3,
+  table.header([Metric], [Observed Value], [Interpretation]),
+  [Committed instructions],
+  [`3,607,989` / `9,080,000` cycles],
+  [IPC is about `0.40` for this run; nearby runs have been around `0.38` to `0.40`.],
+  [No-commit cycles],
+  [`6,425,705`],
+  [Most cycles do not commit an instruction.],
+  [ROB head incomplete],
+  [`6,108,237`],
+  [The dominant commit blocker is the ROB head not being complete.],
+  [Issue queue `rs1` wait],
+  [`61,710,631` entry-cycles],
+  [Operand readiness, especially source 1, dominates issue-queue waiting.],
+  [BTB replacements],
+  [`82,077` / `693,993` updates],
+  [BTB conflicts are still significant, but not the only bottleneck.],
+  [RAS predictions],
+  [`61,174`],
+  [Return prediction is active but affects only a subset of all branches.]
+)
 
-For 1-way dataflows (e.g. The functional units send completion packets to the completion buffer.), we adopt a valid-consume design pattern:
-
-The sender should expose 2 signals for the dataflow interface:
-- The actual transferred data.
-- Whether the data is valid for the current clock cycle.
-Once the exposed signal is valid, the exposed data _cannot_ be changed until either: new valid data is being sent, or the data is no longer valid. Once data is consumed, the output _must_ either change to new valid data or become invalid.
-Otherwise the stale data will be interpreted as a duplicate by the receiving module.
-
-The receiver should receive the above signals _and_ expose a consume signal. The consume signal is only meaningful when `valid` is high, and should remain low when `valid` is low. When the sender sees `consume` high for a valid packet, the current packet has been consumed and the sender _must_ either expose a different valid packet or make the output invalid in the next cycle. Otherwise the stale data will be interpreted as a duplicate by the receiving module.
-
-Data transfer completes exactly in the cycle where `valid & consume` is `true`.
-
-/ Explanation:
-
-It is easy to see that this communication protocol serves as a replacement for the classical stall signal in the pipelined design.
-The reason why this design is chosen is that it better reflects the OoO design principle of eliminating unused resources and makes it more natural for the sender module to manage the upstream control flow.
-This pattern also allows the receiver to consume data _combinationally_ from the sender valid signal, which therefore eliminates performance concerns.
-
-However, in actual implementation the sender module often has to maintain seperate registers for the output, which corresponds to the pipeline registers.
-
-== Bidirectional Communication
-
-/ Solution:
-
-For bidirectional inter-module communication, we adopt the request-response design pattern.
-The concrete specification:
-+ The request sender has to maintain the request _until the request is finished_.<bidirectional_communication-rule-1>
-+ The opposite can be said for the response signal. The responder only has to maintain the response signal for _1_ cycle. It is the requester's responsibility to latch the response if necessary.<bidirectional_communication-rule-2>
-+ Only _1_ request can be in flight at once. This means the requester's requests will be ignored if the responder is busy processing a request from either the same requester or other requesters. _For concurrent requests, establish multiple request-response buses._ <bidirectional_communication-rule-3>
-
-/ Explanation:
-
-#link(<bidirectional_communication-rule-1>)[Rule 1] and #link(<bidirectional_communication-rule-2>)[rule 2] works hand in hand to make sure that only 1 request can be in flight and that the requester doesn't forget about the current request.
-Allowing multiple requests in flight introduces problems with flushes or when the responder request buffer becomes full.
-
-== Flush
-
-For speculative pipelines, `pipeline_com` extends the `uni_com` valid-consume signals with a reverse-direction `ctrl` signal and `ctrl_data` payload. The data packet still flows from sender to receiver, while `ctrl` flows from receiver to sender according to the hierarchy defined by the `pipeline_com` graph.
-
-`consume` and `ctrl` have different meanings. `consume` means that a valid packet has been accepted by the receiver. A flush control event means that the packet stream contains speculative state that should be discarded. Therefore a flush control event must not be treated as a consume event.
-
-When a module receives a flush control event from a downstream `pipeline_com` port, it should invalidate the speculative state it owns and relay the control event to its upstream `pipeline_com` inputs. The `ctrl_data` payload carries the information needed by upstream modules to reset their state, such as a redirect PC for the frontend.
-
-If a module has multiple downstream modules, then the `ctrl` signal of those downstream modules should be asserted at the same time for a shared flush event. This keeps the hierarchy graph consistent and prevents different downstream paths from observing different speculative histories.
-
-== Signals
-
-Signals are state outputs for a module. They are pure data ports that tells the outside what state the module is in and therefore _does not_ modify internal state.
-
-= Implementation
-
-_Code snippets showed in this section can vary from the actual source code for the sake of clarity or simplicity._
-
-== Frontend
-
-```sv
-module frontend (
-    input logic       clk, rst,
-    ibus.req          ibus_req_io,
-    pipeline_reg.src  instr_packet_o[ISSUE_WIDTH]
-);
-```
-
-=== Branch Predictor
-```sv
-module branch_pred (
-    input logic       clk, rst,
-    br_pred.pred_resp resp_io
-    input br_packet_t update_i
-);
-```
-
-=== PC
-
-```sv
-module pc (
-    input logic       clk, rst,
-    br_pred.req       br_pred_req_io,
-    pipeline_reg.src  pc_o[ISSUE_WIDTH]
-);
-```
-
-=== Instruction Fetch
-```sv
-module instr_fetch (
-    input logic       clk, rst,
-    pipeline_reg.dst  pc_i,
-    ibus.req          ibus_req_io,
-    pipeline_reg.src  fetch_packet_o[ISSUE_WIDTH]
-);
-```
-
-=== Instruction Decode
-```sv
-module instr_decode (
-    input logic       clk, rst,
-    pipeline_reg.dst  fetch_packet_i[ISSUE_WIDTH],
-    pipeline_reg.src  decode_packet_o[ISSUE_WIDTH]
-);
-```
-
-=== Fusion Queue
-```sv
-module fusion_queue (
-    input logic       clk, rst,
-    pipeline_reg.dst  decode_packet_i[ISSUE_WIDTH],
-    pipeline_reg.src  instr_packet_o[ISSUE_WIDTH]
-);
-```
-
-== Backend
-```sv
-module backend (
-    input logic       clk, rst,
-    dbus.req          dbus_req_io,
-    pipeline_reg.dst  instr_packet_i[ISSUE_WIDTH],
-);
-```
-
-=== Dispatch
-
-```sv
-module dispatch (
-    input logic         clk, rst,
-    pipeline_reg.dst    instr_packet_i[ISSUE_WIDTH],
-    pipeline_reg.src    dispatch_packet_o[ISSUE_WIDTH],
-
-    rob_register.req      rob_register_req_io,
-    rat_register.req      rat_register_req_io,
-    lsq_register.req      lsq_register_req_io,
-    input curr_spec_tag_t curr_spec_tag_i,
-    output logic          step_spec_tag_o
-);
-```
-
-=== Issue Queue
-```sv
-module issue_queue (
-    input logic         clk, rst,
-    pipeline_reg.dst    dispatch_packet_i[ISSUE_WIDTH],
-    pipeline_reg.src    issue_packet_o[ISSUE_WIDTH],
-    // for insert
-    input preg_status_t preg_status_i,
-    // for wakeup
-    input preg_wreq_t   preg_wreq_i,
-    // for select
-    input lsq_status_t  lsq_status_i,
-    input rob_idx_t     rob_head_i,
-    input logic         alu_avail_i[ALU_CNT],
-    input logic         mul_avail_i[MUL_CNT],
-    input logic         div_avail_i[DIV_CNT],
-    input logic         bru_avail_i[BRU_CNT],
-    input logic         lsu_avail_i[LSU_CNT]
-);
-```
-
-=== Register Read
-```sv
-module reg_read (
-    input logic       clk, rst,
-    pipeline_reg.dst  issue_packet_i[ISSUE_WIDTH],
-    // functional unit output
-    pipeline_reg.src  alu_exec_packet_o[ALU_CNT],
-    pipeline_reg.src  mul_exec_packet_o[MUL_CNT],
-    pipeline_reg.src  div_exec_packet_o[DIV_CNT],
-    pipeline_reg.src  bru_exec_packet_o[BRU_CNT],
-    pipeline_reg.src  lsu_exec_packet_o[LSU_CNT],
-    // physical register file access                   
-    prf.rreq preg_read_io
-);
-```
-
-=== Functional Units
-
-==== ALU
-```sv
-module alu (
-    input logic       clk, rst,
-    pipeline_reg.dst  exec_packet_i,
-    pipeline_reg.src  completion_packet_o,
-);
-```
-
-==== Multiplication Unit
-```sv
-module mul (
-    input logic       clk, rst,
-    pipeline_reg.dst  exec_packet_i,
-    pipeline_reg.src  completion_packet_o,
-);
-```
-
-==== Division Unit
-```sv
-module div (
-    input logic       clk, rst,
-    pipeline_reg.dst  exec_packet_i,
-    pipeline_reg.src  completion_packet_o,
-);
-```
-
-==== Branch Unit
-```sv
-module bru (
-    input logic       clk, rst,
-    pipeline_reg.dst  exec_packet_i,
-    pipeline_reg.src  completion_packet_o,
-    br_req.src        br_req_o
-);
-```
-
-==== Load Store Unit
-```sv
-module lsu (
-    input logic       clk, rst,
-    pipeline_reg.dst  exec_packet_i,
-    pipeline_reg.src  completion_packet_o,
-    // lsq
-    lsq_sync_sig.src  lsq_sync_sig_o,
-    lsq_fwd.dst       lsq_fwd_io,
-    // dcache
-    dcache.rreq       dcache_rreq_io,
-);
-```
-
-=== Completion Buffer
-```sv
-module completion_buffer (
-    input logic       clk, rst,
-    // concurrent inputs
-    pipeline_reg.dst  alu_completion_i[ALU_CNT],
-    pipeline_reg.dst  mul_completion_i[MUL_CNT],
-    pipeline_reg.dst  div_completion_i[DIV_CNT],
-    pipeline_reg.dst  bru_completion_i[BRU_CNT],
-    pipeline_reg.dst  lsu_completion_i[LSU_CNT],
-    // output
-    pipeline_reg.src completion_packet_o[ISSUE_WIDTH]
-);
-```
-
-=== Write Back
-```sv
-module write_back (
-    input logic         clk, rst,
-    pipeline_reg.dst  completion_packet_i[ISSUE_WIDTH],
-    output rob_idx_t    complete_rob_o,
-    output preg_wreq_t  preg_wreq_o
-);
-```
+#figure(
+  image("asset/perf/commit_blockers.png", width: 95%),
+  caption: [提交阻塞原因]
+)
+
+#figure(
+  image("asset/perf/issue_queue.png", width: 95%),
+  caption: [Issue queue 占用与活动]
+)
+
+#figure(
+  image("asset/perf/issue_wait_causes.png", width: 95%),
+  caption: [Issue queue 等待原因]
+)
+
+最重要的结论是：单纯改进分支预测很难显著提高 IPC。分支预测当然重要，BTB replacement 也说明仍有优化空间；但更强的信号来自后端依赖延迟：许多指令已经进入 issue queue，却在等待源操作数 ready；同时提交端也经常被最老未完成指令阻塞。
+
+可能的后续优化方向包括：
+
+- 降低 producer-to-consumer wakeup latency；
+- 改进 bypass 覆盖范围和时序；
+- 在时序仍可接受的前提下提高有效 ROB/issue queue 容量；
+- 将 BTB 改为组相联，或使用更好的 index hash；
+- 只有在确认 LSQ/D-cache stall 主导目标 benchmark 后，再优先优化访存延迟。
+
+== 指令融合结果
+
+指令融合已经实现并计数，但当前模式在 CoreMark 中触发频率不高。在日志中，总融合次数相对总提交指令数较低。这说明继续增加融合模式本身不一定能解决 IPC 问题，除非新增模式能覆盖目标 workload 中非常常见的编译器习惯用法。
+
+#figure(
+  image("asset/perf/fusion.png", width: 85%),
+  caption: [指令融合次数]
+)
+
+= 时序与综合记录
+
+本项目经历了多次由时序反馈驱动的修改。一些看起来可以降低延迟的微结构想法，实际会拉长组合路径，因此被撤回或重新加上寄存器。例如：
+
+- 保留 IQ-to-FU 路径中的真实寄存器，而不是将 issue select 完全组合化；
+- 将 D-cache hit response 注册化，以断开 LSQ/LSU/D-cache/ROB 之间的长路径；
+- 调整 completion buffer 组织方式，降低控制与并行插入逻辑的延迟；
+- 简化 LSQ hazard tracking，减少对访存顺序状态的大范围扫描。
+
+当前设计并不是专门为 FPGA 映射优化的，但综合时序报告很适合作为组合复杂度的参考。目标并不是完美适配开发板，而是借助综合反馈避免无意中构造出由跨模块组合链主导的关键路径。
+
+= 验证
+
+CPU 主要通过以下方式调试和验证：
+
+- 针对 ALU、load/store、branch 和 M-extension 行为的 directed lab tests；
+- difftest 提交检查；
+- CoreMark 风格和 AES 风格 workload；
+- CPU event log；
+- 性能计数器和性能图；
+- probe assembly test：在大量 NOP 之间插入一条真实指令，用于估计各阶段停留周期。
+
+#figure(
+  image("asset/perf/probe_stage_cycles.png", width: 95%),
+  caption: [Probe 指令在各阶段的停留时间]
+)
+
+= 结论
+
+本项目已经实现了乱序 `RV64IM` CPU 的主要组成部分：前端预测与取指、译码、融合缓冲、寄存器重命名、ROB、统一 issue queue、拆分 load/store 处理、多功能单元、completion buffer、writeback 和顺序提交。
+
+相比最初报告中的描述，当前设计在功能上已经完整许多。但测得的 IPC 也说明：正确性并不等于吞吐率。当前瓶颈主要集中在后端操作数 ready 延迟和 ROB-head completion。分支预测也通过 RAS 得到改善，但下一步更高价值的优化应集中在 wakeup/issue/commit 流程以及降低 BTB 冲突，而不仅仅是继续增加预测器功能。
+
+== 实验结果
+#table(
+  columns: 4,
+  table.header([], [], [5-Stage Pipeline], [OoO Design]),
+  table.cell(rowspan: 2)[Lab1],
+  [IPC], [0.272], [*0.353*],
+  [Runtime (s)], [*5.061e-4*], [1.390e-3],
+  table.cell(rowspan: 2)[Lab1\ Extra],
+  [IPC], [0.036], [*0.148*],
+  [Runtime (s)], [1.219e-2], [*6.627e-3*],
+  table.cell(rowspan: 2)[Lab2],
+  [IPC], [0.203], [*0.352*],
+  [Runtime (s)], [*1.355e-3*], [2.783e-3],
+  table.cell(rowspan: 2)[Lab3],
+  [IPC], [0.209], [*0.433*],
+  [Runtime (s)], [*2.852e-2*], [8.582e-2],
+  table.cell(rowspan: 2)[Lab3\ Extra],
+  [IPC], [0.125], [*0.278*],
+  [Runtime (s)], [*6.965e-3*], [1.947e-2],
+  table.cell(rowspan: 2)[Coremark],
+  [IPC], [\\], [0.398],
+  [Runtime (s)], [\\], [6.714e-1],
+  table.cell(rowspan: 2)[Coremark\ w M-extension],
+  [IPC], [\\], [0.397],
+  [Runtime (s)], [\\], [2.715e-1],
+  table.cell(colspan: 2)[Critical Path Delay (ns)], [*4.8*], [29.9]
+)

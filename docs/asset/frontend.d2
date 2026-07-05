@@ -1,29 +1,51 @@
-grid-columns: 2
+grid-columns: 3
 grid-rows: 4
-grid-gap: 100
+grid-gap: 90
 
 classes: {
-  state: {
-    shape: circle
+  pipeline: {
+    style.fill: "#eef6ff"
+    style.stroke-width: 2
+  }
+  support: {
+    style.fill: "#f5f1ff"
+  }
+  memory: {
+    style.fill: "#eefaf0"
   }
 }
 
-PC
-InstrFetch
-InstrDecode
-FusionQueue: {
-  grid-rows: 1
-  grid-gap: 0
-  DecodeBuffer
-  FusionDetector
-}
-BranchPredictor
-IBus: {
-  ICache
+# Pipeline modules (column 1)
+
+PC.class: pipeline
+
+InstrFetch: "Instruction Fetch" {
+  class: pipeline
 }
 
-PC <-> BranchPredictor: NextPC
-PC -> InstrFetch: PC
-InstrFetch <-> IBus: InstrWord
-InstrFetch -> InstrDecode: FetchPacket
-InstrDecode -> FusionQueue: DecodePacket
+InstrDecode: "Instruction Decode" {
+  class: pipeline
+}
+
+FusionQueue: "Fusion Queue" {
+  class: pipeline
+}
+
+# Other Modules (column 2)
+
+BranchPredictor: "Branch Predictor" {
+  class: support
+  BTB.class: support
+  RAS.class: support
+}
+ICache: "I-Cache" {
+  class: memory
+}
+
+PC -> InstrFetch: pc_if_reg
+InstrFetch -> InstrDecode: if_id_reg
+InstrDecode -> FusionQueue: id_fusion_reg
+
+BranchPredictor <-> PC: next batch
+
+InstrFetch <-> ICache: cache-line request

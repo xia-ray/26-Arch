@@ -226,7 +226,12 @@ module instr_decode
 
       OPCODE_JAL: begin
         decode_packet.generic_instr = make_generic_br_instr(
-            1'b1, 1'b1, core_common_pkg::BR_BEQ, fetch_packet.pred_info
+            1'b1,
+            1'b1,
+            is_call_rd(rd),
+            1'b0,
+            core_common_pkg::BR_BEQ,
+            fetch_packet.pred_info
         );
         decode_packet.reg_path.src = '{rs1: '0, rs2: '0, use_rs2: 1'b0,
                                        imm: get_imm_j(instr_word)};
@@ -236,7 +241,12 @@ module instr_decode
       OPCODE_JALR: begin
         if (funct3 == 3'b000) begin
           decode_packet.generic_instr = make_generic_br_instr(
-              1'b1, 1'b0, core_common_pkg::BR_BEQ, fetch_packet.pred_info
+              1'b1,
+              1'b0,
+              is_call_rd(rd),
+              is_return_jalr(rd, rs1, get_imm_i(instr_word)),
+              core_common_pkg::BR_BEQ,
+              fetch_packet.pred_info
           );
           decode_packet.reg_path.src = '{rs1: rs1, rs2: '0, use_rs2: 1'b0,
                                          imm: get_imm_i(instr_word)};
@@ -246,7 +256,7 @@ module instr_decode
 
       OPCODE_BRANCH: begin
         decode_packet.generic_instr = make_generic_br_instr(
-            1'b0, 1'b1, get_br_type(funct3), fetch_packet.pred_info
+            1'b0, 1'b1, 1'b0, 1'b0, get_br_type(funct3), fetch_packet.pred_info
         );
         decode_packet.reg_path.src = '{rs1: rs1, rs2: rs2, use_rs2: 1'b1,
                                        imm: get_imm_b(instr_word)};
@@ -482,13 +492,38 @@ module instr_decode
   function automatic core_common_pkg::generic_instr_t make_generic_br_instr(
     input logic jmp,
     input logic use_pc,
+    input logic is_call,
+    input logic is_ret,
     input core_common_pkg::br_type_e br_type,
     input core_common_pkg::pred_info_t pred_info
   );
     core_common_pkg::instr_val_t instr;
     instr = '0;
-    instr.br_instr = '{jmp: jmp, use_pc: use_pc, br_type: br_type, pred_info: pred_info};
+    instr.br_instr = '{
+      jmp: jmp,
+      use_pc: use_pc,
+      is_call: is_call,
+      is_ret: is_ret,
+      br_type: br_type,
+      pred_info: pred_info
+    };
     return '{instr_type: core_common_pkg::INSTR_BR, instr: instr};
+  endfunction
+
+  function automatic logic is_link_reg(input creg_addr_t reg_addr);
+    return reg_addr == creg_addr_t'(5'd1) || reg_addr == creg_addr_t'(5'd5);
+  endfunction
+
+  function automatic logic is_call_rd(input creg_addr_t rd);
+    return is_link_reg(rd);
+  endfunction
+
+  function automatic logic is_return_jalr(
+    input creg_addr_t rd,
+    input creg_addr_t rs1,
+    input word_t imm
+  );
+    return rd == '0 && is_link_reg(rs1) && imm == '0;
   endfunction
 
   function automatic core_common_pkg::br_type_e get_br_type(

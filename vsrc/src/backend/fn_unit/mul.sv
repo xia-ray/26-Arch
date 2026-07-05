@@ -44,6 +44,10 @@ module mul
   logic busy_d, busy_q;
   logic valid_d, valid_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_busy_cycles;
+`endif
+
   assign completion_packet_o.valid[MulIdx] = valid_q;
   assign completion_packet_o.completion_packet[MulIdx] = completion_packet_q;
   assign exec_packet_i.ctrl[MulIdx] = completion_packet_o.ctrl[MulIdx];
@@ -159,6 +163,16 @@ module mul
       valid_q <= valid_d;
     end
   end
+
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_busy_cycles <= '0;
+    end else begin
+      perf_busy_cycles <= perf_busy_cycles + longint'(busy_q || valid_q);
+    end
+  end
+`endif
 
   function automatic logic is_flushed(
     input logic ctrl,
@@ -296,7 +310,12 @@ module mul
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b step=%0d in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+          "busy_cycles=%0d busy=%0b step=%0d in_valid=%0b in_consume=%0b out_valid=%0b complete_consume=%0b ctrl=%0b\n",
+`ifndef SYNTHESIS
+          perf_busy_cycles,
+`else
+          0,
+`endif
           busy_q,
           step_cnt_q,
           exec_packet_i.valid[MulIdx],

@@ -23,7 +23,7 @@
 package core_log_pkg;
 
   localparam logic ENABLE_LOG = 1'b0;
-  localparam logic ENABLE_PERF_LOG = 1'b1;
+  localparam logic ENABLE_PERF_LOG = 1'b0;
   localparam int unsigned PERF_LOG_CYCLE = 10000;
   localparam longint unsigned PERF_LOG_START_CYCLE = 0;
 

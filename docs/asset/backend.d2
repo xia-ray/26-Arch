@@ -1,58 +1,173 @@
-grid-columns: 3
+grid-columns: 4
 grid-rows: 6
-grid-gap: 100
+grid-gap: 90
 
-Dispatch
-IssueQueue
-RegisterRead
-FunctionalUnits: {
-  grid-rows: 1
-  ALU
-  Mul
-  Div
-  BrU
+classes: {
+  pipeline: {
+    style.fill: "#eef6ff"
+    style.stroke-width: 2
+  }
+  state: {
+    style.fill: "#f5f1ff"
+  }
+  memory: {
+    style.fill: "#eefaf0"
+  }
+  ctrl: {
+    style.stroke-dash: 4
+  }
+  secondary: {
+    style.opacity: 0.45
+  }
+}
+
+# Pipeline modules (column 1)
+
+Dispatch.class: pipeline
+
+RegisterRead: "Register Read" {
+  class: pipeline
+}
+
+IssueQueue: "Issue Queue" {
+  class: pipeline
+}
+
+FU: {
+  label: "Functional Unit"
+  ALU.class: pipeline
+  MUL.class: pipeline
+  DIV.class: pipeline
   LS: {
+    label: ""
     grid-columns: 1
-    AddrGen
-    LSU
-  }
-}
-CompletionBuffer
-WriteBack
-ReorderBuffer
-RegisterAliasTable
-PhysicalRegisterFile: {
-  Register: {
-    grid-rows: 1
     grid-gap: 0
-    valid
-    value
-  }
+    AddrGen.class: pipeline
+    LSU.class: pipeline
 }
-LoadStoreQueue
-padding1.style.opacity: 0
-padding2.style.opacity: 0
-Commit
+  BRU.class: pipeline
+}
 
-Dispatch <-> RegisterAliasTable: PRFAddr
-Dispatch <-> ReorderBuffer: ROBIdx
-Dispatch -> IssueQueue: IssuePacket
-# ReorderBuffer -> IssueQueue: ROBHead
-IssueQueue <-> PhysicalRegisterFile: RegisterReadyState
-IssueQueue -> RegisterRead: IssuePacket
-RegisterRead <-> PhysicalRegisterFile: Read
-RegisterRead -> FunctionalUnits.ALU
-RegisterRead -> FunctionalUnits.Mul
-RegisterRead -> FunctionalUnits.Div
-RegisterRead -> FunctionalUnits.Bru
-RegisterRead -> FunctionalUnits.LS.AddrGen
-FunctionalUnits.LS.AddrGen -> LoadStoreQueue: Update
-LoadStoreQueue -> FunctionalUnits.LS.LSU: Execute
-FunctionalUnits.* -> CompletionBuffer
-CompletionBuffer -> WriteBack
-WriteBack -> ReorderBuffer: Update
-WriteBack -> IssueQueue: Update
-WriteBack -> PhysicalRegisterFile: Write
-Commit -> RegisterAliasTable: Free
+CompletionBuffer: "Completion Buffer" {
+  class: pipeline
+}
 
-ReorderBuffer <-> Commit: Watch
+WriteBack: "Write Back" {
+  class: pipeline
+}
+
+# Other modules (columns 2+)
+
+ReorderBuffer: "Reorder Buffer" {
+  class: state
+}
+
+RegisterAliasTable: "Register Alias Table" {
+  class: state
+}
+
+SpecCtrl: "Speculative Control" {
+  class: state
+}
+
+PhysicalRegisterFile: "Physical Register File" {
+  class: state
+}
+
+LoadStoreQueue: "Load Store Queue" {
+  class: state
+}
+
+DCache: "D-Cache" {
+  class: memory
+}
+
+Commit.class: pipeline
+
+Dispatch -> RegisterRead: dispatch_rr_reg
+RegisterRead -> IssueQueue: rr_iq_reg
+IssueQueue -> FU.ALU: iq_alu_reg
+IssueQueue -> FU.MUL: iq_mul_reg
+IssueQueue -> FU.DIV: iq_div_reg
+IssueQueue -> FU.BRU: iq_bru_reg
+IssueQueue -> FU.LS.AddrGen: iq_addr_gen_reg
+FU.ALU -> CompletionBuffer: alu_completion
+FU.MUL -> CompletionBuffer: mul_completion
+FU.DIV -> CompletionBuffer: div_completion
+FU.BRU -> CompletionBuffer: bru_completion
+FU.LS.LSU -> CompletionBuffer: lsu_completion
+CompletionBuffer -> WriteBack: completion_wb_reg
+
+Dispatch <-> RegisterAliasTable: rat_dispatch {
+  class: secondary
+}
+Dispatch <-> ReorderBuffer: rob_dispatch {
+  class: secondary
+}
+Dispatch <-> LoadStoreQueue: lsq_dispatch {
+  class: secondary
+}
+Dispatch <-> SpecCtrl: spec_step / curr_tag {
+  class: secondary
+}
+
+RegisterRead <-> PhysicalRegisterFile: prf_read {
+  class: secondary
+}
+
+WriteBack -> PhysicalRegisterFile: prf_write {
+  class: secondary
+}
+WriteBack -> ReorderBuffer: rob_complete {
+  class: secondary
+}
+
+ReorderBuffer <-> Commit: rob_cmt {
+  class: secondary
+}
+LoadStoreQueue <-> Commit: lsq_cmt {
+  class: secondary
+}
+Commit -> RegisterAliasTable: rat_free {
+  class: secondary
+}
+Commit -> PhysicalRegisterFile: prf_free {
+  class: secondary
+}
+
+FU.LS.AddrGen -> LoadStoreQueue: lsq_addr_update {
+  class: secondary
+}
+LoadStoreQueue -> FU.LS.LSU: lsq_lsu_reg {
+  class: secondary
+}
+FU.LS.LSU -> LoadStoreQueue: lsq_data/fwd {
+  class: secondary
+}
+FU.LS.LSU <-> DCache: dcache_rbus {
+  class: secondary
+}
+Commit -> DCache: dcache_wbus {
+  class: secondary
+}
+
+FU.BRU -> SpecCtrl: branch {
+  style.stroke-dash: 4
+  style.opacity: 0.45
+}
+SpecCtrl -> Dispatch: recover {
+  style.stroke-dash: 4
+  style.opacity: 0.45
+}
+SpecCtrl -> IssueQueue: mask {
+  style.stroke-dash: 4
+  style.opacity: 0.45
+}
+SpecCtrl -> ReorderBuffer: tail {
+  style.stroke-dash: 4
+  style.opacity: 0.45
+}
+SpecCtrl -> LoadStoreQueue: tail {
+  style.stroke-dash: 4
+  style.opacity: 0.45
+}

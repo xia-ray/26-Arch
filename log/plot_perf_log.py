@@ -45,6 +45,13 @@ class Line:
     axis: str = "left"
 
 
+@dataclass
+class Bar:
+    label: str
+    value: float
+    color: str | None = None
+
+
 @dataclass(frozen=True)
 class RawMetric:
     tag: str
@@ -220,6 +227,88 @@ def deltas(data: dict[str, Series], tag: str, metric: str) -> tuple[list[int], l
             ys.append(value - prev_value)
         prev_value = value
     return xs, ys
+
+
+def final_delta(data: dict[str, Series], tag: str, metric: str) -> float | None:
+    source = deltas(data, tag, metric)
+    if source is None:
+        return None
+    total = sum(value for value in source[1] if math.isfinite(value))
+    return total
+
+
+def latest_value(data: dict[str, Series], tag: str, metric: str) -> float | None:
+    series = data.get(tag)
+    if series is None or metric not in series.values:
+        return None
+    for value in reversed(series.values[metric]):
+        if math.isfinite(value):
+            return value
+    return None
+
+
+def interval_delta(
+    data: dict[str, Series],
+    tag: str,
+    metric: str,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> float | None:
+    source = deltas(data, tag, metric)
+    if source is None:
+        return None
+    total = 0.0
+    found = False
+    for x_value, y_value in zip(source[0], source[1]):
+        if cycle_st is not None and x_value < cycle_st:
+            continue
+        if cycle_ed is not None and x_value > cycle_ed:
+            continue
+        if math.isfinite(y_value):
+            total += y_value
+            found = True
+    return total if found else None
+
+
+def summary_value(
+    data: dict[str, Series],
+    tag: str,
+    metric: str,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> float | None:
+    if cycle_st is None and cycle_ed is None:
+        return latest_value(data, tag, metric)
+    return interval_delta(data, tag, metric, cycle_st, cycle_ed)
+
+
+def matching_tags(data: dict[str, Series], pattern: str) -> list[str]:
+    regex = re.compile(pattern)
+    return sorted(tag for tag in data if regex.fullmatch(tag))
+
+
+def fu_busy_percent(
+    data: dict[str, Series],
+    tag_pattern: str,
+    cycle_st: int | None,
+    cycle_ed: int | None,
+) -> float | None:
+    tags = matching_tags(data, tag_pattern)
+    if not tags:
+        return None
+
+    busy_total = 0.0
+    busy_found = False
+    for tag in tags:
+        busy_delta = interval_delta(data, tag, "busy_cycles", cycle_st, cycle_ed)
+        if busy_delta is not None:
+            busy_total += busy_delta
+            busy_found = True
+    if busy_found:
+        cycle_delta = interval_delta(data, "core", "cycle", cycle_st, cycle_ed)
+        if cycle_delta is not None and cycle_delta > 0:
+            return busy_total * 100.0 / (cycle_delta * len(tags))
+    return None
 
 
 def delta_ratio(
@@ -419,6 +508,48 @@ def save_stack_plot(
     return output_path
 
 
+def save_bar_plot(
+    output_dir: Path,
+    name: str,
+    title: str,
+    ylabel: str,
+    bars: list[Bar],
+    show_zero: bool = False,
+) -> Path | None:
+    bars = [
+        bar for bar in bars
+        if math.isfinite(bar.value) and (show_zero or bar.value != 0)
+    ]
+    if not bars:
+        return None
+
+    bars = sorted(bars, key=lambda bar: bar.value)
+    plt = load_matplotlib()
+    fig_height = max(4.2, 0.48 * len(bars) + 1.2)
+    fig, ax = plt.subplots(figsize=(11, fig_height))
+    labels = [bar.label for bar in bars]
+    values_ = [bar.value for bar in bars]
+    colors = [bar.color for bar in bars]
+    ax.barh(labels, values_, color=colors if any(colors) else None)
+    ax.set_title(title)
+    ax.set_xlabel(ylabel)
+    ax.grid(True, axis="x", alpha=0.3)
+    for idx, value in enumerate(values_):
+        if "%" in ylabel and abs(value) < 10:
+            text = f" {value:,.2f}"
+        elif abs(value) < 100:
+            text = f" {value:,.1f}"
+        else:
+            text = f" {value:,.0f}"
+        ax.text(value, idx, text, va="center", fontsize="small")
+    fig.tight_layout()
+
+    output_path = output_dir / f"{name}.png"
+    fig.savefig(output_path, dpi=140)
+    plt.close(fig)
+    return output_path
+
+
 def plot_throughput(
     data: dict[str, Series],
     output_dir: Path,
@@ -488,20 +619,29 @@ def plot_fusion(
     cycle_st: int | None,
     cycle_ed: int | None,
 ) -> Path | None:
-    lines: list[Line] = []
-    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_addi"), "LUI + ADDI")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_addi"), "AUIPC + ADDI")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_addiw"), "LUI + ADDIW")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_addiw"), "AUIPC + ADDIW")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_load"), "LUI + load")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_load"), "AUIPC + load")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_addi_load"), "ADDI + load")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_lui_jalr"), "LUI + JALR")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_auipc_jalr"), "AUIPC + JALR")
-    add_line(lines, deltas(data, "fusion_queue", "fuse_total"), "total fusions")
-    return save_line_plot(
-        output_dir, "fusion", "Successful Instruction Fusions", "fusions / interval", lines,
-        cycle_st, cycle_ed,
+    bars: list[Bar] = []
+    del cycle_st, cycle_ed
+    for metric, label in (
+        ("fuse_lui_addi", "LUI + ADDI"),
+        ("fuse_auipc_addi", "AUIPC + ADDI"),
+        ("fuse_lui_addiw", "LUI + ADDIW"),
+        ("fuse_auipc_addiw", "AUIPC + ADDIW"),
+        ("fuse_lui_load", "LUI + load"),
+        ("fuse_auipc_load", "AUIPC + load"),
+        ("fuse_addi_load", "ADDI + load"),
+        ("fuse_lui_jalr", "LUI + JALR"),
+        ("fuse_auipc_jalr", "AUIPC + JALR"),
+    ):
+        total = latest_value(data, "fusion_queue", metric)
+        if total is not None:
+            bars.append(Bar(label, total))
+    return save_bar_plot(
+        output_dir,
+        "fusion",
+        "Successful Instruction Fusions By Pattern",
+        "total fusions",
+        bars,
+        show_zero=True,
     )
 
 
@@ -512,10 +652,12 @@ def plot_branch(
     cycle_ed: int | None,
 ) -> Path | None:
     lines: list[Line] = []
-    add_line(lines, delta_ratio(data, "spec_ctrl", "correct", "branches", 100.0), "branch accuracy %")
+    add_line(lines, delta_ratio(data, "spec_ctrl", "correct", "branches", 100.0), "resolved accuracy %")
     add_line(lines, delta_ratio(data, "spec_ctrl", "mispred", "branches", 100.0), "mispredict %")
-    add_line(lines, delta_ratio(data, "branch_pred", "tail_taken", "tail_branches", 100.0), "predicted taken tail %")
-    add_line(lines, deltas(data, "spec_ctrl", "recover"), "recoveries / interval")
+    add_line(lines, delta_ratio(data, "branch_pred", "tail_taken", "tail_branches", 100.0), "frontend taken-tail %")
+    add_line(lines, deltas(data, "spec_ctrl", "recover"), "recoveries")
+    add_line(lines, deltas(data, "branch_pred", "ras_predict"), "RAS predictions")
+    add_line(lines, deltas(data, "branch_pred", "replacements"), "BTB replacements")
     add_line(
         lines,
         delta_per_core_cycle(data, "spec_ctrl", "busy_cnt"),
@@ -584,15 +726,9 @@ def plot_issue_wait_causes(
     add_line(lines, deltas(data, "issue_queue", "wait_rs1"), "wait rs1")
     add_line(lines, deltas(data, "issue_queue", "wait_rs2"), "wait rs2")
     add_line(lines, deltas(data, "issue_queue", "wait_fu"), "wait FU")
-    add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready entries")
-    add_line(lines, deltas(data, "issue_queue", "rs1_wb_wakeup"), "rs1 WB wake")
-    add_line(lines, deltas(data, "issue_queue", "rs2_wb_wakeup"), "rs2 WB wake")
-    add_line(lines, deltas(data, "issue_queue", "rs1_bypass_wakeup"), "rs1 bypass wake")
-    add_line(lines, deltas(data, "issue_queue", "rs2_bypass_wakeup"), "rs2 bypass wake")
-    add_line(lines, deltas(data, "issue_queue", "insert_rs1_bypass_ready"), "insert rs1 bypass ready")
-    add_line(lines, deltas(data, "issue_queue", "insert_rs2_bypass_ready"), "insert rs2 bypass ready")
-    return save_line_plot(
-        output_dir, "issue_wait_causes", "Issue Queue Wait Causes", "entry cycles / interval", lines,
+    add_line(lines, deltas(data, "issue_queue", "ready_entry_cycles"), "ready")
+    return save_stack_plot(
+        output_dir, "issue_wait_causes", "Issue Queue Entry-Cycle Breakdown", "entry cycles / interval", lines,
         cycle_st, cycle_ed,
     )
 
@@ -768,13 +904,11 @@ def plot_commit_blockers(
     cycle_ed: int | None,
 ) -> Path | None:
     lines: list[Line] = []
-    add_line(lines, deltas(data, "commit", "committed"), "committed / interval")
-    add_line(lines, deltas(data, "commit", "no_commit"), "blocked cycles / interval")
     add_line(lines, deltas(data, "commit", "head_incomplete"), "head incomplete")
     add_line(lines, deltas(data, "commit", "head_spec"), "head speculative")
     add_line(lines, deltas(data, "commit", "store_wait"), "store wait")
-    return save_line_plot(
-        output_dir, "commit_blockers", "Commit Blockers", "instructions / cycles", lines,
+    return save_stack_plot(
+        output_dir, "commit_blockers", "No-Commit Cycle Causes", "cycles / interval", lines,
         cycle_st, cycle_ed,
     )
 
@@ -824,18 +958,29 @@ def plot_backend_busy(
     cycle_st: int | None,
     cycle_ed: int | None,
 ) -> Path | None:
-    lines: list[Line] = []
-    for metric, label in (
-        ("alu_busy", "ALU busy %"),
-        ("mul_busy", "MUL busy %"),
-        ("div_busy", "DIV busy %"),
-        ("bru_busy", "BRU busy %"),
-        ("lsu_busy", "LSU busy %"),
+    bars: list[Bar] = []
+    for tag_pattern, metric, label in (
+        (r"alu\[\d+\]", "alu_busy", "ALU"),
+        (r"mul\[\d+\]", "mul_busy", "MUL"),
+        (r"div\[\d+\]", "div_busy", "DIV"),
+        (r"bru\[\d+\]", "bru_busy", "BRU"),
+        (r"lsu\[\d+\]", "lsu_busy", "LSU"),
     ):
-        add_line(lines, delta_ratio(data, "backend", metric, f"{metric}_total", 100.0), label)
-    return save_line_plot(
-        output_dir, "backend_busy", "Backend Functional Unit Interval Busy", "busy %", lines,
-        cycle_st, cycle_ed,
+        percent = fu_busy_percent(data, tag_pattern, cycle_st, cycle_ed)
+        if percent is None:
+            numerator = summary_value(data, "backend", metric, cycle_st, cycle_ed)
+            denominator = summary_value(data, "backend", f"{metric}_total", cycle_st, cycle_ed)
+            if numerator is not None and denominator is not None and denominator > 0:
+                percent = numerator * 100.0 / denominator
+        if percent is not None:
+            bars.append(Bar(label, percent))
+    return save_bar_plot(
+        output_dir,
+        "backend_busy",
+        "Average Functional-Unit Busy Percentage",
+        "busy %",
+        bars,
+        show_zero=True,
     )
 
 

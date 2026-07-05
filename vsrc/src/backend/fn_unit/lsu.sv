@@ -38,6 +38,10 @@ module lsu
   logic load_pending_d, load_pending_q;
   logic drop_load_d, drop_load_q;
 
+`ifndef SYNTHESIS
+  longint unsigned perf_busy_cycles;
+`endif
+
   assign completion_packet_o.valid[LsuIdx] = completion_valid_q;
   assign completion_packet_o.completion_packet[LsuIdx] = completion_packet_q;
   assign lsq_data_update_o.valid[LsuIdx] = data_valid_q;
@@ -229,6 +233,17 @@ module lsu
     end
   end
 
+`ifndef SYNTHESIS
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      perf_busy_cycles <= '0;
+    end else begin
+      perf_busy_cycles <= perf_busy_cycles +
+          longint'(load_pending_q || completion_valid_q || data_valid_q);
+    end
+  end
+`endif
+
   function automatic logic is_flushed(
     input logic ctrl,
     input core_backend_pkg::ctrl_data_t ctrl_data,
@@ -309,7 +324,12 @@ module lsu
       core_log_pkg::perf_log(
         $sformatf("%m"),
         $sformatf(
-          "busy=%0b in_valid=%0b in_consume=%0b load_pending=%0b out_valid=%0b fwd=%0b dcache=%0b accept=%0b done=%0b\n",
+          "busy_cycles=%0d busy=%0b in_valid=%0b in_consume=%0b load_pending=%0b out_valid=%0b fwd=%0b dcache=%0b accept=%0b done=%0b\n",
+`ifndef SYNTHESIS
+          perf_busy_cycles,
+`else
+          0,
+`endif
           load_pending_q || completion_valid_q || data_valid_q,
           exec_packet_i.valid[LsuIdx],
           exec_packet_i.consume[LsuIdx],
